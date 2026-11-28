@@ -15,6 +15,14 @@ import com.ridehailing.backend.auth.Role
  * Driver blindness precursor (spec: "Driver tokens cannot query mesh tables
  * (RBAC tests)"): RIDER/DRIVER hold an EMPTY permission set - every admin route
  * (/v1/admin/...) is 403 for them by construction.
+ *
+ * P8-2 RBAC choice (documented per the D-decision style): the report workflow is
+ * a SUPPORT-CENTER feature (spec A-16), so REPORTS_READ/REPORTS_WRITE go to
+ * ADMIN_SUPPORT (the spec's Support role), ADMIN_OPS (operational management,
+ * same role that holds TRIPS_WRITE) and ADMIN_SUPER (all). Finance/Verifier/
+ * Read-only do NOT see the queue - they are not support-center roles. NOTE for
+ * the admin-web half: admin-web/src/rbac rbac-fixture pins this matrix (16->18
+ * perms) and must be re-pinned together with the ReportsPage work.
  */
 enum class Perm {
     /** List/search/view any user. */
@@ -49,6 +57,10 @@ enum class Perm {
     VERIFICATION_READ,
     /** Approve/reject verification submissions. */
     VERIFICATION_WRITE,
+    /** P8-2: read the ride-report support queue (LOST_ITEM/ISSUE/OTHER reports). */
+    REPORTS_READ,
+    /** P8-2: resolve a ride report (lost-and-found/issue closure, audited). */
+    REPORTS_WRITE,
 }
 
 object Rbac {
@@ -67,11 +79,11 @@ object Rbac {
             Perm.USERS_READ, Perm.USERS_WRITE, Perm.USERS_BAN, Perm.USERS_RESET_PASSWORD,
             Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.CONFIG_WRITE,
             Perm.MESH_READ, Perm.MESH_ADMIN, Perm.MONEY_READ, Perm.TRIPS_READ, Perm.TRIPS_WRITE,
-            Perm.VERIFICATION_READ, Perm.VERIFICATION_WRITE,
+            Perm.VERIFICATION_READ, Perm.VERIFICATION_WRITE, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
         ),
         Role.ADMIN_SUPPORT to setOf(
             Perm.USERS_READ, Perm.USERS_RESET_PASSWORD, Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ,
-            Perm.TRIPS_READ, Perm.VERIFICATION_READ,
+            Perm.TRIPS_READ, Perm.VERIFICATION_READ, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
         ),
         Role.ADMIN_FINANCE to setOf(
             Perm.USERS_READ, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.MONEY_READ, Perm.MONEY_WRITE,

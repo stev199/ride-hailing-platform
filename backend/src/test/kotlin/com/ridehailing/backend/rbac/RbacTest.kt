@@ -52,6 +52,27 @@ class RbacTest {
         assertFalse(perms.contains(Perm.USERS_BAN))
     }
 
+    /**
+     * P8-2: the report queue is a SUPPORT-CENTER capability (spec A-16). Support
+     * reads AND resolves; ops (the TRIPS_WRITE role) joins; finance/verifier/
+     * read-only stay out; riders/drivers hold nothing (driver blindness).
+     */
+    @Test
+    fun `report queue is support-center - support and ops write, finance and readonly do not - P8-2`() {
+        assertTrue(Rbac.can(Role.ADMIN_SUPPORT, Perm.REPORTS_READ), "support reads the queue")
+        assertTrue(Rbac.can(Role.ADMIN_SUPPORT, Perm.REPORTS_WRITE), "support resolves")
+        assertTrue(Rbac.can(Role.ADMIN_OPS, Perm.REPORTS_WRITE), "ops joins (TRIPS_WRITE role)")
+        assertTrue(Rbac.can(Role.ADMIN_SUPER, Perm.REPORTS_WRITE), "super has everything")
+        for (role in listOf(Role.ADMIN_FINANCE, Role.ADMIN_VERIFIER, Role.ADMIN_READONLY)) {
+            assertFalse(Rbac.can(role, Perm.REPORTS_READ), "$role must not read the report queue")
+            assertFalse(Rbac.can(role, Perm.REPORTS_WRITE), "$role must not resolve reports")
+        }
+        for (role in listOf(Role.RIDER, Role.DRIVER)) {
+            assertFalse(Rbac.can(role, Perm.REPORTS_READ))
+            assertFalse(Rbac.can(role, Perm.REPORTS_WRITE))
+        }
+    }
+
     @Test
     fun `finance moves money but cannot write users`() {
         val perms = Rbac.permissions(Role.ADMIN_FINANCE)

@@ -1,10 +1,23 @@
 package com.ridehailing.backend
 
 import com.ridehailing.backend.auth.Identifiers
+import com.ridehailing.backend.auth.Ids
 import com.ridehailing.backend.auth.PasswordService
+import com.ridehailing.backend.auth.Role
+import com.ridehailing.backend.auth.User
+import com.ridehailing.backend.auth.UserStatus
 import com.ridehailing.backend.config.CancellationConfig
 import com.ridehailing.backend.config.PromoCodeConfig
 import com.ridehailing.backend.config.PromoConfig
+import com.ridehailing.backend.lengthInCodePoints
+import com.ridehailing.backend.ledger.InMemoryLedgerStore
+import com.ridehailing.backend.rides.InMemoryRatingsStore
+import com.ridehailing.backend.rides.InMemoryReportsStore
+import com.ridehailing.backend.rides.InMemoryRideStore
+import com.ridehailing.backend.rides.RatingsService
+import com.ridehailing.backend.rides.Report
+import com.ridehailing.backend.rides.Ride
+import com.ridehailing.backend.rides.RideStatus
 import org.yaml.snakeyaml.Yaml
 import java.io.File
 import kotlin.math.nextUp
@@ -640,6 +653,203 @@ class ContractAlignmentTest {
             errs.filter { it.startsWith("codes: duplicate") },
             "each duplicated code value is reported exactly once",
         )
+    }
+
+    // ---------- P8-2 ratings/tips/reports contract alignment ----------
+
+    /**
+     * Server ground truth for the P8-2 pins: a [RatingsService] over a COMPLETED
+     * CASH ride (the only rateable status). Fresh fixture per success edge (one
+     * rating per rater per ride).
+     */
+    private fun ratingsFixture(): Triple<RatingsService, String, User> {
+        val store = InMemoryRideStore()
+        fun user(role: Role) = User(
+            id = Ids.newId(), phone = "+33612345678", email = null, passwordHash = null,
+            displayName = "User ${role.name}", role = role, status = UserStatus.ACTIVE,
+            locale = "en", createdAtEpochSec = 0,
+        )
+        val rider = user(Role.RIDER)
+        val driver = user(Role.DRIVER)
+        val ride = Ride(
+            id = Ids.newId(), riderId = rider.id, driverId = driver.id, city = "monaco",
+            rideType = "standard", status = RideStatus.COMPLETED, paymentMethod = "CASH", note = null,
+            pickupLat = 0.0, pickupLon = 0.0, dropoffLat = 0.0, dropoffLon = 0.0,
+            pickupName = null, dropoffName = null, quoteJson = "{}", quoteSignature = "",
+            quoteAmountMinor = 1000, quoteCurrency = "EUR", quoteMode = "upfront_locked",
+            quoteMeteredCapMinor = 0, quoteIssuedAtEpochSec = 0, quoteValidUntilEpochSec = 1,
+            cancelFeeMinor = 0, createdAtEpochSec = 0, updatedAtEpochSec = 0,
+        )
+        store.insert(ride)
+        val svc = RatingsService(
+            rides = store, ratings = InMemoryRatingsStore(), reports = InMemoryReportsStore(),
+            ledger = InMemoryLedgerStore(),
+        )
+        return Triple(svc, ride.id, rider)
+    }
+
+    /**
+     * P8-2 pin: the RatingRequest/ReportRequest/AdminResolveReport bounds equal the
+     * server validation (documented = enforced, D49) with the round-37 CODE-POINT
+     * notes on the documented length bounds, and the tipMinor cap equals the wallet
+     * MONEY_AMOUNT_CAP (the round-24c 1e18 money bound).
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `rating and report request bounds mirror the server validation - P8-2`() {
+        assertEquals(1, int("RatingRequest", "stars", "minimum"), "server: invalid_stars below 1")
+        assertEquals(5, int("RatingRequest", "stars", "maximum"), "server: invalid_stars above 5")
+        val comment = prop("RatingRequest", "comment")
+        assertEquals(listOf("string", "null"), comment["type"], "comment is nullable (blank folds to null server-side)")
+        assertEquals(200, comment["maxLength"], "server: comment_too_long at >200 CODE POINTS")
+        val tip = prop("RatingRequest", "tipMinor")
+        assertEquals(0L, (tip["minimum"] as? Long) ?: (tip["minimum"] as? Int)?.toLong() ?: fail("tipMinor.minimum missing"))
+        assertEquals(
+            1_000_000_000_000_000_000L,
+            (tip["maximum"] as? Long) ?: (tip["maximum"] as? Int)?.toLong() ?: fail("tipMinor.maximum missing"),
+            "tipMinor caps at the wallet 1e18 money bound (invalid_tip beyond)",
+        )
+        assertTrue(
+            ((schemas["RatingRequest"] as? Map<String, Any>)?.get("description") ?: "").toString().contains("CODE POINTS"),
+            "the RatingRequest documents the round-37 code-point rule",
+        )
+        assertEquals(
+            listOf("LOST_ITEM", "ISSUE", "OTHER"),
+            prop("ReportRequest", "category")["enum"] as List<*>,
+            "server: invalid_category outside the enum",
+        )
+        assertEquals(1, int("ReportRequest", "description", "minLength"), "server: description_required")
+        assertEquals(500, int("ReportRequest", "description", "maxLength"), "server: description_too_long at >500 code points")
+        assertEquals(1, int("AdminResolveReport", "resolution", "minLength"), "server: resolution_required")
+        assertEquals(500, int("AdminResolveReport", "resolution", "maxLength"), "server: resolution_too_long at >500 code points")
+
+        // Server-side mirror: the service flips EXACTLY at the documented edges.
+        val (svc, rideId, rider) = ratingsFixture()
+        assertEquals(
+            RatingsService.RateResult.Error(400, "invalid_stars"),
+            svc.rateRide(rider, rideId, 0, null),
+            "stars 0 is schema-invalid AND rejected",
+        )
+        val (svc1, rideId1, rider1) = ratingsFixture()
+        assertEquals(
+            RatingsService.RateResult.Error(400, "invalid_stars"),
+            svc1.rateRide(rider1, rideId1, 6, null),
+            "stars 6 is schema-invalid AND rejected",
+        )
+        val cp200 = "\uD83D\uDE00".repeat(200)
+        val cp201 = "\uD83D\uDE00".repeat(201)
+        assertTrue(cp200.lengthInCodePoints() == 200 && cp200.length == 400, "fixture: 200 cp = 400 UTF-16 units")
+        assertTrue(
+            svc.rateRide(rider, rideId, 5, cp200) is RatingsService.RateResult.Rated,
+            "200 code points accepted (a UTF-16 .length check would refuse 400 units)",
+        )
+        val (svc2, rideId2, rider2) = ratingsFixture()
+        assertEquals(
+            RatingsService.RateResult.Error(400, "comment_too_long"),
+            svc2.rateRide(rider2, rideId2, 5, cp201),
+            "201 code points is schema-invalid AND rejected",
+        )
+        val (svc3, rideId3, rider3) = ratingsFixture()
+        assertTrue(
+            svc3.rateRide(rider3, rideId3, 5, null, com.ridehailing.backend.wallet.MONEY_AMOUNT_CAP)
+                is RatingsService.RateResult.Rated,
+            "the documented tipMinor maximum is accepted",
+        )
+        val (svc4, rideId4, rider4) = ratingsFixture()
+        assertEquals(
+            RatingsService.RateResult.Error(400, "invalid_tip"),
+            svc4.rateRide(rider4, rideId4, 5, null, com.ridehailing.backend.wallet.MONEY_AMOUNT_CAP + 1),
+            "beyond the cap is schema-invalid AND rejected",
+        )
+        val cp500 = "\uD83D\uDE00".repeat(500)
+        val cp501 = "\uD83D\uDE00".repeat(501)
+        assertTrue(
+            svc.reportRide(rider, rideId, Report.CATEGORY_LOST_ITEM, cp500) is RatingsService.ReportResult.Reported,
+            "500 code points accepted",
+        )
+        assertEquals(
+            RatingsService.ReportResult.Error(400, "description_too_long"),
+            svc.reportRide(rider, rideId, Report.CATEGORY_LOST_ITEM, cp501),
+            "501 code points is schema-invalid AND rejected",
+        )
+    }
+
+    /**
+     * P8-2 pin: the ride GET component carries the additive nullable myRating
+     * (anyOf [MyRating, null] - the server ALWAYS emits the key, null when unrated),
+     * and the RatingSummary documents avg [number, null] + count >= 0.
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `ride GET gains myRating (additive nullable) and the summary documents avg null - P8-2`() {
+        val my = prop("RideDto", "myRating")
+        val branches = my["anyOf"] as? List<Map<String, Any>>
+            ?: fail("RideDto.myRating must be anyOf [MyRating, null] (additive nullable)")
+        assertEquals(
+            "#/components/schemas/MyRating",
+            branches.firstOrNull { it.containsKey("\$ref") }?.get("\$ref") as? String,
+        )
+        assertTrue(
+            branches.any { it["type"] == "null" },
+            "myRating documents the null arm (the server always emits the key, null when unrated)",
+        )
+        @Suppress("UNCHECKED_CAST")
+        val myProps = (schemas["MyRating"] as Map<String, Any>)["properties"] as Map<String, Any>
+        assertEquals(listOf("string", "null"), (myProps["comment"] as Map<String, Any>)["type"])
+        assertTrue((myProps["tipMinor"] as Map<String, Any>).containsKey("minimum"), "tipMinor >= 0 documented")
+        @Suppress("UNCHECKED_CAST")
+        val summaryProps = (schemas["RatingSummary"] as Map<String, Any>)["properties"] as Map<String, Any>
+        assertEquals(
+            listOf("number", "null"),
+            (summaryProps["avg"] as Map<String, Any>)["type"],
+            "avg null when the user has no ratings (documented)",
+        )
+        assertEquals(0, summaryProps["count"]?.let { (it as Map<String, Any>)["minimum"] }, "count >= 0")
+    }
+
+    /**
+     * P8-2 pin: the rating/report/resolve paths document the verbatim error codes
+     * and the admin queue rides the support-center RBAC (REPORTS_READ/WRITE).
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `rating and report paths document the verbatim codes and the queue RBAC - P8-2`() {
+        val rating = ((rootSpec["paths"] as Map<String, Any>)["/v1/rides/{id}/rating"] as Map<String, Any>)
+            .get("post") as? Map<String, Any> ?: fail("/v1/rides/{id}/rating POST missing")
+        val ratingResponses = rating["responses"] as? Map<String, Any> ?: fail("rating responses missing")
+        for (code in listOf("400", "403", "404", "409")) {
+            assertTrue(ratingResponses.containsKey(code), "$code must be documented on the rating path")
+        }
+        val ratingDesc = rating["description"] as? String ?: fail("rating description missing")
+        for (code in listOf("invalid_stars", "comment_too_long", "invalid_tip", "already_rated", "rating_not_allowed", "not_your_ride", "ride.tip", "already_rated")) {
+            assertTrue(ratingDesc.contains(code), "the rating path documents $code verbatim")
+        }
+        val report = ((rootSpec["paths"] as Map<String, Any>)["/v1/rides/{id}/report"] as Map<String, Any>)
+            .get("post") as? Map<String, Any> ?: fail("/v1/rides/{id}/report POST missing")
+        val reportDesc = report["description"] as? String ?: fail("report description missing")
+        for (code in listOf("report_not_allowed", "invalid_category", "description_required", "description_too_long", "not_your_ride")) {
+            assertTrue(reportDesc.contains(code), "the report path documents $code verbatim")
+        }
+        val resolve = ((rootSpec["paths"] as Map<String, Any>)["/v1/admin/reports/{id}/resolve"] as Map<String, Any>)
+            .get("post") as? Map<String, Any> ?: fail("/v1/admin/reports/{id}/resolve POST missing")
+        val resolveResponses = resolve["responses"] as? Map<String, Any> ?: fail("resolve responses missing")
+        for (code in listOf("400", "404", "409")) {
+            assertTrue(resolveResponses.containsKey(code), "$code must be documented on the resolve path")
+        }
+        val resolveDesc = resolve["description"] as? String ?: fail("resolve description missing")
+        for (code in listOf("resolution_required", "resolution_too_long", "already_resolved", "REPORTS_WRITE", "report.resolved")) {
+            assertTrue(resolveDesc.contains(code), "the resolve path documents $code verbatim")
+        }
+        val queue = ((rootSpec["paths"] as Map<String, Any>)["/v1/admin/reports"] as Map<String, Any>)
+            .get("get") as? Map<String, Any> ?: fail("/v1/admin/reports GET missing")
+        assertTrue(
+            (queue["description"] as? String ?: "").contains("REPORTS_READ"),
+            "the queue path documents the REPORTS_READ RBAC choice",
+        )
+        // Tip semantics + the one-rating-per-rater rule are documented (spec "rating, tip").
+        assertTrue(ratingDesc.contains("ONE rating per rater per ride"), "the uniqueness rule is documented")
+        assertTrue(ratingDesc.contains("commission-free"), "the tip is documented commission-free")
+        assertTrue(ratingDesc.contains("IMMEDIATE"), "the tip posts immediately (no pending state)")
     }
 }
 

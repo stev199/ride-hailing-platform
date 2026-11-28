@@ -641,6 +641,113 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/reports:
+    get:
+      operationId: adminListReports
+      description: >-
+        P8-2 ride-report support queue (REPORTS_READ - support-center semantics: ADMIN_SUPPORT,
+        ADMIN_OPS, ADMIN_SUPER; finance/verifier/read-only are 403, documented in Rbac.kt).
+        Newest first, optional ?status=OPEN|RESOLVED filter (unknown filter = 400
+        invalid_status), offset pagination (limit 1..500, default 50).
+      summary: List ride reports (support queue)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [OPEN, RESOLVED] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 2147483647, default: 0 }
+      responses:
+        "200":
+          description: Reports (newest first)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReportList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/admin/reports/{id}:
+    get:
+      operationId: adminGetReport
+      description: One ride report in full (REPORTS_READ). 404 report_not_found for unknown ids.
+      summary: Ride report detail (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReport"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Unknown report (report_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/reports/{id}/resolve:
+    post:
+      operationId: adminResolveReport
+      description: >-
+        Resolve a ride report (REPORTS_WRITE, audited - event report.resolved with
+        reportId/rideId/category/resolvedBy). body {resolution} is REQUIRED, 1..500
+        CODE POINTS (400 resolution_required / resolution_too_long, round-37);
+        shape-invalid bodies answer 400 invalid_body. The resolve is single-winner:
+        an already-RESOLVED report answers 409 already_resolved. Sets status
+        RESOLVED + resolved_by + resolved_at.
+      summary: Resolve a ride report
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminResolveReport"
+      responses:
+        "200":
+          description: The resolved report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminReport"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Unknown report (report_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: already_resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/admin/live:
     get:
       operationId: adminGetLiveSnapshot
@@ -1126,6 +1233,126 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /v1/rides/{id}/rating:
+    post:
+      operationId: rateMyRide
+      description: >-
+        P8-2 post-completion rating, BOTH directions (spec "rating, tip"): the RIDER
+        rates the assigned driver, the DRIVER rates the rider - the ratee is always the
+        counterparty. Only the ride's RIDER or ASSIGNED DRIVER may rate (403
+        not_your_ride otherwise); only a COMPLETED ride is rateable (409
+        rating_not_allowed); ONE rating per rater per ride (409 already_rated -
+        re-rating is refused, the store carries a unique (ride_id, rater_id) backstop).
+        stars must be 1..5 (400 invalid_stars); comment is trimmed server-side and
+        capped at 200 CODE POINTS (400 comment_too_long, round-37: surrogate pairs
+        count once); a blank comment folds to null.
+        TIP semantics: tipMinor is RIDER->DRIVER only (a driver rating with tip > 0 is
+        400 invalid_tip), >= 0 and <= 1000000000000000000 (400 invalid_tip). A tip > 0
+        posts an IMMEDIATE commission-free double-entry transaction: rider wallet DEBIT
+        (allowNegative - the tip never refuses for balance), driver wallet CREDIT,
+        refType 'ride.tip', reason "tip for ride". CASH and WALLET rides both tip in
+        the ride's quote currency: for WALLET rides the fare hold was already captured
+        at completion - the tip is a SEPARATE movement (P8-1 cancel-fee honesty
+        pattern). Event ride.rated {rideId, raterId, rateeId, stars, tipMinor}.
+      summary: Rate a completed ride (rider or driver)
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RatingRequest"
+      responses:
+        "201":
+          description: Rating stored (tip posted when > 0)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RatingDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Unknown ride (ride_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: rating_not_allowed (ride not COMPLETED) / already_rated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/rides/{id}/report:
+    post:
+      operationId: reportMyRide
+      description: >-
+        P8-2 ride report (spec A-16 lost-and-found + issue workflow): participant-only
+        (403 not_your_ride otherwise) and any NON-TERMINAL or COMPLETED ride is
+        reportable (409 report_not_allowed for the other terminal outcomes
+        CANCELLED_*/EXPIRED - honest rule: COMPLETED is terminal but reports stay
+        useful post-trip, lost items surface after the ride). category is the
+        LOST_ITEM|ISSUE|OTHER enum (400 invalid_category); description is required,
+        1..500 CODE POINTS (400 description_required / description_too_long, round-37).
+        The report lands OPEN in the admin support queue (/v1/admin/reports).
+        Event ride.reported {rideId, reporterId, reportId, category}.
+      summary: Report an issue or lost item on a ride
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportRequest"
+      responses:
+        "201":
+          description: Report stored (OPEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Unknown ride (ride_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: report_not_allowed (terminal, non-completed ride)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/users/{id}/rating:
+    get:
+      operationId: getUserRating
+      description: >-
+        P8-2 public rating aggregate (authenticated ANY role): {avg, count} over
+        EVERY rating where ratee_id = id (both directions). avg is rounded half-up
+        to 2 decimals and NULL when the user has no ratings yet (documented); count
+        >= 0.
+      summary: Rating aggregate for a user
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Rating summary (avg null when no ratings)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RatingSummary"
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/driver/duty:
     post:
       operationId: setDriverDuty
@@ -1710,6 +1937,135 @@ components:
         reason:
           type: string
           maxLength: 200
+    RatingRequest:
+      type: object
+      required: [stars]
+      description: >-
+        P8-2 rating body (POST /v1/rides/{id}/rating): stars 1..5 (400
+        invalid_stars), optional comment (trimmed server-side, <= 200 CODE POINTS -
+        400 comment_too_long, round-37: the bound counts code points, surrogate
+        pairs count once) and the optional rider->driver tip tipMinor (>= 0, <=
+        1000000000000000000 - 400 invalid_tip; a tip > 0 posts an IMMEDIATE
+        commission-free ledger transfer, refType 'ride.tip', reason "tip for
+        ride"). ONE rating per rater per ride (409 already_rated).
+      properties:
+        stars:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: [string, "null"]
+          maxLength: 200
+          description: Free-text comment (blank folds to null server-side).
+        tipMinor:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000000000000000
+          description: RIDER->DRIVER only (a driver tip is 400 invalid_tip); posted immediately to the double-entry ledger, commission-free.
+    ReportRequest:
+      type: object
+      required: [category, description]
+      description: >-
+        P8-2 report body (POST /v1/rides/{id}/report): category is the
+        LOST_ITEM|ISSUE|OTHER enum (400 invalid_category); description is required
+        and counts 1..500 CODE POINTS (400 description_required /
+        description_too_long - round-37 note: ALL documented length bounds in this
+        API count code points, enforced with lengthInCodePoints).
+      properties:
+        category:
+          type: string
+          enum: [LOST_ITEM, ISSUE, OTHER]
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+    AdminResolveReport:
+      type: object
+      required: [resolution]
+      description: >-
+        P8-2 admin resolve body (POST /v1/admin/reports/{id}/resolve): resolution is
+        REQUIRED, 1..500 CODE POINTS (400 resolution_required / resolution_too_long,
+        round-37). Already-resolved reports answer 409 already_resolved
+        (single-winner); the resolve is audited as report.resolved.
+      properties:
+        resolution:
+          type: string
+          minLength: 1
+          maxLength: 500
+    RatingDto:
+      type: object
+      required: [id, rideId, raterId, raterRole, rateeId, stars, comment, tipMinor, createdAtEpochSec]
+      properties:
+        id: { type: string }
+        rideId: { type: string }
+        raterId: { type: string }
+        raterRole: { type: string, enum: [RIDER, DRIVER] }
+        rateeId: { type: string, description: The counterparty (rider rates driver, driver rates rider). }
+        stars: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: [string, "null"] }
+        tipMinor: { type: integer, format: int64, minimum: 0, description: The tip posted WITH this rating (0 = none). }
+        createdAtEpochSec: { type: integer, format: int64 }
+    MyRating:
+      type: object
+      required: [stars, comment, tipMinor]
+      description: >-
+        P8-2 additive ride-GET field (RideDto.myRating): the CALLER's own submitted
+        rating for THIS ride (null = not rated yet - honest round-trip of exactly
+        what this rater sent; the counterparty's rating is never exposed here).
+      properties:
+        stars: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: [string, "null"] }
+        tipMinor: { type: integer, format: int64, minimum: 0 }
+    RatingSummary:
+      type: object
+      required: [avg, count]
+      description: >-
+        P8-2 aggregate (GET /v1/users/{id}/rating): avg over EVERY rating of the
+        ratee rounded half-up to 2 decimals - NULL when the user has no ratings
+        (documented); count >= 0.
+      properties:
+        avg:
+          type: [number, "null"]
+        count:
+          type: integer
+          minimum: 0
+    ReportDto:
+      type: object
+      required: [id, rideId, category, description, status, createdAtEpochSec]
+      description: The participant-facing report (admin fields stay on AdminReport).
+      properties:
+        id: { type: string }
+        rideId: { type: string }
+        category: { type: string, enum: [LOST_ITEM, ISSUE, OTHER] }
+        description: { type: string, maxLength: 500 }
+        status: { type: string, enum: [OPEN, RESOLVED] }
+        createdAtEpochSec: { type: integer, format: int64 }
+    AdminReport:
+      type: object
+      required: [id, rideId, reporterId, category, description, status, resolution, createdAtEpochSec, resolvedBy, resolvedAtEpochSec]
+      description: The admin support-queue row (REPORTS_READ surface - carries the resolution metadata).
+      properties:
+        id: { type: string }
+        rideId: { type: string }
+        reporterId: { type: string }
+        category: { type: string, enum: [LOST_ITEM, ISSUE, OTHER] }
+        description: { type: string, maxLength: 500 }
+        status: { type: string, enum: [OPEN, RESOLVED] }
+        resolution: { type: [string, "null"], maxLength: 500 }
+        createdAtEpochSec: { type: integer, format: int64 }
+        resolvedBy: { type: [string, "null"] }
+        resolvedAtEpochSec: { type: [integer, "null"], format: int64 }
+    AdminReportList:
+      type: object
+      required: [reports, limit, offset]
+      properties:
+        reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminReport"
+        limit: { type: integer, minimum: 1, maximum: 500 }
+        offset: { type: integer, minimum: 0, maximum: 2147483647 }
     AdminLiveDriver:
       type: object
       required: [driverId, lat, lon, online, updatedAtEpochSec]
@@ -2643,6 +2999,14 @@ components:
           format: int64
           minimum: 0
           description: quote.amountMinor minus discountMinor = the amount actually charged (held/captured for WALLET, owed in cash for CASH).
+        myRating:
+          description: >-
+            P8-2 (additive nullable): the CALLER's own rating for THIS ride
+            (null = not rated yet). Only the ride detail resolves it - the list
+            keeps myRating null.
+          anyOf:
+            - $ref: "#/components/schemas/MyRating"
+            - type: "null"
     RideListDto:
       type: object
       required: [rides, limit, offset]

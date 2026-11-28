@@ -32,6 +32,8 @@ import com.ridehailing.backend.health.healthRoutes
 import com.ridehailing.backend.rides.RideService
 import com.ridehailing.backend.rides.InMemoryRideStore
 import com.ridehailing.backend.rides.rideRoutes
+import com.ridehailing.backend.rides.ratingRoutes
+import com.ridehailing.backend.rides.adminReportRoutes
 import com.ridehailing.backend.rides.driverRoutes
 import com.ridehailing.backend.rides.adminLiveRoutes
 import com.ridehailing.backend.rides.adminTripRoutes
@@ -103,6 +105,13 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/rides" to "GET, POST",
     "/v1/rides/{id}" to "GET",
     "/v1/rides/{id}/cancel" to "POST",
+    // P8-2 ratings + reports (rating/report POST both roles; user rating aggregate GET).
+    "/v1/rides/{id}/rating" to "POST",
+    "/v1/rides/{id}/report" to "POST",
+    "/v1/users/{id}/rating" to "GET",
+    "/v1/admin/reports" to "GET",
+    "/v1/admin/reports/{id}" to "GET",
+    "/v1/admin/reports/{id}/resolve" to "POST",
     // P5 driver flow (round-15: the missing entries made the catch-all answer
     // Allow: GET for the POST-only action paths - schemathesis ST205/ST204).
     "/v1/driver/duty" to "POST",
@@ -139,7 +148,14 @@ private fun allowFor(path: String): String = when {
     path.startsWith("/v1/admin/rides/") && path.endsWith("/cancel") -> "POST"
     path.startsWith("/v1/admin/rides/") && path.endsWith("/refund") -> "POST"
     path.startsWith("/v1/admin/rides") -> "GET"
+    // P8-2 admin report queue (resolve POST must precede the generic reports GET).
+    path.startsWith("/v1/admin/reports/") && path.endsWith("/resolve") -> "POST"
+    path.startsWith("/v1/admin/reports") -> "GET"
     path.startsWith("/v1/rides/") && path.endsWith("/cancel") -> "POST"
+    // P8-2 rating/report action paths (must precede the generic /v1/rides/ rule).
+    path.startsWith("/v1/rides/") && path.endsWith("/rating") -> "POST"
+    path.startsWith("/v1/rides/") && path.endsWith("/report") -> "POST"
+    path.startsWith("/v1/users/") && path.endsWith("/rating") -> "GET"
     // P5 driver action paths (must precede the generic /v1/rides/ rule).
     path.startsWith("/v1/rides/") && path.endsWith("/accept") -> "POST"
     path.startsWith("/v1/rides/") && path.endsWith("/arrive") -> "POST"
@@ -178,6 +194,7 @@ private fun isKnownRoutePath(path: String): Boolean = when {
     path.startsWith("/v1/admin/") -> true
     path.startsWith("/v1/verification") -> true
     path.startsWith("/v1/rides/") -> true
+    path.startsWith("/v1/users/") -> true
     path.startsWith("/v1/driver/") -> true
     else -> false
 }
@@ -192,6 +209,9 @@ class AuthGraph(
     val eventChain: EventChain = EventChain(),
     // P4-2: rides + ledger (in-memory default, PG in defaultGraph - CI double-verifies).
     val rideStore: com.ridehailing.backend.rides.RideStore = com.ridehailing.backend.rides.InMemoryRideStore(),
+    // P8-2 ratings/reports stores (in-memory default, PG in defaultGraph - CI double-verifies).
+    val ratingsStore: com.ridehailing.backend.rides.RatingsStore = com.ridehailing.backend.rides.InMemoryRatingsStore(),
+    val reportsStore: com.ridehailing.backend.rides.ReportsStore = com.ridehailing.backend.rides.InMemoryReportsStore(),
     val verificationStore: com.ridehailing.backend.verification.VerificationStore =
         com.ridehailing.backend.verification.InMemoryVerificationStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
@@ -252,6 +272,15 @@ class AuthGraph(
         promoConfigProvider = { config.promos },
         cancellationConfigProvider = { config.cancellationConfig },
         osrm = osrm,
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
+    )
+
+    /** P8-2 ratings/tips/reports service over the SAME ride store + ledger. */
+    val ratingsService = com.ridehailing.backend.rides.RatingsService(
+        rides = rideStore,
+        ratings = ratingsStore,
+        reports = reportsStore,
+        ledger = ledger,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
     val verification = com.ridehailing.backend.verification.VerificationService(
@@ -324,6 +353,8 @@ fun defaultGraph(): AuthGraph {
         eventChain = events,
         ledger = com.ridehailing.backend.db.PgLedgerStore(connect),
         rideStore = com.ridehailing.backend.db.PgRideStore(connect),
+        ratingsStore = com.ridehailing.backend.db.PgRatingsStore(connect),
+        reportsStore = com.ridehailing.backend.db.PgReportsStore(connect),
         verificationStore = com.ridehailing.backend.db.PgVerificationStore(connect),
     )
 }
@@ -393,7 +424,9 @@ fun Application.module(
         adminRoutes(auth.service, auth.admin, auth.eventChain)
         configRoutes(auth.config, auth.service)
         fareRoutes(auth.service, auth.fareService, auth.config)
-        rideRoutes(auth.service, auth.rideService, auth.config.publicKeyHex())
+        rideRoutes(auth.service, auth.rideService, auth.config.publicKeyHex(), auth.ratingsService)
+        ratingRoutes(auth.service, auth.ratingsService)
+        adminReportRoutes(auth.service, auth.ratingsService)
         driverRoutes(auth.service, auth.rideService)
         adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService)
         adminLiveRoutes(auth.service, auth.rideService, auth.rideStore)

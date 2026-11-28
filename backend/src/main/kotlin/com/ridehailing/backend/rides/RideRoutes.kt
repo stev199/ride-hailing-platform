@@ -26,6 +26,9 @@ import kotlinx.serialization.json.JsonPrimitive
  *   trip in REQUESTED with the server-SIGNED final quote (spec §pricing).
  * - GET /v1/rides - the rider's own rides, newest first.
  * - GET /v1/rides/{id} - rider-owned (404 for unknown AND not-owned: no existence leak).
+ *   P8-2: the response carries the CALLER's own submitted rating for this ride as the
+ *   additive nullable myRating {stars, comment, tipMinor} | null (honest round-trip of
+ *   exactly what this rater sent - the ratee's other rating is never exposed here).
  * - POST /v1/rides/{id}/cancel - P8-1: ONE route, role-dispatched. Riders cancel their
  *   own REQUESTED ride (fee-free inside the configured free window, charged outside) or
  *   an ACCEPTED/ARRIVED ride at the always-applied fee; DRIVER tokens are dispatched to
@@ -90,6 +93,8 @@ data class RideDto(
     val discountMinor: Long = 0,
     /** The amount actually charged = quote.amountMinor - discountMinor. */
     val chargeAmountMinor: Long,
+    /** P8-2: the CALLER's own submitted rating for this ride (null = not rated yet). */
+    val myRating: MyRatingDto? = null,
 )
 
 @Serializable
@@ -99,7 +104,7 @@ data class RideListDto(
     val offset: Int,
 )
 
-private fun Ride.toDto(publicKeyHex: String) = RideDto(
+private fun Ride.toDto(publicKeyHex: String, myRating: MyRatingDto? = null) = RideDto(
     id = id,
     status = status.name,
     city = city,
@@ -129,6 +134,7 @@ private fun Ride.toDto(publicKeyHex: String) = RideDto(
     promoCode = promoCode,
     discountMinor = discountMinor,
     chargeAmountMinor = chargeAmountMinor,
+    myRating = myRating,
 )
 
 private fun err2(r: RideService.CreateResult.Invalid) = err(r.code, "Invalid ride request: ${r.field}")
@@ -163,7 +169,7 @@ private suspend fun ApplicationCall.decodeCancelBody(): CancelBody {
     }
 }
 
-fun Route.rideRoutes(service: AuthService, rides: RideService, publicKeyHex: String) {
+fun Route.rideRoutes(service: AuthService, rides: RideService, publicKeyHex: String, ratings: RatingsService) {
     post("/v1/rides") {
         call.withUser(service) { user ->
             val req = call.receive<RideCreateRequest>()
@@ -217,7 +223,12 @@ fun Route.rideRoutes(service: AuthService, rides: RideService, publicKeyHex: Str
             if (ride == null) {
                 call.respond(HttpStatusCode.NotFound, err("ride_not_found", "Ride not found"))
             } else {
-                call.respond(HttpStatusCode.OK, ride.toDto(publicKeyHex))
+                // P8-2: the caller's own rating rides the detail read (additive nullable;
+                // the LIST keeps myRating null - only the detail resolves it).
+                val mine = ratings.myRatingFor(ride.id, user.id)?.let {
+                    MyRatingDto(stars = it.stars, comment = it.comment, tipMinor = it.tipMinor)
+                }
+                call.respond(HttpStatusCode.OK, ride.toDto(publicKeyHex, mine))
             }
         }
     }
