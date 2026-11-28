@@ -216,6 +216,14 @@ const en = {
     cancelled: 'Ride {{id}} cancelled ({{status}}); any wallet hold was released.',
     refunded: 'Refunded: rider got {{rider}}, driver debited {{driver}}, commission reversed {{commission}} (minor units).',
     close: 'Close',
+    // P8-5 live-trip comms
+    chatTitle: 'Chat transcript (rider <-> driver)',
+    chatEmpty: 'No chat messages on this ride.',
+    chatRider: 'Rider',
+    chatDriver: 'Driver',
+    eventDeviation: 'Route deviation - {{distance}} km from the corridor',
+    eventPin: 'Pickup PIN verified at start',
+    eventShared: 'Trip share link minted',
   },
   reports: {
     title: 'Reports (lost items & issues)',

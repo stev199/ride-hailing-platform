@@ -32,7 +32,17 @@ const DETAIL: TripDetail = {
   timeline: [
     { seq: 1, type: 'ride.requested', occurredAt: '2026-11-27T00:00:00Z', payloadJson: `{"rideId":"${RIDE_B.id}"}` },
     { seq: 2, type: 'ride.accepted', occurredAt: '2026-11-27T00:01:00Z', payloadJson: `{"rideId":"${RIDE_B.id}"}` },
-    { seq: 3, type: 'ride.completed', occurredAt: '2026-11-27T00:10:00Z', payloadJson: `{"rideId":"${RIDE_B.id}"}` },
+    // P8-5: the new event kinds ride the same chain - deviation carries the 2-decimal
+    // STRING distance the backend's RenderGuard pins.
+    { seq: 3, type: 'ride.pin_verified', occurredAt: '2026-11-27T00:02:00Z', payloadJson: `{"rideId":"${RIDE_B.id}","driverId":"driver-9"}` },
+    { seq: 4, type: 'ride.route_deviation', occurredAt: '2026-11-27T00:05:00Z', payloadJson: `{"rideId":"${RIDE_B.id}","driverId":"driver-9","distanceKm":"2.41"}` },
+    { seq: 5, type: 'ride.shared', occurredAt: '2026-11-27T00:06:00Z', payloadJson: `{"rideId":"${RIDE_B.id}","byRole":"RIDER"}` },
+    { seq: 6, type: 'ride.completed', occurredAt: '2026-11-27T00:10:00Z', payloadJson: `{"rideId":"${RIDE_B.id}"}` },
+  ],
+  // P8-5: the persisted rider<->driver transcript rides the SAME detail payload.
+  chat: [
+    { id: 'm1', rideId: RIDE_B.id, senderId: 'rider-1', senderRole: 'RIDER', seq: 1, body: 'Waiting at the north gate', createdAtEpochSec: 1764200000 },
+    { id: 'm2', rideId: RIDE_B.id, senderId: 'driver-9', senderRole: 'DRIVER', seq: 2, body: 'Two minutes away', createdAtEpochSec: 1764200060 },
   ],
 };
 
@@ -124,6 +134,31 @@ describe('TripsPage (Phase 6 trips admin)', () => {
     expect(timeline.textContent).toContain('ride.completed');
     await userEvent.click(screen.getByTestId('trips-detail-close'));
     expect(screen.queryByTestId('trips-detail')).toBeNull();
+  });
+
+  it('P8-5 the detail renders the chat transcript with role badges', async () => {
+    renderPage('ADMIN_OPS');
+    await waitFor(() => expect(screen.getByTestId('trips-table')).toBeTruthy());
+    await userEvent.click(screen.getByTestId(`trips-row-${RIDE_B.id}`));
+    await waitFor(() => expect(screen.getByTestId('trips-chat')).toBeTruthy());
+    expect(screen.getByTestId('trips-chat-1').textContent).toContain('Waiting at the north gate');
+    expect(screen.getByTestId('trips-chat-2').textContent).toContain('Two minutes away');
+    // Role badges localize the senderRole enum.
+    expect(screen.getByTestId('trips-chat-1').textContent).toContain('Rider');
+    expect(screen.getByTestId('trips-chat-2').textContent).toContain('Driver');
+  });
+
+  it('P8-5 the timeline summarizes pin_verified / route_deviation / shared', async () => {
+    renderPage('ADMIN_OPS');
+    await waitFor(() => expect(screen.getByTestId('trips-table')).toBeTruthy());
+    await userEvent.click(screen.getByTestId(`trips-row-${RIDE_B.id}`));
+    await waitFor(() => expect(screen.getByTestId('trips-detail')).toBeTruthy());
+    // The deviation payload's distanceKm rides the human summary.
+    expect(screen.getByTestId('trips-event-summary-4').textContent).toContain('2.41');
+    expect(screen.getByTestId('trips-event-summary-3').textContent).toContain('Pickup PIN');
+    expect(screen.getByTestId('trips-event-summary-5').textContent).toContain('share link');
+    // Plain events get NO summary span.
+    expect(screen.queryByTestId('trips-event-summary-1')).toBeNull();
   });
 
   it('status filter + apply refetches with the query params', async () => {

@@ -213,6 +213,14 @@ const fr = {
     cancelled: 'Course {{id}} annul\u00e9e ({{status}}); tout blocage portefeuille a \u00e9t\u00e9 lib\u00e9r\u00e9.',
     refunded: 'Rembours\u00e9 : passager {{rider}}, chauffeur d\u00e9bit\u00e9 {{driver}}, commission annul\u00e9e {{commission}} (unit\u00e9s mineures).',
     close: 'Fermer',
+    // P8-5 communications du trajet
+    chatTitle: 'Transcription du chat (passager <-> chauffeur)',
+    chatEmpty: 'Aucun message de chat sur ce trajet.',
+    chatRider: 'Passager',
+    chatDriver: 'Chauffeur',
+    eventDeviation: '\u00c9cart d\'itin\u00e9raire - {{distance}} km hors du couloir',
+    eventPin: 'PIN de prise en charge v\u00e9rifi\u00e9 au d\u00e9part',
+    eventShared: 'Lien de partage du trajet g\u00e9n\u00e9r\u00e9',
   },
   reports: {
     title: 'Signalements (objets perdus & incidents)',

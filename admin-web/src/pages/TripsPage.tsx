@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useAuth } from '../auth/AuthContext';
 import type { ApiError } from '../api/types';
 import { can, Perm } from '../rbac/permissions';
@@ -46,9 +47,22 @@ export interface TripTimelineEvent {
   payloadJson: string;
 }
 
+/** P8-5: the ride's chat transcript (AdminRideDetail.chat, byte-mirror of ChatMessageDto). */
+export interface TripChatMessage {
+  id: string;
+  rideId: string;
+  senderId: string;
+  senderRole: 'RIDER' | 'DRIVER';
+  seq: number;
+  body: string;
+  createdAtEpochSec: number;
+}
+
 export interface TripDetail {
   ride: TripListItem;
   timeline: TripTimelineEvent[];
+  /** P8-5 (additive): the persisted rider<->driver chat, seq-ascending. */
+  chat?: TripChatMessage[];
 }
 
 export interface TripListResponse {
@@ -89,6 +103,36 @@ const PAGE_SIZE = 25;
 
 function money(minor: number, currency: string): string {
   return `${(minor / 100).toFixed(2)} ${currency}`;
+}
+
+/** P8-5 payload decode: a broken payloadJson degrades to the bare event line, never a crash. */
+function parsePayload(json: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(json) as unknown;
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * P8-5: human summaries for the new ride.* event kinds (the ride.route_deviation
+ * payload carries distanceKm as a 2-decimal STRING - RenderGuard pinned in the backend).
+ */
+function eventSummary(e: TripTimelineEvent, t: TFunction): string | null {
+  switch (e.type) {
+    case 'ride.route_deviation': {
+      const p = parsePayload(e.payloadJson);
+      const d = typeof p.distanceKm === 'string' ? p.distanceKm : String(p.distanceKm ?? '?');
+      return t('trips.eventDeviation', { distance: d });
+    }
+    case 'ride.pin_verified':
+      return t('trips.eventPin');
+    case 'ride.shared':
+      return t('trips.eventShared');
+    default:
+      return null;
+  }
 }
 
 export default function TripsPage() {
@@ -328,13 +372,28 @@ export default function TripsPage() {
               </p>
               <h3 style={{ fontSize: 13 }}>{t('trips.timeline')}</h3>
               <ol data-testid="trips-timeline" style={{ paddingLeft: 18 }}>
-                {detail.timeline.map((e) => (
-                  <li key={e.seq} data-testid={`trips-event-${e.seq}`}>
-                    <span className="mono">{e.type}</span> <span className="muted">{e.occurredAt}</span>
-                  </li>
-                ))}
+                {detail.timeline.map((e) => {
+                  const summary = eventSummary(e, t);
+                  return (
+                    <li key={e.seq} data-testid={`trips-event-${e.seq}`}>
+                      <span className="mono">{e.type}</span>{' '}
+                      {summary && <span data-testid={`trips-event-summary-${e.seq}`}>{summary}</span>}{' '}
+                      <span className="muted">{e.occurredAt}</span>
+                    </li>
+                  );
+                })}
                 {detail.timeline.length === 0 && <li className="muted">{t('trips.noEvents')}</li>}
               </ol>
+              <h3 style={{ fontSize: 13 }}>{t('trips.chatTitle')}</h3>
+              <div data-testid="trips-chat">
+                {(detail.chat ?? []).map((m) => (
+                  <p key={m.seq} data-testid={`trips-chat-${m.seq}`} style={{ margin: '2px 0' }}>
+                    <span className="badge">{m.senderRole === 'RIDER' ? t('trips.chatRider') : t('trips.chatDriver')}</span>{' '}
+                    {m.body} <span className="muted">#{m.seq}</span>
+                  </p>
+                ))}
+                {(detail.chat ?? []).length === 0 && <p className="muted">{t('trips.chatEmpty')}</p>}
+              </div>
               <button onClick={() => setDetail(null)} data-testid="trips-detail-close">
                 {t('trips.close')}
               </button>
