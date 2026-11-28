@@ -11,6 +11,12 @@ import com.ridehailing.core.data.network.ApiRequestException
 import com.ridehailing.core.data.network.CancelRequestDto
 import com.ridehailing.core.data.network.FareEstimateRequestDto
 import com.ridehailing.core.data.network.FareEstimateResponseDto
+import com.ridehailing.core.data.network.RatingDto
+import com.ridehailing.core.data.network.RatingRequestDto
+import com.ridehailing.core.data.network.RatingSummaryDto
+import com.ridehailing.core.data.network.ReportCategory
+import com.ridehailing.core.data.network.ReportDto
+import com.ridehailing.core.data.network.ReportRequestDto
 import com.ridehailing.core.data.network.RideCreateRequestDto
 import com.ridehailing.core.data.network.RideDto
 import com.ridehailing.core.data.network.RideListDto
@@ -348,6 +354,83 @@ class RideRepository @Inject constructor(
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * P8-2 ride detail by SERVER id (the driver flow has no local row - rides come
+     * straight from the dispatch poll): same GET /v1/rides/{id} as [remoteRide], whose
+     * additive myRating field carries the caller's own rating (null = not rated yet).
+     */
+    suspend fun remoteRideByServerId(serverId: String): RideDto? {
+        val token = auth.accessToken() ?: return null
+        return try {
+            val response = http.get("/v1/rides/$serverId") {
+                header("Authorization", "Bearer $token")
+            }
+            if (response.status == HttpStatusCode.OK) response.body<RideDto>() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * P8-2 RATE a COMPLETED ride (BOTH roles; the ratee is always the counterparty).
+     * The rider flow passes the LOCAL ride id (serverId resolved exactly like cancel);
+     * the driver flow passes the SERVER ride id straight from the dispatch poll - with
+     * no local row the input is used as the server id. Driver ratings send tipMinor=0
+     * (the server refuses driver tips with 400 invalid_tip). Errors surface VERBATIM
+     * (already_rated / rating_not_allowed / invalid_stars / comment_too_long /
+     * invalid_tip / not_your_ride, B-04 policy).
+     */
+    suspend fun rateRide(
+        rideId: String,
+        stars: Int,
+        comment: String? = null,
+        tipMinor: Long = 0,
+    ): Result<RatingDto> = runCatching {
+        val token = auth.accessToken() ?: error("auth_required")
+        val serverId = dao.byId(rideId)?.serverId ?: rideId
+        val response = http.post("/v1/rides/$serverId/rating") {
+            header("Authorization", "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(RatingRequestDto(stars = stars, comment = comment, tipMinor = tipMinor))
+        }
+        if (!response.status.isSuccess()) {
+            throw ApiRequestException(com.ridehailing.core.data.network.apiErrorFrom(response))
+        }
+        response.body<RatingDto>()
+    }
+
+    /**
+     * P8-2 REPORT a ride (participant-only; any non-terminal or COMPLETED ride).
+     * Server-id resolution as in [rateRide]; errors VERBATIM (report_not_allowed /
+     * invalid_category / description_required / description_too_long / not_your_ride).
+     */
+    suspend fun reportRide(rideId: String, category: ReportCategory, description: String): Result<ReportDto> =
+        runCatching {
+            val token = auth.accessToken() ?: error("auth_required")
+            val serverId = dao.byId(rideId)?.serverId ?: rideId
+            val response = http.post("/v1/rides/$serverId/report") {
+                header("Authorization", "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(ReportRequestDto(category = category, description = description))
+            }
+            if (!response.status.isSuccess()) {
+                throw ApiRequestException(com.ridehailing.core.data.network.apiErrorFrom(response))
+            }
+            response.body<ReportDto>()
+        }
+
+    /** P8-2 public rating aggregate for a user (avg null when they have no ratings). */
+    suspend fun ratingSummary(userId: String): Result<RatingSummaryDto> = runCatching {
+        val token = auth.accessToken() ?: error("auth_required")
+        val response = http.get("/v1/users/$userId/rating") {
+            header("Authorization", "Bearer $token")
+        }
+        if (!response.status.isSuccess()) {
+            throw ApiRequestException(com.ridehailing.core.data.network.apiErrorFrom(response))
+        }
+        response.body<RatingSummaryDto>()
     }
 
     /** Server history -> local store (keeps local ids, inserts unknown server rides). */

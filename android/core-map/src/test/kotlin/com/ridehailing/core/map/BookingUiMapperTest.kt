@@ -122,4 +122,45 @@ class BookingUiMapperTest {
         )
         assertEquals(CancelFeeNote.RulesUnknown, note)
     }
+
+    // ---- P8-2 code-point helpers (round-37: ALL API length bounds count CODE POINTS) ----
+
+    @Test
+    fun codePoints_countsSurrogatePairsOnce_matchingTheServerRule() {
+        // 10 emoji = 20 UTF-16 chars but exactly 10 CODE POINTS (the server's round-37 rule).
+        val emoji = "\uD83E\uDD8B".repeat(10) // 🦋
+        assertEquals(10, BookingUiMapper.codePoints(emoji))
+        assertEquals(20, emoji.length)
+        // Plain ASCII: chars == code points.
+        assertEquals(5, BookingUiMapper.codePoints("hello"))
+        assertEquals(0, BookingUiMapper.codePoints(""))
+    }
+
+    @Test
+    fun truncateCodePoints_neverSplitsASurrogatePair() {
+        val emoji = "\uD83E\uDD8B" // 🦋 = one code point, two chars
+        // 150 emoji = 300 chars = 150 code points; cap at 200 code points -> unchanged.
+        val big = emoji.repeat(150)
+        assertEquals(150, BookingUiMapper.codePoints(BookingUiMapper.truncateCodePoints(big, 200)))
+        // Cap at 20 code points -> exactly 20 emoji (40 chars, never a broken half).
+        val capped = BookingUiMapper.truncateCodePoints(big, 20)
+        assertEquals(20, BookingUiMapper.codePoints(capped))
+        assertEquals(40, capped.length)
+        // Mixed text keeps whole code points only.
+        val mixed = "a" + emoji + "b" + emoji + "c"
+        assertEquals("a${emoji}b", BookingUiMapper.truncateCodePoints(mixed, 3))
+        // Short input passes through untouched.
+        assertEquals("short", BookingUiMapper.truncateCodePoints("short", 200))
+    }
+
+    @Test
+    fun parseTipMinor_acceptsOnlyNonNegativeIntegers() {
+        assertEquals(300L, BookingUiMapper.parseTipMinor("300"))
+        assertEquals(300L, BookingUiMapper.parseTipMinor(" 300 "))
+        assertEquals(0L, BookingUiMapper.parseTipMinor("0"))
+        assertEquals(null, BookingUiMapper.parseTipMinor("-1"))
+        assertEquals(null, BookingUiMapper.parseTipMinor("2.50"))
+        assertEquals(null, BookingUiMapper.parseTipMinor("abc"))
+        assertEquals(null, BookingUiMapper.parseTipMinor(""))
+    }
 }

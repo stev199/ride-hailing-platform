@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,17 +17,22 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.ridehailing.core.data.db.PlaceEntity
 import com.ridehailing.core.data.db.RideStatus
+import com.ridehailing.core.data.network.MyRatingDto
+import com.ridehailing.core.data.network.ReportCategory
 import java.util.Locale
 
 private fun money(major: Double, currency: String): String =
@@ -299,6 +305,13 @@ private fun statusLabelRes(status: RideStatus): Int = when (status) {
  * step when the rider catalog is non-empty (catalog-only chips), otherwise cancels
  * directly; the honest fee note from the bundle sits next to the confirm; server
  * errors render VERBATIM.
+ *
+ * P8-2: the card also hosts the post-trip support flow - after COMPLETED a rate step
+ * (5-star row, optional comment <= 200 code points with a counter, optional tip in
+ * minor units with the honest "transfers immediately, commission-free" note) replaces
+ * itself with the read-only myRating once submitted; a report action (category chips
+ * + description) stays available on every non-terminal or COMPLETED ride. Errors
+ * render VERBATIM (already_rated / rating_not_allowed / invalid_tip / report_not_allowed).
  */
 @Composable
 fun TripCard(
@@ -308,6 +321,17 @@ fun TripCard(
     onConfirmCancel: () -> Unit,
     onDismissReasonStep: () -> Unit,
     onDismissCancelError: () -> Unit,
+    onRateTapped: () -> Unit,
+    onRateStars: (Int) -> Unit,
+    onRateComment: (String) -> Unit,
+    onRateTip: (String) -> Unit,
+    onRateSubmit: () -> Unit,
+    onRateDismiss: () -> Unit,
+    onReportTapped: () -> Unit,
+    onReportCategory: (ReportCategory) -> Unit,
+    onReportDescription: (String) -> Unit,
+    onReportSubmit: () -> Unit,
+    onReportDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val trip = state.trip ?: return
@@ -432,6 +456,66 @@ fun TripCard(
                     modifier = Modifier.semantics { testTag = "trip_cancel_error" },
                 )
             }
+
+            // ---- P8-2 post-trip support flow (rating + report) ----
+            if (!trip.cancelled) {
+                HorizontalDivider()
+                if (trip.myRating != null) {
+                    MyRatingRow(rating = trip.myRating, currency = trip.currency ?: "")
+                } else if (trip.status == RideStatus.COMPLETED) {
+                    Button(
+                        onClick = onRateTapped,
+                        enabled = !trip.ratingSubmitting,
+                        modifier = Modifier.semantics { testTag = "trip_rate_open" },
+                    ) {
+                        Text(stringResource(R.string.trip_rate_action))
+                    }
+                }
+                if (trip.ratingStepOpen && trip.myRating == null && trip.status == RideStatus.COMPLETED) {
+                    RateRideStep(
+                        trip = trip,
+                        currency = trip.currency ?: "",
+                        onStars = onRateStars,
+                        onComment = onRateComment,
+                        onTip = onRateTip,
+                        onSubmit = onRateSubmit,
+                        onDismiss = onRateDismiss,
+                    )
+                }
+                if (trip.reportStepOpen) {
+                    ReportStep(
+                        trip = trip,
+                        onCategory = onReportCategory,
+                        onDescription = onReportDescription,
+                        onSubmit = onReportSubmit,
+                        onDismiss = onReportDismiss,
+                    )
+                } else {
+                    // Honest rule (server-owned): any NON-TERMINAL or COMPLETED ride is
+                    // reportable - only cancelled/expired rides hide the action.
+                    OutlinedButton(
+                        onClick = onReportTapped,
+                        enabled = !trip.reportSubmitting,
+                        modifier = Modifier.semantics { testTag = "trip_report_open" },
+                    ) {
+                        Text(stringResource(R.string.trip_report_action))
+                    }
+                }
+                if (trip.ratingError != null) {
+                    Text(
+                        text = stringResource(R.string.trip_rate_error, trip.ratingError),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_rate_error" },
+                    )
+                }
+                if (trip.reportError != null) {
+                    Text(
+                        text = stringResource(R.string.trip_report_error, trip.reportError),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_report_error" },
+                    )
+                }
+            }
         }
     }
 }
@@ -485,4 +569,178 @@ private fun cancelFeeNoteText(note: CancelFeeNote): String = when (note) {
     is CancelFeeNote.FreeWindow -> stringResource(R.string.cancel_note_free, note.minutesLeft)
     CancelFeeNote.FeeApplies -> stringResource(R.string.cancel_note_fee)
     CancelFeeNote.RulesUnknown -> stringResource(R.string.cancel_note_unknown)
+}
+
+/** Star glyph for the 1..5 row (filled vs hollow by selection). */
+private fun starGlyph(index: Int, stars: Int): String = if (index <= stars) "★" else "☆"
+
+/**
+ * P8-2 rider rating step: 5-star row (testTags rating_star_$i), optional comment
+ * (<= 200 code points with an honest counter), optional tip in MINOR UNITS with the
+ * honest "transfers immediately, commission-free" note. Submit -> verbatim errors.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RateRideStep(
+    trip: TripUiState,
+    currency: String,
+    onStars: (Int) -> Unit,
+    onComment: (String) -> Unit,
+    onTip: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.trip_rate_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_rate_title" },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (1..5).forEach { index ->
+            Text(
+                text = starGlyph(index, trip.ratingStars),
+                style = MaterialTheme.typography.headlineSmall,
+                color = if (index <= trip.ratingStars) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color.Gray
+                },
+                modifier = Modifier
+                    .clickable { onStars(index) }
+                    .semantics { testTag = "rating_star_$index" },
+            )
+        }
+    }
+    TextField(
+        value = trip.ratingComment,
+        onValueChange = onComment,
+        singleLine = true,
+        placeholder = { Text(stringResource(R.string.trip_rate_comment_hint)) },
+        modifier = Modifier.fillMaxWidth().semantics { testTag = "rating_comment" },
+    )
+    Text(
+        text = stringResource(
+            R.string.trip_rate_comment_counter,
+            BookingUiMapper.codePoints(trip.ratingComment),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { testTag = "rating_comment_counter" },
+    )
+    TextField(
+        value = trip.ratingTip,
+        onValueChange = onTip,
+        singleLine = true,
+        placeholder = { Text(stringResource(R.string.trip_rate_tip_hint, currency)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth().semantics { testTag = "rating_tip" },
+    )
+    // HONEST tip note (spec P8-2): the tip is an immediate commission-free transfer.
+    Text(
+        text = stringResource(R.string.trip_rate_tip_note),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { testTag = "rating_tip_note" },
+    )
+    Button(
+        onClick = onSubmit,
+        enabled = trip.ratingStars in 1..5 && !trip.ratingSubmitting,
+        modifier = Modifier.semantics { testTag = "rating_submit" },
+    ) {
+        Text(stringResource(R.string.trip_rate_submit))
+    }
+    OutlinedButton(
+        onClick = onDismiss,
+        enabled = !trip.ratingSubmitting,
+        modifier = Modifier.semantics { testTag = "rating_dismiss" },
+    ) {
+        Text(stringResource(R.string.trip_rate_later))
+    }
+}
+
+/** P8-2 read-only view of the rider's own stored rating (myRating round-trip). */
+@Composable
+private fun MyRatingRow(rating: MyRatingDto, currency: String) {
+    Text(
+        text = stringResource(R.string.trip_my_rating, rating.stars),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_my_rating" },
+    )
+    rating.comment?.let {
+        Text(
+            text = stringResource(R.string.trip_my_rating_comment, it),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { testTag = "trip_my_rating_comment" },
+        )
+    }
+    if (rating.tipMinor > 0) {
+        Text(
+            text = stringResource(R.string.trip_my_rating_tip, moneyMinor(rating.tipMinor, currency)),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { testTag = "trip_my_rating_tip" },
+        )
+    }
+}
+
+/**
+ * P8-2 report step: category chips (LOST_ITEM / ISSUE / OTHER) + required description
+ * (<= 500 code points with a counter). Submit -> verbatim errors (report_not_allowed).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReportStep(
+    trip: TripUiState,
+    onCategory: (ReportCategory) -> Unit,
+    onDescription: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.trip_report_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_report_title" },
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReportCategory.entries.forEach { category ->
+            FilterChip(
+                selected = trip.reportCategory == category,
+                onClick = { onCategory(category) },
+                label = { Text(stringResource(categoryLabelRes(category))) },
+                modifier = Modifier.semantics { testTag = "report_category_${category.name}" },
+            )
+        }
+    }
+    TextField(
+        value = trip.reportDescription,
+        onValueChange = onDescription,
+        placeholder = { Text(stringResource(R.string.trip_report_description_hint)) },
+        modifier = Modifier.fillMaxWidth().semantics { testTag = "report_description" },
+    )
+    Text(
+        text = stringResource(
+            R.string.trip_report_description_counter,
+            BookingUiMapper.codePoints(trip.reportDescription),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { testTag = "report_description_counter" },
+    )
+    Button(
+        onClick = onSubmit,
+        enabled = trip.reportCategory != null && trip.reportDescription.isNotBlank() &&
+            !trip.reportSubmitting,
+        modifier = Modifier.semantics { testTag = "report_send" },
+    ) {
+        Text(stringResource(R.string.trip_report_submit))
+    }
+    OutlinedButton(
+        onClick = onDismiss,
+        enabled = !trip.reportSubmitting,
+        modifier = Modifier.semantics { testTag = "report_dismiss" },
+    ) {
+        Text(stringResource(R.string.trip_report_cancel))
+    }
+}
+
+private fun categoryLabelRes(category: ReportCategory): Int = when (category) {
+    ReportCategory.LOST_ITEM -> R.string.trip_report_category_lost_item
+    ReportCategory.ISSUE -> R.string.trip_report_category_issue
+    ReportCategory.OTHER -> R.string.trip_report_category_other
 }

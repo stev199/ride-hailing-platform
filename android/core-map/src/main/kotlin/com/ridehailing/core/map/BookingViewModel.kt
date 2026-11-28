@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.ridehailing.core.data.db.RideStatus
 import com.ridehailing.core.data.di.ClockMs
 import com.ridehailing.core.data.network.DeviceCancellationConfig
+import com.ridehailing.core.data.network.MyRatingDto
+import com.ridehailing.core.data.network.ReportCategory
 import com.ridehailing.core.data.network.RideTypeEstimateDto
 import com.ridehailing.core.data.rides.EstimateOutcome
 import com.ridehailing.core.data.rides.RideDraft
@@ -114,6 +116,28 @@ object BookingUiMapper {
         // Post-accept cancels (ACCEPTED/ARRIVED) have NO free window: fee always applies.
         else -> CancelFeeNote.FeeApplies
     }
+
+    // ---- P8-2 code-point helpers (round-37 rule: ALL API length bounds count CODE
+    // POINTS - a surrogate pair counts once - and the tip is an int64 minor amount) ----
+
+    /** Code-point length of [raw] (surrogate pairs count ONCE, matching the server). */
+    fun codePoints(raw: String): Int = raw.codePointCount(0, raw.length)
+
+    /** Truncate to at most [max] CODE POINTS, never splitting a surrogate pair. */
+    fun truncateCodePoints(raw: String, max: Int): String {
+        if (codePoints(raw) <= max) return raw
+        var i = 0
+        var count = 0
+        while (i < raw.length && count < max) {
+            i += Character.charCount(Character.codePointAt(raw, i))
+            count++
+        }
+        return raw.substring(0, i)
+    }
+
+    /** Tip entry parse: minor units as a non-negative integer; null = invalid entry. */
+    fun parseTipMinor(raw: String): Long? =
+        raw.trim().toLongOrNull()?.takeIf { it >= 0 }
 }
 
 data class BookingUiState(
@@ -161,6 +185,22 @@ data class TripUiState(
     val reasons: List<String> = emptyList(),
     val reasonStepOpen: Boolean = false,
     val selectedReason: String? = null,
+    // ---- P8-2 rating step (COMPLETED rides only; ONE rating per rater per ride) ----
+    val ratingStepOpen: Boolean = false,
+    val ratingStars: Int = 0,
+    val ratingComment: String = "",
+    /** Tip entry as TEXT (minor units) - parsed on submit, empty = no tip. */
+    val ratingTip: String = "",
+    val ratingSubmitting: Boolean = false,
+    val ratingError: String? = null,
+    // ---- P8-2 report step (non-terminal + COMPLETED rides) ----
+    val reportStepOpen: Boolean = false,
+    val reportCategory: ReportCategory? = null,
+    val reportDescription: String = "",
+    val reportSubmitting: Boolean = false,
+    val reportError: String? = null,
+    /** The rider's own rating for THIS ride (read-only once submitted; null = unrated). */
+    val myRating: MyRatingDto? = null,
 )
 
 /**
@@ -294,6 +334,8 @@ class BookingViewModel @Inject constructor(
     /** Long-lived local-truth observation + one-shot signed-quote fetch once synced. */
     private fun observeTrip(rideId: String) {
         viewModelScope.launch {
+            // P8-2: the ride detail (myRating) is fetched ONCE per completed transition.
+            var myRatingFetched = false
             rides.observe(rideId).collect { entity ->
                 if (entity == null) return@collect
                 val syncedNow = entity.serverId != null && _state.value.trip?.quoteMode == null
@@ -325,6 +367,22 @@ class BookingViewModel @Inject constructor(
                         }
                     }
                 }
+                // P8-2: once COMPLETED, resolve myRating (additive ride-GET field) so the
+                // trip card can show it read-only and hide the rate step when already rated.
+                if (!myRatingFetched && entity.status == RideStatus.COMPLETED) {
+                    myRatingFetched = true
+                    loadMyRating(rideId)
+                }
+            }
+        }
+    }
+
+    /** P8-2: best-effort myRating fetch from the ride detail (null = not rated yet). */
+    private fun loadMyRating(rideId: String) {
+        viewModelScope.launch {
+            val mine = rides.remoteRide(rideId)?.myRating
+            if (mine != null) {
+                _state.update { it.copy(trip = it.trip?.copy(myRating = mine)) }
             }
         }
     }
@@ -427,6 +485,156 @@ class BookingViewModel @Inject constructor(
                     }
                 }
             // On success the local-truth flow flips status -> CANCELLED (cancelled flag).
+        }
+    }
+
+    // ---- P8-2 rating step (COMPLETED rides; ONE rating per rater per ride) ----
+
+    fun openRatingStep() =
+        _state.update {
+            it.copy(
+                trip = it.trip?.copy(
+                    ratingStepOpen = true,
+                    ratingError = null,
+                    reportStepOpen = false,
+                ),
+            )
+        }
+
+    fun dismissRatingStep() =
+        _state.update { it.copy(trip = it.trip?.copy(ratingStepOpen = false, ratingError = null)) }
+
+    fun setRatingStars(stars: Int) =
+        _state.update { it.copy(trip = it.trip?.copy(ratingStars = stars.coerceIn(1, 5))) }
+
+    /** Comment capped at 200 CODE POINTS as the rider types (server round-37 bound). */
+    fun setRatingComment(raw: String) =
+        _state.update {
+            it.copy(trip = it.trip?.copy(ratingComment = BookingUiMapper.truncateCodePoints(raw, 200)))
+        }
+
+    /** Tip entry (minor units) kept as typed text; parsed on submit. */
+    fun setRatingTip(raw: String) =
+        _state.update { it.copy(trip = it.trip?.copy(ratingTip = raw.trim())) }
+
+    /**
+     * SUBMIT the rating (tip optional, RIDER->DRIVER only - the driver app has no tip
+     * field and sends 0). A non-empty but unparseable tip surfaces the documented
+     * invalid_tip code client-side; server refusals render VERBATIM
+     * (already_rated / rating_not_allowed / invalid_stars / comment_too_long).
+     */
+    fun submitRating() {
+        val trip = _state.value.trip ?: return
+        if (trip.ratingSubmitting || trip.ratingStars !in 1..5) return
+        val tipMinor = if (trip.ratingTip.isBlank()) {
+            0L
+        } else {
+            BookingUiMapper.parseTipMinor(trip.ratingTip) ?: run {
+                _state.update { it.copy(trip = it.trip?.copy(ratingError = "invalid_tip")) }
+                return
+            }
+        }
+        _state.update {
+            it.copy(trip = it.trip?.copy(ratingSubmitting = true, ratingError = null))
+        }
+        viewModelScope.launch {
+            rides.rateRide(
+                rideId = trip.rideId,
+                stars = trip.ratingStars,
+                comment = trip.ratingComment.trim().takeIf { it.isNotEmpty() },
+                tipMinor = tipMinor,
+            ).onSuccess {
+                // Honest round-trip: show exactly what was stored, read-only.
+                _state.update {
+                    it.copy(
+                        trip = it.trip?.copy(
+                            ratingSubmitting = false,
+                            ratingStepOpen = false,
+                            ratingError = null,
+                            myRating = MyRatingDto(
+                                stars = trip.ratingStars,
+                                comment = trip.ratingComment.trim().takeIf { c -> c.isNotEmpty() },
+                                tipMinor = tipMinor,
+                            ),
+                        ),
+                    )
+                }
+            }.onFailure { t ->
+                _state.update {
+                    it.copy(
+                        trip = it.trip?.copy(
+                            ratingSubmitting = false,
+                            ratingError = t.message ?: "rating_failed",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- P8-2 report step (non-terminal + COMPLETED rides) ----
+
+    fun openReportStep() =
+        _state.update {
+            it.copy(
+                trip = it.trip?.copy(
+                    reportStepOpen = true,
+                    reportError = null,
+                    ratingStepOpen = false,
+                ),
+            )
+        }
+
+    fun dismissReportStep() =
+        _state.update { it.copy(trip = it.trip?.copy(reportStepOpen = false, reportError = null)) }
+
+    fun setReportCategory(category: ReportCategory) =
+        _state.update { it.copy(trip = it.trip?.copy(reportCategory = category)) }
+
+    /** Description capped at 500 CODE POINTS as the rider types (server round-37 bound). */
+    fun setReportDescription(raw: String) =
+        _state.update {
+            it.copy(trip = it.trip?.copy(reportDescription = BookingUiMapper.truncateCodePoints(raw, 500)))
+        }
+
+    /** SUBMIT the report (category + description REQUIRED; errors VERBATIM). */
+    fun submitReport() {
+        val trip = _state.value.trip ?: return
+        if (trip.reportSubmitting || trip.reportCategory == null || trip.reportDescription.isBlank()) return
+        _state.update {
+            it.copy(trip = it.trip?.copy(reportSubmitting = true, reportError = null))
+        }
+        viewModelScope.launch {
+            rides.reportRide(
+                rideId = trip.rideId,
+                category = trip.reportCategory!!,
+                description = trip.reportDescription,
+            ).onSuccess { report ->
+                // The report landed OPEN in the admin support queue (ReportDto.status).
+                _state.update {
+                    it.copy(
+                        trip = it.trip?.copy(
+                            reportSubmitting = false,
+                            reportStepOpen = false,
+                            reportError = null,
+                            reportDescription = "",
+                            reportCategory = null,
+                        ),
+                    )
+                }
+                if (report.status != "OPEN") {
+                    _state.update { it.copy(trip = it.trip?.copy(reportError = report.status)) }
+                }
+            }.onFailure { t ->
+                _state.update {
+                    it.copy(
+                        trip = it.trip?.copy(
+                            reportSubmitting = false,
+                            reportError = t.message ?: "report_failed",
+                        ),
+                    )
+                }
+            }
         }
     }
 }

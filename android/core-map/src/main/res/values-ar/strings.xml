@@ -98,4 +98,39 @@
     <string name="driver_duty_error">رُفض تغيير الخدمة: %1$s</string>
     <string name="driver_signin_hint">سجّل الدخول من الإعدادات للاتصال بالخدمة (للسائقين فقط).</string>
     <string name="booking_promo_hint">رمز الترویج (اختياري)</string>
+
+    <!-- P8-2 التقييمات والإكراميات والبلاغات (الراكب) -->
+    <string name="trip_rate_action">تقييم الرحلة</string>
+    <string name="trip_rate_title">قيّم سائقك</string>
+    <string name="trip_rate_comment_hint">تعليق (اختياري)</string>
+    <string name="trip_rate_comment_counter">%1$d/200</string>
+    <string name="trip_rate_tip_hint">إكرامية بوحدات صغرى (%1$s)</string>
+    <string name="trip_rate_tip_note">تُحوَّل الإكرامية فوراً وبدون عمولة.</string>
+    <string name="trip_rate_submit">إرسال التقييم</string>
+    <string name="trip_rate_later">لاحقاً</string>
+    <string name="trip_rate_error">رُفض التقييم: %1$s</string>
+    <string name="trip_my_rating">قيمت هذه الرحلة: %1$d من 5 نجوم</string>
+    <string name="trip_my_rating_comment">التعليق: %1$s</string>
+    <string name="trip_my_rating_tip">أُرسلت الإكرامية: %1$s</string>
+    <string name="trip_report_action">الإبلاغ عن مشكلة</string>
+    <string name="trip_report_title">الإبلاغ عن مشكلة في هذه الرحلة</string>
+    <string name="trip_report_category_lost_item">غرض مفقود</string>
+    <string name="trip_report_category_issue">مشكلة</string>
+    <string name="trip_report_category_other">أخرى</string>
+    <string name="trip_report_description_hint">صف ما حدث (مطلوب)</string>
+    <string name="trip_report_description_counter">%1$d/500</string>
+    <string name="trip_report_submit">إرسال البلاغ</string>
+    <string name="trip_report_cancel">إلغاء</string>
+    <string name="trip_report_error">رُفض البلاغ: %1$s</string>
+
+    <!-- P8-2 التقييم (السائق) -->
+    <string name="driver_rate_action">تقييم الراكب</string>
+    <string name="driver_rate_title">قيّم الراكب</string>
+    <string name="driver_rate_comment_hint">تعليق (اختياري)</string>
+    <string name="driver_rate_comment_counter">%1$d/200</string>
+    <string name="driver_rate_submit">إرسال التقييم</string>
+    <string name="driver_rate_later">لاحقاً</string>
+    <string name="driver_rate_error">رُفض التقييم: %1$s</string>
+    <string name="driver_my_rating">قيمت هذا الراكب: %1$d من 5 نجوم</string>
+    <string name="driver_my_rating_comment">التعليق: %1$s</string>
 </resources>

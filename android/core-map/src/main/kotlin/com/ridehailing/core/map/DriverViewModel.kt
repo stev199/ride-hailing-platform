@@ -6,6 +6,7 @@ import com.ridehailing.core.data.network.ApiRequestException
 import com.ridehailing.core.data.network.AuthRepository
 import com.ridehailing.core.data.network.DeviceCancellationConfig
 import com.ridehailing.core.data.network.DriverRideDto
+import com.ridehailing.core.data.network.MyRatingDto
 import com.ridehailing.core.data.rides.DriverAction
 import com.ridehailing.core.data.rides.DriverRepository
 import com.ridehailing.core.data.rides.RideRepository
@@ -38,6 +39,16 @@ data class DriverUiState(
     val cancelReasons: List<String> = emptyList(),
     val cancelStepOpen: Boolean = false,
     val selectedCancelReason: String? = null,
+    // ---- P8-2 rate-the-rider step (COMPLETED rides; NO tip field - the server
+    // refuses driver tips with 400 invalid_tip, so the app never sends one) ----
+    val ratingStepOpen: Boolean = false,
+    val ratingStars: Int = 0,
+    val ratingComment: String = "",
+    val ratingSubmitting: Boolean = false,
+    val ratingError: String? = null,
+    /** The driver's own rating for the completed ride (read-only; keyed by ride id). */
+    val ratedRideId: String? = null,
+    val myRating: MyRatingDto? = null,
 )
 
 /**
@@ -108,6 +119,9 @@ class DriverViewModel @Inject constructor(
             driver.tripAction(ride.id, action)
                 .onSuccess { updated ->
                     _state.update { it.copy(acting = false, activeRide = updated) }
+                    // P8-2: once the trip completes, resolve myRating so the rate step
+                    // can honestly swap to the read-only view when already rated.
+                    if (updated.status == "COMPLETED") loadMyRating(updated.id)
                 }
                 .onFailure { t ->
                     _state.update { it.copy(acting = false, actionError = t.message ?: "action_failed") }
@@ -179,6 +193,81 @@ class DriverViewModel @Inject constructor(
     fun clearDutyError() = _state.update { it.copy(dutyError = null) }
     fun clearActionError() = _state.update { it.copy(actionError = null) }
     fun clearOffersError() = _state.update { it.copy(offersError = null) }
+
+    // ---- P8-2 rate-the-rider step (NO tip field: the server refuses driver tips) ----
+
+    /** Rate tapped on a COMPLETED ride: opens the step and best-effort resolves myRating. */
+    fun rateTapped() {
+        val ride = _state.value.activeRide ?: return
+        if (ride.status != "COMPLETED") return
+        if (_state.value.ratingSubmitting) return
+        _state.update {
+            it.copy(
+                ratingStepOpen = true,
+                ratingError = null,
+                ratedRideId = ride.id,
+                myRating = if (_state.value.ratedRideId == ride.id) _state.value.myRating else null,
+            )
+        }
+        loadMyRating(ride.id)
+    }
+
+    fun dismissRatingStep() =
+        _state.update { it.copy(ratingStepOpen = false, ratingError = null) }
+
+    fun setRatingStars(stars: Int) =
+        _state.update { it.copy(ratingStars = stars.coerceIn(1, 5)) }
+
+    /** Comment capped at 200 CODE POINTS as the driver types (server round-37 bound). */
+    fun setRatingComment(raw: String) =
+        _state.update { it.copy(ratingComment = BookingUiMapper.truncateCodePoints(raw, 200)) }
+
+    /**
+     * SUBMIT the rider rating with tipMinor = 0 (a driver tip is 400 invalid_tip
+     * server-side - the honest client never sends one). Errors VERBATIM
+     * (already_rated / rating_not_allowed / invalid_stars / comment_too_long).
+     */
+    fun submitRating() {
+        val ride = _state.value.activeRide ?: return
+        if (_state.value.ratingSubmitting || _state.value.ratingStars !in 1..5) return
+        _state.update { it.copy(ratingSubmitting = true, ratingError = null) }
+        val stars = _state.value.ratingStars
+        val comment = _state.value.ratingComment.trim().takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            rides.rateRide(rideId = ride.id, stars = stars, comment = comment, tipMinor = 0)
+                .onSuccess { rating ->
+                    _state.update {
+                        it.copy(
+                            ratingSubmitting = false,
+                            ratingStepOpen = false,
+                            ratingError = null,
+                            ratedRideId = ride.id,
+                            // Honest round-trip: exactly what was stored (tip stays 0).
+                            myRating = MyRatingDto(
+                                stars = rating.stars,
+                                comment = rating.comment,
+                                tipMinor = rating.tipMinor,
+                            ),
+                        )
+                    }
+                }
+                .onFailure { t ->
+                    _state.update {
+                        it.copy(ratingSubmitting = false, ratingError = t.message ?: "rating_failed")
+                    }
+                }
+        }
+    }
+
+    /** P8-2: best-effort myRating fetch from the ride detail (null = not rated yet). */
+    private fun loadMyRating(serverRideId: String) {
+        viewModelScope.launch {
+            val mine = rides.remoteRideByServerId(serverRideId)?.myRating
+            if (mine != null) {
+                _state.update { it.copy(ratedRideId = serverRideId, myRating = mine) }
+            }
+        }
+    }
 
     /** Board + active trip poll while on duty (cheap GET pair every 5s). */
     private fun startPolling() {

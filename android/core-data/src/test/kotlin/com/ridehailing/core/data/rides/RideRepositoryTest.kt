@@ -8,9 +8,11 @@ import com.ridehailing.core.data.db.AppDatabase
 import com.ridehailing.core.data.db.statusFromServer
 import com.ridehailing.core.data.network.FareBreakdownDto
 import com.ridehailing.core.data.network.FareEstimateResponseDto
+import com.ridehailing.core.data.network.MyRatingDto
 import com.ridehailing.core.data.network.RideDto
 import com.ridehailing.core.data.network.RideListDto
 import com.ridehailing.core.data.network.RideTypeEstimateDto
+import com.ridehailing.core.data.network.ReportCategory
 import com.ridehailing.core.data.network.QuoteDto
 import com.ridehailing.core.data.network.ApiClientFactory
 import com.ridehailing.core.data.network.ApiJson
@@ -193,13 +195,14 @@ class RideRepositoryTest {
         validUntilEpochSec = 1_732_540_890, payload = "{}", signature = "aa", publicKeyHex = "bb",
     )
 
-    private fun rideJson(id: String, status: String): String {
+    private fun rideJson(id: String, status: String, myRating: MyRatingDto? = null): String {
         val dto = RideDto(
             id = id, status = status, city = "monaco", rideType = "standard",
             paymentMethod = "CASH", note = null,
             pickupLat = 43.7384, pickupLon = 7.4246, dropoffLat = 43.7543, dropoffLon = 7.4312,
             pickupName = "Pickup", dropoffName = "Dropoff", quote = quote(),
             cancelFeeMinor = 300, createdAtEpochSec = 1_732_540_800, updatedAtEpochSec = 1_732_540_800,
+            myRating = myRating,
         )
         return ApiJson.encodeToString(RideDto.serializer(), dto)
     }
@@ -432,5 +435,184 @@ class RideRepositoryTest {
         // srv-2 unknown -> inserted under its server id.
         assertNotNull(db.rideDao().byId("srv-2"))
         assertEquals(statusFromServer("COMPLETED"), db.rideDao().byId("srv-2")!!.status)
+    }
+
+    // ---- P8-2 ratings, tips, reports (verbatim-error contract, B-04) ----
+
+    private fun ratingJson(id: String, stars: Int, tipMinor: Long): String =
+        """{"id":"$id","rideId":"srv-1","raterId":"u1","raterRole":"RIDER","rateeId":"driver-1",""" +
+            """"stars":$stars,"comment":"great","tipMinor":$tipMinor,"createdAtEpochSec":1732540800}"""
+
+    private fun reportJson(id: String, category: String): String =
+        """{"id":"$id","rideId":"srv-1","category":"$category","description":"left a backpack",""" +
+            """"status":"OPEN","createdAtEpochSec":1732540800}"""
+
+    @Test
+    fun rateRide_postsStarsCommentTip_andParsesThe201Ack() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        // Book with the default responder first (acks srv-1), THEN aim the wire at the
+        // rating endpoint - the rider's local ride id resolves to the SERVER id (cancel
+        // pattern).
+        val rideId = repo.book(draft)
+        var sentBody: String? = null
+        responder = { method, path, body ->
+            if (method == "POST" && path == "/v1/rides/srv-1/rating") sentBody = body
+            FakeResponse(201, ratingJson("rat-1", 5, 300))
+        }
+        val rating = repo.rateRide(rideId, stars = 5, comment = "great", tipMinor = 300).getOrThrow()
+        assertTrue(sentBody!!.contains("\"stars\":5"))
+        assertTrue(sentBody!!.contains("\"comment\":\"great\""))
+        assertTrue(sentBody!!.contains("\"tipMinor\":300"))
+        assertEquals("rat-1", rating.id)
+        assertEquals("srv-1", rating.rideId)
+        assertEquals(5, rating.stars)
+        assertEquals("great", rating.comment)
+        assertEquals(300L, rating.tipMinor)
+        assertEquals("driver-1", rating.rateeId)
+    }
+
+    @Test
+    fun rateRide_withoutComment_omitsTheKeyAndDefaultsTipZero() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        var sentBody: String? = null
+        responder = { _, path, body ->
+            if (path == "/v1/rides/srv-1/rating") sentBody = body
+            FakeResponse(201, ratingJson("rat-1", 4, 0))
+        }
+        repo.rateRide(rideId, stars = 4).getOrThrow()
+        // Byte-precise wire shape: comment=null folds away (explicitNulls=false) and
+        // tipMinor=0 is the DEFAULT (encodeDefaults=false) - the server folds both to
+        // null/0, so an untipped rating is byte-identical to a plain rating.
+        assertEquals("""{"stars":4}""", sentBody)
+    }
+
+    @Test
+    fun rateRide_surfacesVerbatim409And400Codes() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        responder = { _, _, _ ->
+            FakeResponse(409, """{"code":"already_rated","message":"Rating refused: already_rated"}""")
+        }
+        val rated = repo.rateRide(rideId, stars = 5).exceptionOrNull() as ApiRequestException
+        assertEquals("already_rated", rated.error.code)
+        assertEquals(409, rated.error.httpStatus)
+        responder = { _, _, _ ->
+            FakeResponse(400, """{"code":"invalid_tip","message":"Rating refused: invalid_tip"}""")
+        }
+        val badTip = repo.rateRide(rideId, stars = 5, tipMinor = -1).exceptionOrNull() as ApiRequestException
+        assertEquals("invalid_tip", badTip.error.code)
+        assertEquals(400, badTip.error.httpStatus)
+        responder = { _, _, _ ->
+            FakeResponse(409, """{"code":"rating_not_allowed","message":"Rating refused: rating_not_allowed"}""")
+        }
+        val notAllowed = repo.rateRide(rideId, stars = 5).exceptionOrNull() as ApiRequestException
+        assertEquals("rating_not_allowed", notAllowed.error.code)
+    }
+
+    @Test
+    fun rateRide_unknownServerRide_surfacesVerbatim404() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        // Offline booking: no serverId. The id falls back AS the server id (driver flow
+        // contract) - the server answers 404 ride_not_found VERBATIM.
+        responder = { _, _, _ -> throw java.io.IOException("offline") }
+        val rideId = repo.book(draft)
+        responder = { _, _, _ ->
+            FakeResponse(404, """{"code":"ride_not_found","message":"No such ride"}""")
+        }
+        val refused = repo.rateRide(rideId, stars = 5).exceptionOrNull() as ApiRequestException
+        assertEquals("ride_not_found", refused.error.code)
+        assertEquals(404, refused.error.httpStatus)
+    }
+
+    @Test
+    fun reportRide_postsCategoryAndDescription_andParsesThe201Ack() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        var sentBody: String? = null
+        responder = { method, path, body ->
+            if (method == "POST" && path == "/v1/rides/srv-1/report") sentBody = body
+            FakeResponse(201, reportJson("rep-1", "LOST_ITEM"))
+        }
+        val report = repo.reportRide(rideId, ReportCategory.LOST_ITEM, "left a backpack").getOrThrow()
+        assertTrue(sentBody!!.contains("\"category\":\"LOST_ITEM\""))
+        assertTrue(sentBody!!.contains("\"description\":\"left a backpack\""))
+        assertEquals("rep-1", report.id)
+        assertEquals("OPEN", report.status)
+    }
+
+    @Test
+    fun reportRide_surfacesVerbatim409() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        responder = { _, _, _ ->
+            FakeResponse(409, """{"code":"report_not_allowed","message":"Report refused: report_not_allowed"}""")
+        }
+        val refused = repo.reportRide(rideId, ReportCategory.OTHER, "x")
+            .exceptionOrNull() as ApiRequestException
+        assertEquals("report_not_allowed", refused.error.code)
+        assertEquals(409, refused.error.httpStatus)
+    }
+
+    @Test
+    fun ratingSummary_parsesAvgAndCount_withNullAvgWhenUnrated() = runTest {
+        val http = client()
+        signIn(http)
+        var called: String? = null
+        responder = { method, path, _ ->
+            if (method == "GET" && path == "/v1/users/driver-1/rating") {
+                called = path
+                FakeResponse(200, """{"avg":null,"count":0}""")
+            } else {
+                FakeResponse(500, """{"code":"http_500","message":"boom"}""")
+            }
+        }
+        val repo = newRepo(http)
+        val empty = repo.ratingSummary("driver-1").getOrThrow()
+        assertEquals("/v1/users/driver-1/rating", called)
+        assertNull(empty.avg)
+        assertEquals(0, empty.count)
+        responder = { _, _, _ ->
+            FakeResponse(200, """{"avg":4.85,"count":13}""")
+        }
+        val filled = repo.ratingSummary("driver-1").getOrThrow()
+        assertEquals(4.85, filled.avg!!, 0.0)
+        assertEquals(13, filled.count)
+    }
+
+    @Test
+    fun rideDetail_parsesTheAdditiveMyRatingField() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        // List-shaped ride (no myRating) first: the additive field defaults to null.
+        responder = { method, path, _ ->
+            if (method == "GET" && path == "/v1/rides/srv-1") {
+                FakeResponse(200, rideJson("srv-1", "COMPLETED"))
+            } else {
+                FakeResponse(500, """{"code":"http_500","message":"boom"}""")
+            }
+        }
+        assertNull(repo.remoteRide(rideId)?.myRating)
+        responder = { _, _, _ ->
+            FakeResponse(200, rideJson("srv-1", "COMPLETED", myRating = MyRatingDto(5, "great", 300)))
+        }
+        val mine = repo.remoteRide(rideId)!!.myRating!!
+        assertEquals(5, mine.stars)
+        assertEquals("great", mine.comment)
+        assertEquals(300L, mine.tipMinor)
     }
 }

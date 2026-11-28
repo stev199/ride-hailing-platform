@@ -98,4 +98,39 @@
     <string name="driver_duty_error">Changement de service refusé : %1$s</string>
     <string name="driver_signin_hint">Connectez-vous depuis Réglages pour passer en ligne (chauffeurs uniquement).</string>
     <string name="booking_promo_hint">Code promo (facultatif)</string>
+
+    <!-- P8-2 notes, pourboires, signalements (passager) -->
+    <string name="trip_rate_action">Noter la course</string>
+    <string name="trip_rate_title">Notez votre chauffeur</string>
+    <string name="trip_rate_comment_hint">Commentaire (facultatif)</string>
+    <string name="trip_rate_comment_counter">%1$d/200</string>
+    <string name="trip_rate_tip_hint">Pourboire en unités mineures (%1$s)</string>
+    <string name="trip_rate_tip_note">Le pourboire est transféré immédiatement, sans commission.</string>
+    <string name="trip_rate_submit">Envoyer la note</string>
+    <string name="trip_rate_later">Plus tard</string>
+    <string name="trip_rate_error">Note refusée : %1$s</string>
+    <string name="trip_my_rating">Vous avez noté cette course : %1$d étoiles sur 5</string>
+    <string name="trip_my_rating_comment">Commentaire : %1$s</string>
+    <string name="trip_my_rating_tip">Pourboire envoyé : %1$s</string>
+    <string name="trip_report_action">Signaler un problème</string>
+    <string name="trip_report_title">Signaler un problème sur cette course</string>
+    <string name="trip_report_category_lost_item">Objet perdu</string>
+    <string name="trip_report_category_issue">Incident</string>
+    <string name="trip_report_category_other">Autre</string>
+    <string name="trip_report_description_hint">Décrivez ce qui s\'est passé (requis)</string>
+    <string name="trip_report_description_counter">%1$d/500</string>
+    <string name="trip_report_submit">Envoyer le signalement</string>
+    <string name="trip_report_cancel">Annuler</string>
+    <string name="trip_report_error">Signalement refusé : %1$s</string>
+
+    <!-- P8-2 note (chauffeur) -->
+    <string name="driver_rate_action">Noter le passager</string>
+    <string name="driver_rate_title">Notez le passager</string>
+    <string name="driver_rate_comment_hint">Commentaire (facultatif)</string>
+    <string name="driver_rate_comment_counter">%1$d/200</string>
+    <string name="driver_rate_submit">Envoyer la note</string>
+    <string name="driver_rate_later">Plus tard</string>
+    <string name="driver_rate_error">Note refusée : %1$s</string>
+    <string name="driver_my_rating">Vous avez noté ce passager : %1$d étoiles sur 5</string>
+    <string name="driver_my_rating_comment">Commentaire : %1$s</string>
 </resources>

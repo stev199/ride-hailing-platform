@@ -121,3 +121,31 @@ export interface ApiError {
   message: string;
   traceId: string | null;
 }
+
+/** Report status (openapi AdminReport.status): the support queue filter is OPEN|RESOLVED. */
+export type ReportStatus = 'OPEN' | 'RESOLVED';
+
+/**
+ * P8-2 admin report row (openapi AdminReport): the support-queue surface - carries the
+ * resolution metadata the participant-facing ReportDto omits. category is the
+ * LOST_ITEM|ISSUE|OTHER enum (kept as string union, rendered verbatim on screen).
+ */
+export interface AdminReport {
+  id: string;
+  rideId: string;
+  reporterId: string;
+  category: 'LOST_ITEM' | 'ISSUE' | 'OTHER';
+  description: string;
+  status: ReportStatus;
+  resolution: string | null;
+  createdAtEpochSec: number;
+  resolvedBy: string | null;
+  resolvedAtEpochSec: number | null;
+}
+
+/** GET /v1/admin/reports 200 (openapi AdminReportList, D49 offset pagination). */
+export interface AdminReportList {
+  reports: AdminReport[];
+  limit: number;
+  offset: number;
+}

@@ -98,4 +98,39 @@
     <string name="driver_duty_error">Duty change refused: %1$s</string>
     <string name="driver_signin_hint">Sign in from Settings to go online (drivers only).</string>
     <string name="booking_promo_hint">Promo code (optional)</string>
+
+    <!-- P8-2 ratings, tips, reports (rider) -->
+    <string name="trip_rate_action">Rate ride</string>
+    <string name="trip_rate_title">Rate your driver</string>
+    <string name="trip_rate_comment_hint">Comment (optional)</string>
+    <string name="trip_rate_comment_counter">%1$d/200</string>
+    <string name="trip_rate_tip_hint">Tip in minor units (%1$s)</string>
+    <string name="trip_rate_tip_note">Tip transfers immediately, commission-free.</string>
+    <string name="trip_rate_submit">Submit rating</string>
+    <string name="trip_rate_later">Later</string>
+    <string name="trip_rate_error">Rating refused: %1$s</string>
+    <string name="trip_my_rating">You rated this trip: %1$d of 5 stars</string>
+    <string name="trip_my_rating_comment">Comment: %1$s</string>
+    <string name="trip_my_rating_tip">Tip sent: %1$s</string>
+    <string name="trip_report_action">Report an issue</string>
+    <string name="trip_report_title">Report a problem with this ride</string>
+    <string name="trip_report_category_lost_item">Lost item</string>
+    <string name="trip_report_category_issue">Issue</string>
+    <string name="trip_report_category_other">Other</string>
+    <string name="trip_report_description_hint">Describe what happened (required)</string>
+    <string name="trip_report_description_counter">%1$d/500</string>
+    <string name="trip_report_submit">Send report</string>
+    <string name="trip_report_cancel">Cancel</string>
+    <string name="trip_report_error">Report refused: %1$s</string>
+
+    <!-- P8-2 rating (driver) -->
+    <string name="driver_rate_action">Rate rider</string>
+    <string name="driver_rate_title">Rate the rider</string>
+    <string name="driver_rate_comment_hint">Comment (optional)</string>
+    <string name="driver_rate_comment_counter">%1$d/200</string>
+    <string name="driver_rate_submit">Submit rating</string>
+    <string name="driver_rate_later">Later</string>
+    <string name="driver_rate_error">Rating refused: %1$s</string>
+    <string name="driver_my_rating">You rated this rider: %1$d of 5 stars</string>
+    <string name="driver_my_rating_comment">Comment: %1$s</string>
 </resources>

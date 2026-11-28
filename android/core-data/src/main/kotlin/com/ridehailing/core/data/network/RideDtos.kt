@@ -80,6 +80,11 @@ data class RideDto(
     val discountMinor: Long = 0,
     /** quote.amountMinor - discountMinor = the amount actually charged. */
     val chargeAmountMinor: Long = 0,
+    /**
+     * P8-2 (additive nullable): the CALLER's own rating for THIS ride (null = not
+     * rated yet). Only the ride DETAIL resolves it - the list keeps myRating null.
+     */
+    val myRating: MyRatingDto? = null,
 )
 
 @Serializable

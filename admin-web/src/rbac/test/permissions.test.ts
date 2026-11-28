@@ -9,9 +9,9 @@ const ROLES: Role[] = [
 ];
 
 describe('RBAC client mirror parity (Rbac.kt)', () => {
-  it('covers exactly the 8 roles x 16 perms of the backend matrix (P7-5a added TRIPS_WRITE)', () => {
+  it('covers exactly the 8 roles x 18 perms of the backend matrix (P8-2 added REPORTS_READ/REPORTS_WRITE)', () => {
     expect(Object.keys(PERMISSIONS_BY_ROLE).sort()).toEqual([...ROLES].sort());
-    expect(ALL_PERMS).toHaveLength(16);
+    expect(ALL_PERMS).toHaveLength(18);
   });
 
   it('matches the pinned Rbac.kt fixture byte-for-byte (drift test)', () => {

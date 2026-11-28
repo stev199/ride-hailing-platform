@@ -88,6 +88,17 @@ fun RiderMapScreen(
                         onConfirmCancel = bookingVm::confirmCancelStep,
                         onDismissReasonStep = bookingVm::dismissCancelStep,
                         onDismissCancelError = bookingVm::clearCancelError,
+                        onRateTapped = bookingVm::openRatingStep,
+                        onRateStars = bookingVm::setRatingStars,
+                        onRateComment = bookingVm::setRatingComment,
+                        onRateTip = bookingVm::setRatingTip,
+                        onRateSubmit = bookingVm::submitRating,
+                        onRateDismiss = bookingVm::dismissRatingStep,
+                        onReportTapped = bookingVm::openReportStep,
+                        onReportCategory = bookingVm::setReportCategory,
+                        onReportDescription = bookingVm::setReportDescription,
+                        onReportSubmit = bookingVm::submitReport,
+                        onReportDismiss = bookingVm::dismissReportStep,
                     )
                 } else {
                     BookingCard(

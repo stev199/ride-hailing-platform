@@ -1,4 +1,4 @@
-import type { ApiError } from './types';
+import type { AdminReport, AdminReportList, ApiError, ReportStatus } from './types';
 
 /**
  * Token storage policy (P1-4, D67):
@@ -106,5 +106,28 @@ export class ApiClient {
 
   patch<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>(path, { method: 'PATCH', body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+
+  // ---- P8-2 ride-report support queue (REPORTS_READ / REPORTS_WRITE surfaces) ----
+
+  /**
+   * GET /v1/admin/reports - newest first, optional OPEN|RESOLVED status filter
+   * (unknown filter = 400 invalid_status server-side) + D49 offset pagination
+   * (limit 1..500, default 50).
+   */
+  listReports(status: ReportStatus | '', limit: number, offset: number): Promise<AdminReportList> {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) q.set('status', status);
+    return this.get<AdminReportList>(`/v1/admin/reports?${q.toString()}`);
+  }
+
+  /** GET /v1/admin/reports/{id} - one report in full (404 report_not_found verbatim). */
+  getReport(id: string): Promise<AdminReport> {
+    return this.get<AdminReport>(`/v1/admin/reports/${id}`);
+  }
+
+  /** POST /v1/admin/reports/{id}/resolve {resolution} - 409 already_resolved verbatim. */
+  resolveReport(id: string, resolution: string): Promise<AdminReport> {
+    return this.post<AdminReport>(`/v1/admin/reports/${id}/resolve`, { resolution });
   }
 }

@@ -16,9 +16,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -148,6 +150,10 @@ fun DriverOffersCard(
  * P8-1: cancel (ACCEPTED/ARRIVED, fee-free for the rider) opens the bundle's driver
  * reason step when the catalog is non-empty - a reason is REQUIRED then; with an empty
  * catalog the cancel sends no body. Errors render VERBATIM.
+ *
+ * P8-2: after COMPLETED a rate-the-rider step (stars + optional comment, NO tip field -
+ * the server refuses driver tips with 400 invalid_tip) replaces itself with the
+ * read-only myRating once submitted; rating errors render VERBATIM.
  */
 @Composable
 fun DriverTripCard(
@@ -157,6 +163,11 @@ fun DriverTripCard(
     onSelectReason: (String) -> Unit,
     onConfirmCancel: () -> Unit,
     onDismissReasonStep: () -> Unit,
+    onRateTapped: () -> Unit,
+    onRateStars: (Int) -> Unit,
+    onRateComment: (String) -> Unit,
+    onRateSubmit: () -> Unit,
+    onRateDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ride = state.activeRide ?: return
@@ -238,6 +249,48 @@ fun DriverTripCard(
                     )
                 }
             }
+            // ---- P8-2 rate-the-rider (COMPLETED only; myRating read-only once rated) ----
+            if (ride.status == "COMPLETED") {
+                HorizontalDivider()
+                val myRating = state.takeIf { it.ratedRideId == ride.id }?.myRating
+                if (myRating != null) {
+                    Text(
+                        text = stringResource(R.string.driver_my_rating, myRating.stars),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { testTag = "driver_my_rating" },
+                    )
+                    myRating.comment?.let {
+                        Text(
+                            text = stringResource(R.string.driver_my_rating_comment, it),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics { testTag = "driver_my_rating_comment" },
+                        )
+                    }
+                } else if (state.ratingStepOpen) {
+                    DriverRateStep(
+                        state = state,
+                        onStars = onRateStars,
+                        onComment = onRateComment,
+                        onSubmit = onRateSubmit,
+                        onDismiss = onRateDismiss,
+                    )
+                } else {
+                    Button(
+                        onClick = onRateTapped,
+                        enabled = !state.ratingSubmitting,
+                        modifier = Modifier.semantics { testTag = "driver_rate_open" },
+                    ) {
+                        Text(stringResource(R.string.driver_rate_action))
+                    }
+                }
+                if (state.ratingError != null) {
+                    Text(
+                        text = stringResource(R.string.driver_rate_error, state.ratingError),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "driver_rating_error" },
+                    )
+                }
+            }
             if (state.actionError != null) {
                 Text(
                     text = stringResource(R.string.driver_action_error, state.actionError),
@@ -301,6 +354,74 @@ private fun DriverCancelReasonStep(
     }
 }
 
+/** Star glyph for the 1..5 row (filled vs hollow by selection). */
+private fun driverStarGlyph(index: Int, stars: Int): String = if (index <= stars) "★" else "☆"
+
+/**
+ * P8-2 driver rate step: 5-star row + optional comment (<= 200 code points with a
+ * counter). DELIBERATELY NO tip field - the server refuses driver tips (400
+ * invalid_tip); the honest client never sends one. Submit -> verbatim errors.
+ */
+@Composable
+private fun DriverRateStep(
+    state: DriverUiState,
+    onStars: (Int) -> Unit,
+    onComment: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.driver_rate_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "driver_rate_title" },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (1..5).forEach { index ->
+            Text(
+                text = driverStarGlyph(index, state.ratingStars),
+                style = MaterialTheme.typography.headlineSmall,
+                color = if (index <= state.ratingStars) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color.Gray
+                },
+                modifier = Modifier
+                    .clickable { onStars(index) }
+                    .semantics { testTag = "driver_rating_star_$index" },
+            )
+        }
+    }
+    TextField(
+        value = state.ratingComment,
+        onValueChange = onComment,
+        singleLine = true,
+        placeholder = { Text(stringResource(R.string.driver_rate_comment_hint)) },
+        modifier = Modifier.fillMaxWidth().semantics { testTag = "driver_rating_comment" },
+    )
+    Text(
+        text = stringResource(
+            R.string.driver_rate_comment_counter,
+            BookingUiMapper.codePoints(state.ratingComment),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { testTag = "driver_rating_comment_counter" },
+    )
+    Button(
+        onClick = onSubmit,
+        enabled = state.ratingStars in 1..5 && !state.ratingSubmitting,
+        modifier = Modifier.semantics { testTag = "driver_rating_submit" },
+    ) {
+        Text(stringResource(R.string.driver_rate_submit))
+    }
+    OutlinedButton(
+        onClick = onDismiss,
+        enabled = !state.ratingSubmitting,
+        modifier = Modifier.semantics { testTag = "driver_rating_dismiss" },
+    ) {
+        Text(stringResource(R.string.driver_rate_later))
+    }
+}
+
 /** Composed driver bottom card: duty, then trip (takes precedence), then the board. */
 @Composable
 fun DriverBottomCard(
@@ -312,6 +433,11 @@ fun DriverBottomCard(
     onSelectReason: (String) -> Unit,
     onConfirmCancel: () -> Unit,
     onDismissReasonStep: () -> Unit,
+    onRateTapped: () -> Unit,
+    onRateStars: (Int) -> Unit,
+    onRateComment: (String) -> Unit,
+    onRateSubmit: () -> Unit,
+    onRateDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -323,6 +449,11 @@ fun DriverBottomCard(
                 onSelectReason = onSelectReason,
                 onConfirmCancel = onConfirmCancel,
                 onDismissReasonStep = onDismissReasonStep,
+                onRateTapped = onRateTapped,
+                onRateStars = onRateStars,
+                onRateComment = onRateComment,
+                onRateSubmit = onRateSubmit,
+                onRateDismiss = onRateDismiss,
             )
         } else if (state.online) {
             DriverOffersCard(state = state, onAccept = onAccept)
