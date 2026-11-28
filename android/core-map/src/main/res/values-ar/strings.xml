@@ -155,4 +155,16 @@
     <string name="scheduled_cancel">إلغاء الرحلة</string>
     <string name="scheduled_action_error">رُفض الإجراء: %1$s</string>
     <string name="scheduled_empty">لا يوجد شيء مجدول بعد.</string>
+    <!-- P8-4 رحلات متزامنة: عدة رحلات نشطة، شاشة رحلة واحدة في كل مرة. -->
+    <string name="active_trips_title">الرحلات النشطة</string>
+    <string name="active_trips_note">يمكن أن تسير عدة رحلات في الوقت نفسه - يرفض الخادم الحجوزات التي تتجاوز حد الرحلات المتزامنة (concurrent_limit_reached). تُفتح شاشة رحلة واحدة في كل مرة: افتح رحلة أخرى من هذه القائمة. تخرج الرحلات المكتملة أو الملغاة من القائمة تلقائياً.</string>
+    <string name="active_trip_row">%1$s - %2$s</string>
+    <string name="active_status_REQUESTED">مطلوبة - في انتظار سائق</string>
+    <string name="active_status_OFFERED">معروضة - عرض سائق قيد الانتظار</string>
+    <string name="active_status_ACCEPTED">السائق في الطريق</string>
+    <string name="active_status_IN_PROGRESS">الرحلة جارية</string>
+    <string name="active_status_COMPLETED">مكتملة</string>
+    <string name="active_status_CANCELLED">ملغاة</string>
+    <string name="active_trip_open">فتح الرحلة</string>
+    <string name="trip_screen_close">العودة إلى الرحلات والحجز</string>
 </resources>

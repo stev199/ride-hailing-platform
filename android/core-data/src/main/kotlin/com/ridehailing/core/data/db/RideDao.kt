@@ -39,6 +39,20 @@ interface RideDao {
     @Query("SELECT * FROM rides ORDER BY createdAtMs DESC LIMIT :limit")
     fun history(limit: Int = 50): Flow<List<RideEntity>>
 
+    /**
+     * P8-4: the rider's ACTIVE (non-terminal) trips - the multi-trip list. The
+     * status set mirrors the server's concurrent-trip count: REQUESTED/ACCEPTED/
+     * ARRIVED/IN_PROGRESS collapse onto the local non-terminal enum values
+     * (statusFromServer), and OFFERED is a local dispatch state that is
+     * non-terminal too. Terminal rides (COMPLETED/CANCELLED) never appear.
+     */
+    @Query(
+        "SELECT * FROM rides WHERE status IN " +
+            "('REQUESTED', 'OFFERED', 'ACCEPTED', 'IN_PROGRESS') " +
+            "ORDER BY createdAtMs DESC LIMIT :limit",
+    )
+    fun activeRides(limit: Int = 20): Flow<List<RideEntity>>
+
     @Query(
         "UPDATE rides SET status = :status, updatedAtMs = :updatedAtMs " +
             "WHERE rideId = :rideId",

@@ -155,4 +155,16 @@
     <string name="scheduled_cancel">Annuler la course</string>
     <string name="scheduled_action_error">Action refusée : %1$s</string>
     <string name="scheduled_empty">Rien de planifié pour le moment.</string>
+    <!-- P8-4 trajets simultanés : plusieurs trajets actifs, un seul écran de trajet à la fois. -->
+    <string name="active_trips_title">Trajets actifs</string>
+    <string name="active_trips_note">Plusieurs trajets peuvent être en cours - le serveur refuse les réservations au-delà de sa limite de trajets simultanés (concurrent_limit_reached). Un seul écran de trajet est ouvert à la fois : ouvrez un autre trajet depuis cette liste. Les trajets terminés ou annulés quittent la liste automatiquement.</string>
+    <string name="active_trip_row">%1$s - %2$s</string>
+    <string name="active_status_REQUESTED">Demandé - en attente d\'un chauffeur</string>
+    <string name="active_status_OFFERED">Proposé - proposition d\'un chauffeur en attente</string>
+    <string name="active_status_ACCEPTED">Chauffeur en route</string>
+    <string name="active_status_IN_PROGRESS">Trajet en cours</string>
+    <string name="active_status_COMPLETED">Terminé</string>
+    <string name="active_status_CANCELLED">Annulé</string>
+    <string name="active_trip_open">Ouvrir le trajet</string>
+    <string name="trip_screen_close">Retour aux trajets et à la réservation</string>
 </resources>

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -81,27 +82,44 @@ fun RiderMapScreen(
 
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
                 if (booking.trip != null) {
-                    TripCard(
-                        state = booking,
-                        onCancelTapped = bookingVm::cancelTapped,
-                        onSelectReason = bookingVm::selectCancelReason,
-                        onConfirmCancel = bookingVm::confirmCancelStep,
-                        onDismissReasonStep = bookingVm::dismissCancelStep,
-                        onDismissCancelError = bookingVm::clearCancelError,
-                        onRateTapped = bookingVm::openRatingStep,
-                        onRateStars = bookingVm::setRatingStars,
-                        onRateComment = bookingVm::setRatingComment,
-                        onRateTip = bookingVm::setRatingTip,
-                        onRateSubmit = bookingVm::submitRating,
-                        onRateDismiss = bookingVm::dismissRatingStep,
-                        onReportTapped = bookingVm::openReportStep,
-                        onReportCategory = bookingVm::setReportCategory,
-                        onReportDescription = bookingVm::setReportDescription,
-                        onReportSubmit = bookingVm::submitReport,
-                        onReportDismiss = bookingVm::dismissReportStep,
-                    )
+                    Column {
+                        TripCard(
+                            state = booking,
+                            onCancelTapped = bookingVm::cancelTapped,
+                            onSelectReason = bookingVm::selectCancelReason,
+                            onConfirmCancel = bookingVm::confirmCancelStep,
+                            onDismissReasonStep = bookingVm::dismissCancelStep,
+                            onDismissCancelError = bookingVm::clearCancelError,
+                            onRateTapped = bookingVm::openRatingStep,
+                            onRateStars = bookingVm::setRatingStars,
+                            onRateComment = bookingVm::setRatingComment,
+                            onRateTip = bookingVm::setRatingTip,
+                            onRateSubmit = bookingVm::submitRating,
+                            onRateDismiss = bookingVm::dismissRatingStep,
+                            onReportTapped = bookingVm::openReportStep,
+                            onReportCategory = bookingVm::setReportCategory,
+                            onReportDescription = bookingVm::setReportDescription,
+                            onReportSubmit = bookingVm::submitReport,
+                            onReportDismiss = bookingVm::dismissReportStep,
+                        )
+                        // P8-4: back to the trips list + booking (one trip screen at a time).
+                        OutlinedButton(
+                            onClick = bookingVm::closeTrip,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .semantics { testTag = "trip_screen_close" },
+                        ) {
+                            Text(stringResource(R.string.trip_screen_close))
+                        }
+                    }
                 } else {
                     Column {
+                        // P8-4: the rider's other active trips (empty list renders nothing).
+                        ActiveTripsCard(
+                            state = booking,
+                            onOpenTrip = bookingVm::openTrip,
+                        )
                         BookingCard(
                             state = booking,
                             recents = recents,

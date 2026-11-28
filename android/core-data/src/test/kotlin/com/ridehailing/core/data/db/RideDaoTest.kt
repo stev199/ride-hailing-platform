@@ -130,4 +130,28 @@ class RideDaoTest {
         dao.updateStatus("a", RideStatus.CANCELLED, updatedAtMs = 200)
         assertEquals(RideStatus.CANCELLED, dao.observeById("a").first()?.status)
     }
+
+    @Test
+    fun activeRides_onlyNonTerminal_newestFirst() = runTest {
+        // P8-4: the multi-trip list = non-terminal only, newest first. The status
+        // set mirrors the server's concurrent-trip count (terminal never appears).
+        dao.upsert(ride("a", "P1", "D1", createdAt = 1, status = RideStatus.REQUESTED))
+        dao.upsert(ride("b", "P2", "D2", createdAt = 2, status = RideStatus.OFFERED))
+        dao.upsert(ride("c", "P3", "D3", createdAt = 3, status = RideStatus.ACCEPTED))
+        dao.upsert(ride("d", "P4", "D4", createdAt = 4, status = RideStatus.IN_PROGRESS))
+        dao.upsert(ride("e", "P5", "D5", createdAt = 5, status = RideStatus.COMPLETED))
+        dao.upsert(ride("f", "P6", "D6", createdAt = 6, status = RideStatus.CANCELLED))
+
+        val rows = dao.activeRides().first()
+        assertEquals(listOf("d", "c", "b", "a"), rows.map { it.rideId })
+    }
+
+    @Test
+    fun activeRides_reactsToStatusFlips() = runTest {
+        // A trip cancelled/completed leaves the active list (the multi-trip card updates live).
+        dao.upsert(ride("a", "P1", "D1", createdAt = 1))
+        assertEquals(listOf("a"), dao.activeRides().first().map { it.rideId })
+        dao.updateStatus("a", RideStatus.CANCELLED, updatedAtMs = 10)
+        assertEquals(emptyList<String>(), dao.activeRides().first().map { it.rideId })
+    }
 }

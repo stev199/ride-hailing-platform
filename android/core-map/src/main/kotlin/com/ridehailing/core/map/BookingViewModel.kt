@@ -2,6 +2,7 @@ package com.ridehailing.core.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ridehailing.core.data.db.RideEntity
 import com.ridehailing.core.data.db.RideStatus
 import com.ridehailing.core.data.di.ClockMs
 import com.ridehailing.core.data.network.DeviceCancellationConfig
@@ -165,6 +166,8 @@ data class BookingUiState(
     val bookingOfflineQueued: Boolean = false,
     val bookedRideId: String? = null,
     val trip: TripUiState? = null,
+    /** P8-4: the rider's active (non-terminal) trips, newest first. */
+    val activeTrips: List<ActiveTripUi> = emptyList(),
     /** P8-1: cancellation section of the signed bundle (null = older bundle / offline). */
     val cancellation: DeviceCancellationConfig? = null,
     // ---- P8-3 scheduled rides (booking INTENTs; the dispatch poller owns them) ----
@@ -222,6 +225,51 @@ data class TripUiState(
     val myRating: MyRatingDto? = null,
 )
 
+/** P8-4: one row of the rider's active-trips list (the list is the trip selector). */
+data class ActiveTripUi(
+    val rideId: String,
+    val status: RideStatus,
+    val syncedToServer: Boolean,
+    val pickupLabel: String,
+    val dropoffLabel: String,
+    val fareMinor: Long?,
+    val currency: String?,
+)
+
+/**
+ * Pure P8-4 mapping (unit-tested without Android): local rows -> active-trip rows.
+ * The active set mirrors the SERVER's concurrent-trip count (RiderLimitsConfig:
+ * REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS; ARRIVED collapses onto ACCEPTED via
+ * statusFromServer) plus the local OFFERED dispatch state - terminal rides never
+ * appear. Newest first is the DAO's ORDER BY; this mapper preserves it.
+ */
+object ActiveTripsMapper {
+
+    fun isActive(status: RideStatus): Boolean = when (status) {
+        RideStatus.REQUESTED,
+        RideStatus.OFFERED,
+        RideStatus.ACCEPTED,
+        RideStatus.IN_PROGRESS,
+        -> true
+        RideStatus.COMPLETED,
+        RideStatus.CANCELLED,
+        -> false
+    }
+
+    fun rows(rides: List<RideEntity>): List<ActiveTripUi> =
+        rides.filter { isActive(it.status) }.map { r ->
+            ActiveTripUi(
+                rideId = r.rideId,
+                status = r.status,
+                syncedToServer = r.serverId != null,
+                pickupLabel = r.pickupLabel,
+                dropoffLabel = r.dropoffLabel,
+                fareMinor = r.fareMinor,
+                currency = r.currency,
+            )
+        }
+}
+
 /**
  * P4-4 rider booking state machine (booking + trip in one VM: the trip screen is a
  * state of the same flow, no nav-arg plumbing). Flow: assign pickup -> assign dropoff
@@ -238,11 +286,56 @@ class BookingViewModel @Inject constructor(
     private val _state = MutableStateFlow(BookingUiState())
     val state: StateFlow<BookingUiState> = _state.asStateFlow()
 
+    /** P8-4: the current trip observer - rebound (and the old one cancelled) by openTrip. */
+    private var tripObserverJob: kotlinx.coroutines.Job? = null
+
     init {
         // P8-3: the schedule UI needs the bundle's window section; the scheduled list
         // shows the rider's upcoming intents. Both best-effort (offline stays empty).
         refreshScheduled()
+        // P8-4: live active-trips list (Room flow re-emits on every local write).
+        observeActiveTrips()
+        refreshActiveTrips()
     }
+
+    /** P8-4: collect the local active-trip rows into the UI list. */
+    private fun observeActiveTrips() {
+        viewModelScope.launch {
+            rides.activeTrips().collect { rows ->
+                _state.update { it.copy(activeTrips = ActiveTripsMapper.rows(rows)) }
+            }
+        }
+    }
+
+    /**
+     * P8-4: pull SERVER-side transitions (driver accept, completion, admin cancel)
+     * into the local store - best-effort, never throws (offline keeps local rows).
+     * Called on init, after a booking, after a cancel; UI refresh actions reuse it.
+     */
+    fun refreshActiveTrips() {
+        viewModelScope.launch { rides.refreshHistory() }
+    }
+
+    // ------------------------- P8-4 multi-trip -------------------------
+
+    /**
+     * Bind one active trip into the trip screen (the list's "open" action). The
+     * signed-quote fetch reuses the observeTrip flow: the fresh TripUiState
+     * re-triggers the one-shot quote fetch once the row is synced.
+     *
+     * HONEST SCOPE (per the P8-4 note): ONE trip screen at a time - the trip screen
+     * is a state of this VM (no nav-arg plumbing), so opening another trip rebinds
+     * it; the active-trips list is one tap away (close-trip action).
+     */
+    fun openTrip(rideId: String) {
+        if (_state.value.trip?.rideId == rideId) return
+        _state.update { it.copy(trip = TripUiState(rideId = rideId)) }
+        observeTrip(rideId)
+        loadCancellationConfig()
+    }
+
+    /** Leave the trip screen back to the booking card + active-trips list. */
+    fun closeTrip() = _state.update { it.copy(trip = null) }
 
     /** A place card (search result, recent, saved) was tapped. */
     fun onPlaceTapped(place: BookingPlace) {
@@ -349,6 +442,8 @@ class BookingViewModel @Inject constructor(
                 }
                 observeTrip(rideId)
                 loadCancellationConfig()
+                // P8-4: the new trip must show up in the active list (server truth too).
+                refreshActiveTrips()
             } catch (t: Throwable) {
                 _state.update {
                     it.copy(booking = false, bookingError = t.message ?: "booking_failed")
@@ -475,7 +570,10 @@ class BookingViewModel @Inject constructor(
 
     /** Long-lived local-truth observation + one-shot signed-quote fetch once synced. */
     private fun observeTrip(rideId: String) {
-        viewModelScope.launch {
+        // P8-4: rebind-safe - the previous collector is cancelled so a stale ride's
+        // row updates can never patch a DIFFERENT trip's screen.
+        tripObserverJob?.cancel()
+        tripObserverJob = viewModelScope.launch {
             // P8-2: the ride detail (myRating) is fetched ONCE per completed transition.
             var myRatingFetched = false
             rides.observe(rideId).collect { entity ->
@@ -627,6 +725,8 @@ class BookingViewModel @Inject constructor(
                     }
                 }
             // On success the local-truth flow flips status -> CANCELLED (cancelled flag).
+            // P8-4: sync server transitions so the active list drops the row either way.
+            refreshActiveTrips()
         }
     }
 

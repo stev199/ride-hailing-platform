@@ -155,4 +155,16 @@
     <string name="scheduled_cancel">Cancel ride</string>
     <string name="scheduled_action_error">Action refused: %1$s</string>
     <string name="scheduled_empty">Nothing scheduled yet.</string>
+    <!-- P8-4 concurrent trips: the rider holds several active trips; one trip screen at a time. -->
+    <string name="active_trips_title">Active trips</string>
+    <string name="active_trips_note">Several trips can run at once - the server refuses bookings beyond its concurrent-trip limit (concurrent_limit_reached). One trip screen is open at a time: open another trip from this list. Completed or cancelled trips leave the list automatically.</string>
+    <string name="active_trip_row">%1$s - %2$s</string>
+    <string name="active_status_REQUESTED">Requested - waiting for a driver</string>
+    <string name="active_status_OFFERED">Offered - a driver proposal is pending</string>
+    <string name="active_status_ACCEPTED">Driver on the way</string>
+    <string name="active_status_IN_PROGRESS">Trip in progress</string>
+    <string name="active_status_COMPLETED">Completed</string>
+    <string name="active_status_CANCELLED">Cancelled</string>
+    <string name="active_trip_open">Open trip</string>
+    <string name="trip_screen_close">Back to trips and booking</string>
 </resources>

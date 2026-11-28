@@ -193,6 +193,13 @@ class RideRepository @Inject constructor(
 ) {
     fun history(): kotlinx.coroutines.flow.Flow<List<RideEntity>> = dao.history()
 
+    /**
+     * P8-4: the rider's active (non-terminal) trips - the multi-trip list source.
+     * Local truth (Room flow, re-emits on every write); call [refreshHistory]
+     * to pull server-side transitions (driver accept, completion) into it first.
+     */
+    fun activeTrips(): kotlinx.coroutines.flow.Flow<List<RideEntity>> = dao.activeRides()
+
     fun observe(rideId: String): kotlinx.coroutines.flow.Flow<RideEntity?> = dao.observeById(rideId)
 
     /** BOOK: local write -> outbox enqueue -> immediate drain. Returns the local ride id. */
