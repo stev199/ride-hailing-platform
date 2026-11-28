@@ -45,6 +45,11 @@ data class Ride(
     val pickupPin: String? = null,
     /** P8-5c: when the driver presented the correct pin (trip-start gate). */
     val pinVerifiedAtEpochSec: Long? = null,
+    /**
+     * P8-5c: opaque share token (minted on demand by a participant; the PUBLIC
+     * /v1/share/{token} reads a PII-free snapshot through it).
+     */
+    val shareToken: String? = null,
 ) {
     /** The amount actually charged (held/captured for WALLET, owed for CASH). */
     val chargeAmountMinor: Long get() = quoteAmountMinor - discountMinor
@@ -109,4 +114,14 @@ interface RideStore {
      * the updated ride or null when the id is unknown.
      */
     fun markPinVerified(id: String, nowEpochSec: Long): Ride?
+
+    /**
+     * P8-5c: set the ride's share token when it has none yet and return the ride
+     * (idempotent mint: an existing token is kept - one link per ride). Returns
+     * null when the id is unknown.
+     */
+    fun ensureShareToken(id: String, token: String): Ride?
+
+    /** P8-5c: the ride a share token points to (null = unknown token). */
+    fun byShareToken(token: String): Ride?
 }

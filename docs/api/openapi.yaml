@@ -1604,6 +1604,63 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/rides/{id}/share:
+    post:
+      operationId: shareMyRide
+      description: >-
+        P8-5c trip share (spec "trip sharing link"): participant-only mint (403
+        not_your_ride, 404 unknown) of ONE opaque share token per ride (idempotent -
+        the same token comes back; the token is 128-bit SecureRandom hex, never the
+        ride id). The link is a bearer secret: the PUBLIC GET /v1/share/{token} it
+        unlocks answers a PII-FREE snapshot only (status, city, ride type, stop
+        names, timestamps - NEVER ids, coordinates, note text or money fields).
+        Event ride.shared {rideId, byRole}.
+      summary: Mint (or fetch) the trip's share token
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: The share token (the same one on repeat calls)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareMinted"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Unknown ride (ride_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/share/{token}:
+    get:
+      operationId: getSharedTrip
+      description: >-
+        P8-5c PUBLIC shared-trip snapshot (no auth - the token IS the credential):
+        {status, city, rideType, pickupName?, dropoffName?, createdAt/updatedAt}.
+        Deliberately PII-free: no rider/driver ids, no coordinates, no note, no
+        money. Unknown token = 404 (the body code follows the global 404 wire
+        rule: not_found - round-30 precedent).
+      summary: Read a shared trip (public, PII-free)
+      tags: [rides]
+      security: []
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string, minLength: 32, maxLength: 32, pattern: '^[0-9a-f]{32}$' } }
+      responses:
+        "200":
+          description: The shared snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedTrip"
+        "404":
+          description: Unknown token (share_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/rides/{id}/chat:
     post:
       operationId: sendChatMessage
@@ -3635,6 +3692,33 @@ components:
           type: string
           pattern: '^[0-9]{6}$'
           description: The 6-digit pickup PIN (the rider's ride GET riderPickupPin).
+    ShareMinted:
+      type: object
+      required: [rideId, shareToken]
+      properties:
+        rideId: { type: string, format: uuid }
+        shareToken:
+          type: string
+          minLength: 32
+          maxLength: 32
+          pattern: '^[0-9a-f]{32}$'
+          description: Opaque 128-bit token (NOT the ride id); the link is the credential.
+    SharedTrip:
+      type: object
+      required: [status, city, rideType, createdAtEpochSec, updatedAtEpochSec]
+      description: >-
+        P8-5c PII-free shared snapshot. Deliberately EXCLUDES: rider/driver ids,
+        coordinates, note text, quote/money fields (the token is a bearer secret).
+      properties:
+        status:
+          type: string
+          enum: [REQUESTED, ACCEPTED, ARRIVED, IN_PROGRESS, COMPLETED, CANCELLED_BY_RIDER, CANCELLED_BY_DRIVER, CANCELLED_BY_ADMIN, CANCELLED_TIMEOUT, EXPIRED]
+        city: { type: string }
+        rideType: { type: string }
+        pickupName: { type: [string, "null"] }
+        dropoffName: { type: [string, "null"] }
+        createdAtEpochSec: { type: integer, format: int64 }
+        updatedAtEpochSec: { type: integer, format: int64 }
     RideListDto:
       type: object
       required: [rides, limit, offset]

@@ -43,6 +43,7 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
         discountMinor = getLong("discount_minor"),
         pickupPin = getString("pickup_pin"),
         pinVerifiedAtEpochSec = getTimestamp("pin_verified_at")?.time?.div(1000),
+        shareToken = getString("share_token"),
     )
 
     override fun insert(ride: Ride): Ride = connect().use { c ->
@@ -254,6 +255,26 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
             ps.setLong(1, nowEpochSec)
             ps.setLong(2, nowEpochSec)
             ps.setString(3, id)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.toRide() else null }
+        }
+    }
+
+    override fun ensureShareToken(id: String, token: String): Ride? = connect().use { c ->
+        // Idempotent mint: keep an existing token (one link per ride); the partial
+        // unique index (V14) backstops the race.
+        c.prepareStatement(
+            "UPDATE rides SET share_token = ?, updated_at = to_timestamp(now()) " +
+                "WHERE id = ?::uuid AND share_token IS NULL RETURNING *",
+        ).use { ps ->
+            ps.setString(1, token)
+            ps.setString(2, id)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.toRide() else byId(id) }
+        }
+    }
+
+    override fun byShareToken(token: String): Ride? = connect().use { c ->
+        c.prepareStatement("SELECT * FROM rides WHERE share_token = ?").use { ps ->
+            ps.setString(1, token)
             ps.executeQuery().use { rs -> if (rs.next()) rs.toRide() else null }
         }
     }

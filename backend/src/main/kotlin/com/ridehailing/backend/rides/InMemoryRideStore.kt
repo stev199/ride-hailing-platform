@@ -94,5 +94,17 @@ class InMemoryRideStore : RideStore {
         next
     }
 
+    override fun ensureShareToken(id: String, token: String): Ride? = synchronized(lock) {
+        val current = rides[id] ?: return null
+        if (current.shareToken != null) return current
+        val next = current.copy(shareToken = token, updatedAtEpochSec = java.time.Instant.now().epochSecond)
+        rides[id] = next
+        next
+    }
+
+    override fun byShareToken(token: String): Ride? = synchronized(lock) {
+        rides.values.firstOrNull { it.shareToken == token }
+    }
+
     fun newId(): String = Ids.newId()
 }

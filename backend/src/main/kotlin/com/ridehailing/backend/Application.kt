@@ -39,6 +39,7 @@ import com.ridehailing.backend.rides.rideRoutes
 import com.ridehailing.backend.rides.ratingRoutes
 import com.ridehailing.backend.rides.chatRoutes
 import com.ridehailing.backend.rides.chatWsRoutes
+import com.ridehailing.backend.rides.shareRoutes
 import com.ridehailing.backend.rides.adminReportRoutes
 import com.ridehailing.backend.rides.driverRoutes
 import com.ridehailing.backend.rides.adminLiveRoutes
@@ -212,6 +213,7 @@ private fun isKnownRoutePath(path: String): Boolean = when {
     path.startsWith("/v1/admin/") -> true
     path.startsWith("/v1/verification") -> true
     path.startsWith("/v1/rides/") -> true
+    path.startsWith("/v1/share/") -> true
     path.startsWith("/v1/scheduled-rides/") -> true
     path.startsWith("/v1/users/") -> true
     path.startsWith("/v1/driver/") -> true
@@ -314,6 +316,12 @@ class AuthGraph(
     val chatService = com.ridehailing.backend.rides.ChatService(
         rides = rideStore,
         chat = chatStore,
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
+    )
+
+    /** P8-5c trip share: participant mint + PUBLIC PII-free snapshot. */
+    val shareService = com.ridehailing.backend.rides.ShareService(
+        rides = rideStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
     val verification = com.ridehailing.backend.verification.VerificationService(
@@ -495,6 +503,7 @@ fun Application.module(
         ratingRoutes(auth.service, auth.ratingsService)
         chatRoutes(auth.service, auth.chatService)
         chatWsRoutes(auth.service, auth.chatService)
+        shareRoutes(auth.service, auth.shareService)
         adminReportRoutes(auth.service, auth.ratingsService)
         driverRoutes(auth.service, auth.rideService)
         adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService, auth.chatService)
