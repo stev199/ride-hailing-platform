@@ -94,6 +94,75 @@ data class RideListDto(
     val offset: Int,
 )
 
+/**
+ * P8-3 scheduled-ride wire DTOs - byte-mirrors of the backend scheduled-rides
+ * contract (ScheduledRideRoutes.kt). A scheduled ride is a BOOKING INTENT: no quote,
+ * no hold - the dispatch poller materializes the real ride inside the configured
+ * lead window. Unknown keys ignored (D46).
+ */
+@Serializable
+data class ScheduledRideCreateRequestDto(
+    val pickupLat: Double,
+    val pickupLon: Double,
+    val dropoffLat: Double,
+    val dropoffLon: Double,
+    val city: String,
+    val rideType: String,
+    val paymentMethod: String = "CASH",
+    val scheduledForEpochSec: Long,
+    val note: String? = null,
+    val pickupName: String? = null,
+    val dropoffName: String? = null,
+)
+
+@Serializable
+data class ScheduledRescheduleRequestDto(val scheduledForEpochSec: Long)
+
+@Serializable
+data class ScheduledRideDto(
+    val id: String,
+    val status: String,
+    val city: String,
+    val rideType: String,
+    val paymentMethod: String,
+    val note: String? = null,
+    val pickupLat: Double = 0.0,
+    val pickupLon: Double = 0.0,
+    val dropoffLat: Double = 0.0,
+    val dropoffLon: Double = 0.0,
+    val pickupName: String? = null,
+    val dropoffName: String? = null,
+    val scheduledForEpochSec: Long,
+    /** The REAL ride once the poller materialized it (null until then). */
+    val rideId: String? = null,
+    val attempts: Int = 0,
+    val reminderSent: Boolean = false,
+    val createdAtEpochSec: Long,
+    val updatedAtEpochSec: Long,
+)
+
+@Serializable
+data class ScheduledRideListDto(
+    val scheduledRides: List<ScheduledRideDto>,
+    val limit: Int,
+    val offset: Int,
+)
+
+/**
+ * P8-3 scheduling section of the signed config bundle (backend SchedulingConfig):
+ * minLeadTimeSec / maxHorizonDays (the window the schedule UI must respect, with
+ * honest server-authoritative errors for anything else), dispatchLeadTimeSec (when
+ * the intent becomes a real ride) and maxAttempts. null-able upstream - older
+ * bundles without the section keep the generic UI text.
+ */
+@Serializable
+data class DeviceSchedulingConfig(
+    val minLeadTimeSec: Long = 1800L,
+    val maxHorizonDays: Long = 7L,
+    val dispatchLeadTimeSec: Long = 600L,
+    val maxAttempts: Int = 5,
+)
+
 @Serializable
 data class FareEstimateRequestDto(
     val pickupLat: Double,

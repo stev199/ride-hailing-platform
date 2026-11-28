@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthContext';
-import type { AdminConfig, ApiError, ChannelPatch, LoginMethodsPatch, LoginMethodsState } from '../api/types';
+import type {
+  AdminConfig,
+  ApiError,
+  ChannelPatch,
+  LoginMethodsPatch,
+  LoginMethodsState,
+  SchedulingConfig,
+  SchedulingConfigUpdated,
+} from '../api/types';
 import { can, Perm } from '../rbac/permissions';
 import { ForbiddenPerm } from './UsersPage';
 
@@ -186,9 +194,224 @@ export default function ConfigPage() {
               </tbody>
             </table>
           </div>
+          <SchedulingCard canWrite={canWrite} />
         </>
       )}
       {!config && !error && busy && <div className="info-banner">{t('config.loading')}</div>}
+    </div>
+  );
+}
+
+/**
+ * P8-3 scheduling-window card (fares full-replace pattern): GET
+ * /v1/admin/config/scheduling (CONFIG_READ) shows the live scheduled-ride windows;
+ * CONFIG_WRITE opens the editor - Save sends the WHOLE section (D75 full-replace;
+ * every key is required by the contract, additionalProperties false) and the server
+ * enforces the documented bounds (400 invalid_scheduling, verbatim + never burns a
+ * version on rejection). The windows drive the rider schedule UI and the dispatch
+ * poller (intent -> real ride inside dispatchLeadTimeSec).
+ */
+function SchedulingCard({ canWrite }: { canWrite: boolean }) {
+  const { t } = useTranslation();
+  const { api } = useAuth();
+  const [config, setConfig] = useState<SchedulingConfig | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setConfig(await api.get<SchedulingConfig>('/v1/admin/config/scheduling'));
+    } catch (err) {
+      setError(err as ApiError);
+    } finally {
+      setBusy(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!canWrite && !config && error) {
+    // CONFIG_READ-only viewers without the section still see nothing broken.
+    return null;
+  }
+
+  return (
+    <div className="card" data-testid="config-scheduling">
+      <h2 style={{ marginTop: 0, fontSize: 14 }}>{t('scheduling.title')}</h2>
+      {notice && (
+        <div className="ok-banner" role="status" data-testid="scheduling-notice">
+          {notice}
+        </div>
+      )}
+      {error && (
+        <div className="error-banner" role="alert" data-testid="scheduling-error">
+          {error.code}: {error.message}
+        </div>
+      )}
+      {config && !editing && (
+        <>
+          <table className="data" aria-label={t('scheduling.title')} data-testid="scheduling-table">
+            <thead>
+              <tr>
+                <th>{t('scheduling.field')}</th>
+                <th>{t('scheduling.value')}</th>
+                <th>{t('config.notes')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-testid="scheduling-row-minLeadTimeSec">
+                <td>minLeadTimeSec</td>
+                <td>{config.minLeadTimeSec}</td>
+                <td>{t('scheduling.minLeadNote')}</td>
+              </tr>
+              <tr data-testid="scheduling-row-maxHorizonDays">
+                <td>maxHorizonDays</td>
+                <td>{config.maxHorizonDays}</td>
+                <td>{t('scheduling.horizonNote')}</td>
+              </tr>
+              <tr data-testid="scheduling-row-dispatchLeadTimeSec">
+                <td>dispatchLeadTimeSec</td>
+                <td>{config.dispatchLeadTimeSec}</td>
+                <td>{t('scheduling.dispatchLeadNote')}</td>
+              </tr>
+              <tr data-testid="scheduling-row-maxAttempts">
+                <td>maxAttempts</td>
+                <td>{config.maxAttempts}</td>
+                <td>{t('scheduling.maxAttemptsNote')}</td>
+              </tr>
+            </tbody>
+          </table>
+          {canWrite && (
+            <div className="search-row">
+              <button
+                className="primary"
+                onClick={() => { setError(null); setEditing(true); }}
+                data-testid="scheduling-edit"
+              >
+                {t('scheduling.edit')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {config && editing && (
+        <SchedulingEditPanel
+          initial={config}
+          api={api}
+          onClose={() => setEditing(false)}
+          onDone={async (msg) => {
+            setEditing(false);
+            setError(null);
+            setNotice(msg);
+            await load();
+          }}
+        />
+      )}
+      {!config && !error && busy && <div className="info-banner">{t('config.loading')}</div>}
+    </div>
+  );
+}
+
+/** Editor-local raw strings so out-of-range input reaches the server VERBATIM (400). */
+interface SchedulingEditState {
+  minLeadTimeSec: string;
+  maxHorizonDays: string;
+  dispatchLeadTimeSec: string;
+  maxAttempts: string;
+}
+
+function SchedulingEditPanel({
+  initial,
+  api,
+  onClose,
+  onDone,
+}: {
+  initial: SchedulingConfig;
+  api: { patch: <T>(p: string, b?: unknown) => Promise<T> };
+  onClose: () => void;
+  onDone: (notice: string) => void | Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<SchedulingEditState>({
+    minLeadTimeSec: String(initial.minLeadTimeSec),
+    maxHorizonDays: String(initial.maxHorizonDays),
+    dispatchLeadTimeSec: String(initial.dispatchLeadTimeSec),
+    maxAttempts: String(initial.maxAttempts),
+  });
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const complete = fields(state).every((v) => v !== '');
+  function fields(s: SchedulingEditState): string[] {
+    return [s.minLeadTimeSec, s.maxHorizonDays, s.dispatchLeadTimeSec, s.maxAttempts];
+  }
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      // D75 FULL-REPLACE: every key goes on the wire (integer-typed server-side).
+      const res = await api.patch<SchedulingConfigUpdated>('/v1/admin/config/scheduling', {
+        minLeadTimeSec: Number(state.minLeadTimeSec),
+        maxHorizonDays: Number(state.maxHorizonDays),
+        dispatchLeadTimeSec: Number(state.dispatchLeadTimeSec),
+        maxAttempts: Number(state.maxAttempts),
+      });
+      await onDone(`${t('scheduling.saved')} (v${res.version})`);
+    } catch (err) {
+      setError(err as ApiError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card" role="dialog" aria-modal="true" aria-label={t('scheduling.edit')} data-testid="scheduling-edit-panel">
+      <h2 style={{ marginTop: 0, fontSize: 14 }}>{t('scheduling.edit')}</h2>
+      {error && <div className="error-banner" role="alert" data-testid="scheduling-edit-error">{error.code}: {error.message}</div>}
+      <div className="form-grid">
+        <label htmlFor="sched-min-lead">minLeadTimeSec</label>
+        <input
+          id="sched-min-lead" type="number" inputMode="numeric" style={{ width: 120 }}
+          value={state.minLeadTimeSec} aria-label="minLeadTimeSec"
+          onChange={(e) => setState({ ...state, minLeadTimeSec: e.target.value })}
+          data-testid="sched-min-lead"
+        />
+        <label htmlFor="sched-max-horizon">maxHorizonDays</label>
+        <input
+          id="sched-max-horizon" type="number" inputMode="numeric" style={{ width: 120 }}
+          value={state.maxHorizonDays} aria-label="maxHorizonDays"
+          onChange={(e) => setState({ ...state, maxHorizonDays: e.target.value })}
+          data-testid="sched-max-horizon"
+        />
+        <label htmlFor="sched-dispatch-lead">dispatchLeadTimeSec</label>
+        <input
+          id="sched-dispatch-lead" type="number" inputMode="numeric" style={{ width: 120 }}
+          value={state.dispatchLeadTimeSec} aria-label="dispatchLeadTimeSec"
+          onChange={(e) => setState({ ...state, dispatchLeadTimeSec: e.target.value })}
+          data-testid="sched-dispatch-lead"
+        />
+        <label htmlFor="sched-max-attempts">maxAttempts</label>
+        <input
+          id="sched-max-attempts" type="number" inputMode="numeric" style={{ width: 120 }}
+          value={state.maxAttempts} aria-label="maxAttempts"
+          onChange={(e) => setState({ ...state, maxAttempts: e.target.value })}
+          data-testid="sched-max-attempts"
+        />
+      </div>
+      <p className="muted">{t('scheduling.editorNote')}</p>
+      <div className="search-row">
+        <button className="primary" onClick={() => void submit()} disabled={busy || !complete} data-testid="scheduling-edit-submit">
+          {t('fares.save')}
+        </button>
+        <button onClick={onClose} data-testid="scheduling-edit-cancel">{t('config.cancel')}</button>
+      </div>
     </div>
   );
 }

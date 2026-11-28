@@ -133,4 +133,26 @@
     <string name="driver_rate_error">Rating refused: %1$s</string>
     <string name="driver_my_rating">You rated this rider: %1$d of 5 stars</string>
     <string name="driver_my_rating_comment">Comment: %1$s</string>
+    <!-- P8-3 scheduled rides (booking intents; server window is authoritative). -->
+    <string name="booking_schedule_later">Schedule for later</string>
+    <string name="booking_schedule_minutes_hint">Pickup in N minutes (e.g. 120)</string>
+    <string name="booking_schedule_note_window">Scheduled pickups need at least %1$d minutes of lead time, up to %2$d days ahead. The real ride (quote + charge) is created %3$d minutes before pickup, so the price is always current.</string>
+    <string name="booking_schedule_note_generic">Scheduled pickups are validated by the server window. The real ride (quote + charge) is created shortly before pickup, so the price is always current. Requires connection.</string>
+    <string name="booking_schedule">Schedule pickup</string>
+    <string name="booking_schedule_error">Scheduling refused: %1$s</string>
+    <string name="scheduled_title">Scheduled rides</string>
+    <string name="scheduled_row">Pickup %1$s - %2$s / %3$s</string>
+    <string name="scheduled_status_SCHEDULED">Waiting - becomes a real ride shortly before pickup</string>
+    <string name="scheduled_status_DISPATCHED">Dispatched - the trip is live in the booking flow</string>
+    <string name="scheduled_status_CANCELLED">Cancelled</string>
+    <string name="scheduled_status_DISPATCH_FAILED">Not dispatched - the pickup could not be created (after %1$d attempts)</string>
+    <string name="scheduled_dispatched_note">The trip now lives in your active trip screen.</string>
+    <string name="scheduled_failed_note">Dispatch failed after %1$d attempts - no ride was created and nothing was charged.</string>
+    <string name="scheduled_edit_minutes_hint">New pickup in N minutes</string>
+    <string name="scheduled_apply">Apply</string>
+    <string name="scheduled_dismiss">Cancel edit</string>
+    <string name="scheduled_reschedule">Reschedule</string>
+    <string name="scheduled_cancel">Cancel ride</string>
+    <string name="scheduled_action_error">Action refused: %1$s</string>
+    <string name="scheduled_empty">Nothing scheduled yet.</string>
 </resources>

@@ -74,6 +74,9 @@ fun BookingCard(
     onNoteChange: (String) -> Unit,
     onPromoChange: (String) -> Unit,
     onBook: () -> Unit,
+    onToggleSchedule: () -> Unit,
+    onScheduleMinutes: (String) -> Unit,
+    onSchedule: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(modifier = modifier.fillMaxWidth().padding(12.dp)) {
@@ -267,6 +270,57 @@ fun BookingCard(
                 placeholder = { Text(stringResource(R.string.booking_promo_hint)) },
                 modifier = Modifier.fillMaxWidth().semantics { testTag = "booking_promo" },
             )
+
+            // P8-3: "schedule for later" - a booking INTENT for a future pickup (no
+            // quote, no hold: the dispatch poller materializes the real ride inside
+            // the admin-configured lead window). Minutes-from-now entry, honest note
+            // with the bundle's window when known, server errors VERBATIM.
+            FilterChip(
+                selected = state.scheduleLater,
+                onClick = onToggleSchedule,
+                label = { Text(stringResource(R.string.booking_schedule_later)) },
+                modifier = Modifier.semantics { testTag = "booking_schedule_later" },
+            )
+            if (state.scheduleLater) {
+                val sched = state.scheduling
+                TextField(
+                    value = state.scheduleMinutes,
+                    onValueChange = onScheduleMinutes,
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.booking_schedule_minutes_hint)) },
+                    modifier = Modifier.fillMaxWidth().semantics { testTag = "booking_schedule_minutes" },
+                )
+                Text(
+                    text = if (sched != null) {
+                        stringResource(
+                            R.string.booking_schedule_note_window,
+                            sched.minLeadTimeSec / 60,
+                            sched.maxHorizonDays,
+                            sched.dispatchLeadTimeSec / 60,
+                        )
+                    } else {
+                        stringResource(R.string.booking_schedule_note_generic)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { testTag = "booking_schedule_note" },
+                )
+                Button(
+                    onClick = onSchedule,
+                    enabled = state.pickup != null && state.dropoff != null &&
+                        state.selectedRideType != null && !state.schedulingBusy &&
+                        (state.scheduleMinutes.toLongOrNull() ?: 0L) > 0,
+                    modifier = Modifier.semantics { testTag = "booking_schedule" },
+                ) {
+                    Text(stringResource(R.string.booking_schedule))
+                }
+                if (state.scheduleError != null) {
+                    Text(
+                        text = stringResource(R.string.booking_schedule_error, state.scheduleError),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "booking_schedule_error" },
+                    )
+                }
+            }
 
             Button(
                 onClick = onBook,

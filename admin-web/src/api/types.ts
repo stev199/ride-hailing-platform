@@ -102,6 +102,25 @@ export interface AdminConfig {
   history: ConfigVersion[];
 }
 
+/**
+ * P8-3 scheduling section of the signed config bundle (openapi
+ * SchedulingConfigSection): the scheduled-ride windows - D75 FULL-REPLACE on PATCH
+ * (every key required, additionalProperties false, bounds enforced server-side,
+ * 400 invalid_scheduling otherwise).
+ */
+export interface SchedulingConfig {
+  minLeadTimeSec: number;
+  maxHorizonDays: number;
+  dispatchLeadTimeSec: number;
+  maxAttempts: number;
+}
+
+/** PATCH /v1/admin/config/scheduling 200 (openapi SchedulingConfigUpdated). */
+export interface SchedulingConfigUpdated {
+  version: number;
+  config: SchedulingConfig;
+}
+
 /** PATCH /v1/admin/config/login-methods body (openapi LoginMethodsPatch): absent fields are no-ops; all-absent is 400 empty_patch. */
 export interface LoginMethodsPatch {
   passwordLoginEnabled?: boolean;

@@ -40,6 +40,11 @@ data class CanonicalConfigDto(
      * text instead of guessing values).
      */
     val cancellation: com.ridehailing.core.data.network.DeviceCancellationConfig? = null,
+    /**
+     * P8-3 scheduling section (min lead / horizon / dispatch lead / attempts) for
+     * the scheduled-ride UI. null = older bundle without the section (generic text).
+     */
+    val scheduling: com.ridehailing.core.data.network.DeviceSchedulingConfig? = null,
 )
 
 @Serializable

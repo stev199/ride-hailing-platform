@@ -261,6 +261,19 @@ const en = {
     invalidReason: 'A reason is required for admin credit (audited).',
     payoutNote: 'Payouts v1: records are read-only - the payout queue lands with the provider work (no payout API exists yet).',
   },
+  scheduling: {
+    title: 'Scheduled-ride windows (P8-3)',
+    field: 'Field',
+    value: 'Value',
+    edit: 'Edit scheduling windows',
+    saved: 'Scheduling windows saved - a new signed config version was published',
+    minLeadNote: 'A pickup must be at least this far in the future (scheduled_too_soon otherwise)',
+    horizonNote: 'How far ahead a pickup may be scheduled, in days (scheduled_too_far beyond)',
+    dispatchLeadNote: 'The dispatch poller creates the REAL ride (quote + charge) inside this window before pickup',
+    maxAttemptsNote: 'Failed-dispatch retry cap before an intent becomes DISPATCH_FAILED',
+    editorNote:
+      'Save sends the WHOLE section (D75 full-replace). Bounds are enforced by the server (60..86400 lead, 1..30 days, 60..86400 dispatch lead, 1..20 attempts) - invalid values are 400 invalid_scheduling and never burn a version.',
+  },
   promos: {
     title: 'Promo codes',
     loading: 'Loading…',

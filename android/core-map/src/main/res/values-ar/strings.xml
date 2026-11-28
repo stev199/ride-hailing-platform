@@ -133,4 +133,26 @@
     <string name="driver_rate_error">رُفض التقييم: %1$s</string>
     <string name="driver_my_rating">قيمت هذا الراكب: %1$d من 5 نجوم</string>
     <string name="driver_my_rating_comment">التعليق: %1$s</string>
+    <!-- P8-3 الرحلات المجدولة (نوايا حجز؛ نافذة الخادم هي المرجع). -->
+    <string name="booking_schedule_later">جدولة لوقت لاحق</string>
+    <string name="booking_schedule_minutes_hint">الانطلاق بعد N دقيقة (مثال 120)</string>
+    <string name="booking_schedule_note_window">تتطلب الانطلاقات المجدولة مهلة %1$d دقيقة على الأقل، وحتى %2$d يوماً مقدماً. تُنشأ الرحلة الفعلية (التسعير والخصم) قبل الانطلاق بـ %3$d دقيقة، لذا يبقى السعر محدثاً دائماً.</string>
+    <string name="booking_schedule_note_generic">تتحقق الخادم من نافذة الانطلاقات المجدولة. تُنشأ الرحلة الفعلية (التسعير والخصم) قبل الانطلاق بوقت قصير، لذا يبقى السعر محدثاً دائماً. مطلوب اتصال.</string>
+    <string name="booking_schedule">جدولة الانطلاق</string>
+    <string name="booking_schedule_error">رُفضت الجدولة: %1$s</string>
+    <string name="scheduled_title">الرحلات المجدولة</string>
+    <string name="scheduled_row">الانطلاق %1$s - %2$s / %3$s</string>
+    <string name="scheduled_status_SCHEDULED">قيد الانتظار - تصبح رحلة فعلية قبل الانطلاق بوقت قصير</string>
+    <string name="scheduled_status_DISPATCHED">تم الإرسال - الرحلة نشطة في شاشة الرحلة</string>
+    <string name="scheduled_status_CANCELLED">ملغاة</string>
+    <string name="scheduled_status_DISPATCH_FAILED">لم تُرسل - تعذر إنشاء الانطلاق (بعد %1$d محاولات)</string>
+    <string name="scheduled_dispatched_note">الرحلة الآن في شاشة رحلتك النشطة.</string>
+    <string name="scheduled_failed_note">فشل الإرسال بعد %1$d محاولات - لم تُنشأ رحلة ولم يُخصم أي مبلغ.</string>
+    <string name="scheduled_edit_minutes_hint">انطلاق جديد بعد N دقيقة</string>
+    <string name="scheduled_apply">تطبيق</string>
+    <string name="scheduled_dismiss">إلغاء التعديل</string>
+    <string name="scheduled_reschedule">إعادة الجدولة</string>
+    <string name="scheduled_cancel">إلغاء الرحلة</string>
+    <string name="scheduled_action_error">رُفض الإجراء: %1$s</string>
+    <string name="scheduled_empty">لا يوجد شيء مجدول بعد.</string>
 </resources>

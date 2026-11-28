@@ -101,19 +101,33 @@ fun RiderMapScreen(
                         onReportDismiss = bookingVm::dismissReportStep,
                     )
                 } else {
-                    BookingCard(
-                        state = booking,
-                        recents = recents,
-                        onPlace = { place ->
-                            bookingVm.onPlaceTapped(place)
-                            placesVm.addPlace(place.name, place.lat, place.lng)
-                        },
-                        onAssignTarget = bookingVm::setAssignTarget,
-                        onSelectRideType = bookingVm::selectRideType,
-                        onNoteChange = bookingVm::setNote,
-                        onPromoChange = bookingVm::setPromo,
-                        onBook = bookingVm::book,
-                    )
+                    Column {
+                        BookingCard(
+                            state = booking,
+                            recents = recents,
+                            onPlace = { place ->
+                                bookingVm.onPlaceTapped(place)
+                                placesVm.addPlace(place.name, place.lat, place.lng)
+                            },
+                            onAssignTarget = bookingVm::setAssignTarget,
+                            onSelectRideType = bookingVm::selectRideType,
+                            onNoteChange = bookingVm::setNote,
+                            onPromoChange = bookingVm::setPromo,
+                            onBook = bookingVm::book,
+                            onToggleSchedule = bookingVm::toggleScheduleLater,
+                            onScheduleMinutes = bookingVm::setScheduleMinutes,
+                            onSchedule = bookingVm::schedule,
+                        )
+                        // P8-3: the rider's booking intents (empty list renders nothing).
+                        ScheduledTripsCard(
+                            state = booking,
+                            onCancel = bookingVm::cancelScheduled,
+                            onReschedule = bookingVm::startReschedule,
+                            onEditMinutes = bookingVm::setEditMinutes,
+                            onApplyReschedule = bookingVm::applyReschedule,
+                            onDismissEdit = bookingVm::cancelReschedule,
+                        )
+                    }
                 }
             }
         }

@@ -133,4 +133,26 @@
     <string name="driver_rate_error">Note refusée : %1$s</string>
     <string name="driver_my_rating">Vous avez noté ce passager : %1$d étoiles sur 5</string>
     <string name="driver_my_rating_comment">Commentaire : %1$s</string>
+    <!-- P8-3 courses planifiées (intents de réservation ; la fenêtre serveur fait foi). -->
+    <string name="booking_schedule_later">Planifier pour plus tard</string>
+    <string name="booking_schedule_minutes_hint">Départ dans N minutes (ex. 120)</string>
+    <string name="booking_schedule_note_window">Les départs planifiés exigent au moins %1$d minutes d\'avance, jusqu\'à %2$d jours à l\'avance. La vraie course (devis + débit) est créée %3$d minutes avant le départ : le prix reste toujours exact.</string>
+    <string name="booking_schedule_note_generic">Les départs planifiés sont validés par la fenêtre du serveur. La vraie course (devis + débit) est créée peu avant le départ : le prix reste toujours exact. Connexion requise.</string>
+    <string name="booking_schedule">Planifier le départ</string>
+    <string name="booking_schedule_error">Planification refusée : %1$s</string>
+    <string name="scheduled_title">Courses planifiées</string>
+    <string name="scheduled_row">Départ %1$s - %2$s / %3$s</string>
+    <string name="scheduled_status_SCHEDULED">En attente - devient une vraie course peu avant le départ</string>
+    <string name="scheduled_status_DISPATCHED">Lancée - la course est active dans l\'écran de trajet</string>
+    <string name="scheduled_status_CANCELLED">Annulée</string>
+    <string name="scheduled_status_DISPATCH_FAILED">Non lancée - le départ n\'a pas pu être créé (après %1$d tentatives)</string>
+    <string name="scheduled_dispatched_note">La course vit désormais dans votre écran de trajet actif.</string>
+    <string name="scheduled_failed_note">Échec du lancement après %1$d tentatives - aucune course créée, rien n\'a été débité.</string>
+    <string name="scheduled_edit_minutes_hint">Nouveau départ dans N minutes</string>
+    <string name="scheduled_apply">Appliquer</string>
+    <string name="scheduled_dismiss">Annuler la modification</string>
+    <string name="scheduled_reschedule">Replanifier</string>
+    <string name="scheduled_cancel">Annuler la course</string>
+    <string name="scheduled_action_error">Action refusée : %1$s</string>
+    <string name="scheduled_empty">Rien de planifié pour le moment.</string>
 </resources>

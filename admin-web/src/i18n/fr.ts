@@ -258,6 +258,19 @@ const fr = {
     invalidReason: 'Un motif est requis pour un cr\u00e9dit admin (audité).',
     payoutNote: 'Paiements v1 : enregistrements en lecture seule - la file des paiements arrivera avec le travail prestataire (pas d\u2019API de paiement encore).',
   },
+  scheduling: {
+    title: 'Fenêtres des courses planifiées (P8-3)',
+    field: 'Champ',
+    value: 'Valeur',
+    edit: 'Modifier les fenêtres de planification',
+    saved: 'Fenêtres enregistrées - une nouvelle version signée de la configuration a été publiée',
+    minLeadNote: 'Un départ doit être au moins ce délai dans le futur (sinon scheduled_too_soon)',
+    horizonNote: "Jusqu'à combien de jours à l'avance un départ peut être planifié (sinon scheduled_too_far)",
+    dispatchLeadNote: "Le planificateur crée la VRAIE course (devis + débit) dans cette fenêtre avant le départ",
+    maxAttemptsNote: "Nombre maximal de tentatives avant qu'un intent ne passe en DISPATCH_FAILED",
+    editorNote:
+      "L'enregistrement envoie TOUTE la section (D75 full-replace). Les bornes sont appliquées par le serveur (60..86400 avance, 1..30 jours, 60..86400 délai de lancement, 1..20 tentatives) - toute valeur invalide répond 400 invalid_scheduling sans brûler de version.",
+  },
   promos: {
     title: 'Codes promo',
     loading: 'Chargement…',

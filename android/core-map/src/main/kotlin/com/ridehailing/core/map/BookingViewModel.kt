@@ -5,12 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.ridehailing.core.data.db.RideStatus
 import com.ridehailing.core.data.di.ClockMs
 import com.ridehailing.core.data.network.DeviceCancellationConfig
+import com.ridehailing.core.data.network.DeviceSchedulingConfig
 import com.ridehailing.core.data.network.MyRatingDto
 import com.ridehailing.core.data.network.ReportCategory
 import com.ridehailing.core.data.network.RideTypeEstimateDto
+import com.ridehailing.core.data.network.ScheduledRideDto
 import com.ridehailing.core.data.rides.EstimateOutcome
 import com.ridehailing.core.data.rides.RideDraft
 import com.ridehailing.core.data.rides.RideRepository
+import com.ridehailing.core.data.rides.ScheduledRideRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,6 +167,22 @@ data class BookingUiState(
     val trip: TripUiState? = null,
     /** P8-1: cancellation section of the signed bundle (null = older bundle / offline). */
     val cancellation: DeviceCancellationConfig? = null,
+    // ---- P8-3 scheduled rides (booking INTENTs; the dispatch poller owns them) ----
+    /** Scheduling section of the bundle (null = older bundle / offline -> generic text). */
+    val scheduling: DeviceSchedulingConfig? = null,
+    /** "Schedule for later" toggle in the booking step. */
+    val scheduleLater: Boolean = false,
+    /** Minutes-from-now entry as TEXT (parsed on submit; server re-validates the window). */
+    val scheduleMinutes: String = "",
+    val schedulingBusy: Boolean = false,
+    val scheduleError: String? = null,
+    /** Upcoming intents (SCHEDULED + DISPATCHED/failed history), newest first. */
+    val scheduledList: List<ScheduledRideDto> = emptyList(),
+    /** Id of the intent currently in the inline reschedule edit, else null. */
+    val editingScheduledId: String? = null,
+    /** Reschedule minutes entry (same text parsing as the schedule step). */
+    val editMinutes: String = "",
+    val scheduledActionError: String? = null,
 )
 
 data class TripUiState(
@@ -212,11 +231,18 @@ data class TripUiState(
 @HiltViewModel
 class BookingViewModel @Inject constructor(
     private val rides: RideRepository,
+    private val scheduledRides: ScheduledRideRepository,
     @ClockMs private val clockMs: () -> Long,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BookingUiState())
     val state: StateFlow<BookingUiState> = _state.asStateFlow()
+
+    init {
+        // P8-3: the schedule UI needs the bundle's window section; the scheduled list
+        // shows the rider's upcoming intents. Both best-effort (offline stays empty).
+        refreshScheduled()
+    }
 
     /** A place card (search result, recent, saved) was tapped. */
     fun onPlaceTapped(place: BookingPlace) {
@@ -330,6 +356,122 @@ class BookingViewModel @Inject constructor(
             }
         }
     }
+
+    // ------------------------- P8-3 scheduled rides -------------------------
+
+    /** The booking draft shared by book() and schedule() (same fields, same trims). */
+    private fun draftOrNull(): RideDraft? {
+        val s = _state.value
+        val pickup = s.pickup ?: return null
+        val dropoff = s.dropoff ?: return null
+        val rideType = s.selectedRideType ?: s.estimates.firstOrNull()?.rideType ?: return null
+        return RideDraft(
+            pickupLabel = pickup.name, pickupLat = pickup.lat, pickupLng = pickup.lng,
+            dropoffLabel = dropoff.name, dropoffLat = dropoff.lat, dropoffLng = dropoff.lng,
+            city = MapConfig.DEFAULT_CITY, rideType = rideType,
+            note = s.note.ifBlank { null },
+            promoCode = s.promoCode.trim().takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /** "Schedule for later" chip in the booking step. */
+    fun toggleScheduleLater() = _state.update {
+        it.copy(scheduleLater = !it.scheduleLater, scheduleError = null)
+    }
+
+    /** Minutes-from-now entry (digits only; the server re-validates the window). */
+    fun setScheduleMinutes(raw: String) = _state.update {
+        it.copy(scheduleMinutes = raw.filter { c -> c.isDigit() }.take(5))
+    }
+
+    fun clearScheduleError() = _state.update { it.copy(scheduleError = null) }
+
+    /**
+     * SCHEDULE the current booking draft for later (online-only v1): target =
+     * now + entered minutes; the SERVER re-validates against the admin scheduling
+     * config and errors surface VERBATIM (scheduled_too_soon / scheduled_too_far /
+     * unknown_city / booking_role_required...). Success refreshes the intent list.
+     */
+    fun schedule() {
+        val draft = draftOrNull() ?: return
+        val minutes = parseMinutes(_state.value.scheduleMinutes) ?: return
+        if (_state.value.schedulingBusy) return
+        _state.update { it.copy(schedulingBusy = true, scheduleError = null) }
+        viewModelScope.launch {
+            val result = scheduledRides.schedule(
+                draft,
+                clockMs() / 1000 + minutes * 60,
+            )
+            _state.update {
+                when {
+                    result.isSuccess -> it.copy(
+                        schedulingBusy = false,
+                        scheduleLater = false,
+                        scheduleMinutes = "",
+                    )
+                    else -> it.copy(
+                        schedulingBusy = false,
+                        scheduleError = result.exceptionOrNull()?.message ?: "schedule_failed",
+                    )
+                }
+            }
+            refreshScheduled()
+        }
+    }
+
+    /** Best-effort intent list + scheduling section refresh (offline stays as-is). */
+    fun refreshScheduled() {
+        viewModelScope.launch {
+            val cfg = scheduledRides.schedulingConfig()
+            _state.update { it.copy(scheduling = cfg ?: it.scheduling) }
+            scheduledRides.list()
+                .onSuccess { list -> _state.update { it.copy(scheduledList = list) } }
+                .onFailure { t ->
+                    // Auth required (signed out) is the quiet normal case - no banner.
+                    if (t.message != "auth_required") {
+                        _state.update { it.copy(scheduledActionError = t.message) }
+                    }
+                }
+        }
+    }
+
+    /** Begin the inline reschedule edit on one intent row. */
+    fun startReschedule(id: String) = _state.update { it.copy(editingScheduledId = id, editMinutes = "") }
+
+    fun cancelReschedule() = _state.update { it.copy(editingScheduledId = null, editMinutes = "") }
+
+    fun setEditMinutes(raw: String) = _state.update {
+        it.copy(editMinutes = raw.filter { c -> c.isDigit() }.take(5))
+    }
+
+    /** Apply the inline reschedule: target = now + entered minutes (server re-checks). */
+    fun applyReschedule() {
+        val id = _state.value.editingScheduledId ?: return
+        val minutes = parseMinutes(_state.value.editMinutes) ?: return
+        _state.update { it.copy(editingScheduledId = null, editMinutes = "", scheduledActionError = null) }
+        viewModelScope.launch {
+            scheduledRides.reschedule(id, clockMs() / 1000 + minutes * 60)
+                .onFailure { t ->
+                    _state.update { it.copy(scheduledActionError = t.message ?: "reschedule_failed") }
+                }
+            refreshScheduled()
+        }
+    }
+
+    /** Fee-free owner cancel BEFORE dispatch (nothing was ever held). */
+    fun cancelScheduled(id: String) {
+        _state.update { it.copy(scheduledActionError = null) }
+        viewModelScope.launch {
+            scheduledRides.cancel(id)
+                .onFailure { t ->
+                    _state.update { it.copy(scheduledActionError = t.message ?: "cancel_failed") }
+                }
+            refreshScheduled()
+        }
+    }
+
+    /** Minutes text -> positive minutes (null = empty/zero: the button stays disabled). */
+    private fun parseMinutes(raw: String): Long? = raw.trim().toLongOrNull()?.takeIf { it > 0 }
 
     /** Long-lived local-truth observation + one-shot signed-quote fetch once synced. */
     private fun observeTrip(rideId: String) {
