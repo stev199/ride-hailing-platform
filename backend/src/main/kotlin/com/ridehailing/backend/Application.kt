@@ -38,6 +38,7 @@ import com.ridehailing.backend.rides.scheduledRideRoutes
 import com.ridehailing.backend.rides.rideRoutes
 import com.ridehailing.backend.rides.ratingRoutes
 import com.ridehailing.backend.rides.chatRoutes
+import com.ridehailing.backend.rides.chatWsRoutes
 import com.ridehailing.backend.rides.adminReportRoutes
 import com.ridehailing.backend.rides.driverRoutes
 import com.ridehailing.backend.rides.adminLiveRoutes
@@ -414,6 +415,8 @@ fun Application.module(
     testProfile: Boolean = System.getenv("TEST_PROFILE") == "true",
     auth: AuthGraph = defaultGraph(),
 ) {
+    // P8-5b: self-hosted WS gateway (chat streaming over /v1/ws/chat/{rideId}).
+    install(io.ktor.server.websocket.WebSockets)
     install(ContentNegotiation) {
         // Forward-compatible parsing (D46): unknown keys are ignored (schema-valid requests
         // must not 400 on additionalProperties), defaults are ALWAYS encoded so required
@@ -491,6 +494,7 @@ fun Application.module(
         rideRoutes(auth.service, auth.rideService, auth.config.publicKeyHex(), auth.ratingsService)
         ratingRoutes(auth.service, auth.ratingsService)
         chatRoutes(auth.service, auth.chatService)
+        chatWsRoutes(auth.service, auth.chatService)
         adminReportRoutes(auth.service, auth.ratingsService)
         driverRoutes(auth.service, auth.rideService)
         adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService, auth.chatService)

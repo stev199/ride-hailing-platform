@@ -44,7 +44,8 @@ data class ChatMessageDto(
     val createdAtEpochSec: Long,
 )
 
-private fun ChatMessage.toDtoPublic() = ChatMessageDto(
+/** Shared ChatMessageDto mapping (REST send/pull, WS frames, admin detail). */
+fun ChatMessage.toChatDto() = ChatMessageDto(
     id = id, rideId = rideId, senderId = senderId, senderRole = senderRole,
     seq = seq, body = body, createdAtEpochSec = createdAtEpochSec,
 )
@@ -92,7 +93,7 @@ fun Route.chatRoutes(service: AuthService, chat: ChatService) {
             }
             when (val r = chat.send(user, id, (decoded as ChatBody.Ok).body)) {
                 is ChatService.SendResult.Sent ->
-                    call.respond(HttpStatusCode.Created, r.message.toDtoPublic())
+                    call.respond(HttpStatusCode.Created, r.message.toChatDto())
                 is ChatService.SendResult.Error ->
                     call.respond(HttpStatusCode.fromValue(r.status), err(r.code, "Chat refused: ${r.code}"))
             }
@@ -132,7 +133,7 @@ fun Route.chatRoutes(service: AuthService, chat: ChatService) {
                 else -> call.respond(
                     HttpStatusCode.OK,
                     ChatTranscriptDto(
-                        messages = chat.transcript(id, after, limit).map { it.toDtoPublic() },
+                        messages = chat.transcript(id, after, limit).map { it.toChatDto() },
                         limit = limit,
                         after = after,
                     ),

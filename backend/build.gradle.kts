@@ -23,6 +23,8 @@ dependencies {
     implementation("io.ktor:ktor-server-netty-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-content-negotiation-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-status-pages-jvm:$ktorVersion")
+    // P8-5b: self-hosted WS gateway (chat streaming; no external push service).
+    implementation("io.ktor:ktor-server-websockets-jvm:$ktorVersion")
     // JWT issuance/verification (P1-2): com.auth0 java-jwt, HS256, typ=access claims
     implementation("com.auth0:java-jwt:4.4.0")
     implementation("io.ktor:ktor-serialization-kotlinx-json-jvm:$ktorVersion")
@@ -41,6 +43,7 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql:42.7.4")
     testImplementation(kotlin("test"))
     testImplementation("io.ktor:ktor-server-test-host-jvm:$ktorVersion")
+    testImplementation("io.ktor:ktor-client-websockets-jvm:$ktorVersion")
     // ContractAlignmentTest (D49) reads docs/api/openapi.yaml to assert that the
     // documented constraints exactly mirror the enforced validation rules.
     testImplementation("org.yaml:snakeyaml:2.2")
