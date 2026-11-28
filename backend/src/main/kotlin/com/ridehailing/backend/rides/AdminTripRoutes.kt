@@ -88,6 +88,8 @@ data class AdminRideDetailDto(
     val ride: AdminRideListItemDto,
     /** ride.* events for this ride, chain order (oldest first). */
     val timeline: List<AdminTimelineEventDto>,
+    /** P8-5a: the full rider<->driver chat transcript, oldest first. */
+    val chat: List<ChatMessageDto> = emptyList(),
 )
 
 @Serializable
@@ -124,6 +126,7 @@ fun Route.adminTripRoutes(
     eventChain: EventChain,
     rideService: RideService,
     wallet: com.ridehailing.backend.wallet.WalletService,
+    chat: ChatService? = null,
 ) {
     route("/v1/admin/rides") {
         get {
@@ -152,7 +155,13 @@ fun Route.adminTripRoutes(
                 val timeline = eventChain.snapshot()
                     .filter { it.type.startsWith("ride.") && rideIdOf(it.payloadJson) == ride.id }
                     .map { AdminTimelineEventDto(seq = it.seq, type = it.type, occurredAt = it.occurredAt, payloadJson = it.payloadJson) }
-                call.respond(HttpStatusCode.OK, AdminRideDetailDto(ride = ride.toAdminListItemDto(), timeline = timeline))
+                // P8-5a: the chat transcript rides the detail (TRIPS_READ; admins read,
+                // never send - ChatService has no admin send path by design).
+                val transcript = chat?.transcript(ride.id, 0L, 500)?.map { it.toAdminChatDto() } ?: emptyList()
+                call.respond(
+                    HttpStatusCode.OK,
+                    AdminRideDetailDto(ride = ride.toAdminListItemDto(), timeline = timeline, chat = transcript),
+                )
             }
         }
         // P7-5a: platform cancel (TRIPS_WRITE) - any non-terminal ride, fee-free,

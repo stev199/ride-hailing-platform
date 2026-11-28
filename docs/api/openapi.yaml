@@ -1604,6 +1604,85 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/rides/{id}/chat:
+    post:
+      operationId: sendChatMessage
+      description: >-
+        P8-5a in-app rider<->driver chat (spec "in-app chat"): participant-only
+        (403 not_your_ride otherwise), NON-TERMINAL ride only (409 chat_not_allowed
+        - post-ride communication is the reports flow's job, A-16). body is
+        required, 1..500 CODE POINTS (400 chat_empty / chat_too_long, round-37:
+        surrogate pairs count once). seq is the per-ride 1..N sync cursor (the
+        server assigns count+1); a lost insert race under concurrency surfaces as
+        409 chat_seq_conflict and the client retries (the retry recomputes the
+        seq). Persistence is the source of truth: v1 transport is incremental
+        polling (GET with after=seq); the self-hosted WS gateway (P8-5b) replays
+        the SAME rows on reconnect. Event chat.message {rideId, senderId,
+        senderRole, seq}. Admins read the transcript in the trip timeline, never
+        send.
+      summary: Send a chat message to the trip's counterparty
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatSend"
+      responses:
+        "201":
+          description: Message stored (seq is the sync cursor)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessage"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Unknown ride (ride_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: chat_not_allowed (terminal ride) / chat_seq_conflict (lost insert race, retry)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      operationId: getChatTranscript
+      description: >-
+        P8-5a incremental transcript pull: participant-only (403 not_your_ride),
+        any ride state (terminal rides stay readable - the transcript is history).
+        after = the caller's last seen seq (exclusive), limit 1..500 (default 200,
+        400 invalid_pagination otherwise); messages oldest-first. Unknown ride is
+        404 ride_not_found (no transcript leak).
+      summary: Pull the ride's chat transcript (incremental, after seq)
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: after, in: query, required: false, schema: { type: integer, format: int64, minimum: 0, default: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200":
+          description: Transcript page (may be empty)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatTranscript"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Unknown ride (ride_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/users/{id}/rating:
     get:
       operationId: getUserRating
@@ -2023,6 +2102,46 @@ components:
         timeline:
           type: array
           items: { $ref: "#/components/schemas/AdminTimelineEvent" }
+        chat:
+          type: array
+          items: { $ref: "#/components/schemas/ChatMessage" }
+          description: P8-5a full rider<->driver transcript, oldest first (admin trips detail).
+    ChatSend:
+      type: object
+      required: [body]
+      description: >-
+        P8-5a chat send body. body is 1..500 CODE POINTS (round-37: surrogate pairs
+        count once) - chat_empty / chat_too_long beyond the edges.
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Message text, 1..500 CODE POINTS (round-37; surrogate pairs count once).
+    ChatMessage:
+      type: object
+      required: [id, rideId, senderId, senderRole, seq, body, createdAtEpochSec]
+      properties:
+        id: { type: string }
+        rideId: { type: string, format: uuid }
+        senderId: { type: string, format: uuid }
+        senderRole: { type: string, enum: [RIDER, DRIVER] }
+        seq:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Per-ride 1..N monotonic sync cursor.
+        body: { type: string, minLength: 1, maxLength: 500 }
+        createdAtEpochSec: { type: integer, format: int64 }
+    ChatTranscript:
+      type: object
+      required: [messages, limit, after]
+      properties:
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/ChatMessage" }
+        limit: { type: integer, minimum: 1, maximum: 500 }
+        after: { type: integer, format: int64, minimum: 0 }
     WalletBalances:
       type: object
       required: [balances, heldMinor]

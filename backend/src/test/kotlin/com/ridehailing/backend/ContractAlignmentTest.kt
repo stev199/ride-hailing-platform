@@ -12,6 +12,8 @@ import com.ridehailing.backend.config.PromoConfig
 import com.ridehailing.backend.config.SchedulingConfig
 import com.ridehailing.backend.lengthInCodePoints
 import com.ridehailing.backend.ledger.InMemoryLedgerStore
+import com.ridehailing.backend.rides.ChatService
+import com.ridehailing.backend.rides.InMemoryChatStore
 import com.ridehailing.backend.rides.InMemoryRatingsStore
 import com.ridehailing.backend.rides.InMemoryReportsStore
 import com.ridehailing.backend.rides.InMemoryRideStore
@@ -902,6 +904,75 @@ class ContractAlignmentTest {
             svc.reportRide(rider, rideId, Report.CATEGORY_LOST_ITEM, cp501),
             "501 code points is schema-invalid AND rejected",
         )
+    }
+
+    /**
+     * P8-5a pin: the chat contract mirrors the server validation (documented =
+     * enforced, D49): ChatSend.body 1..500 code points = chat_empty/chat_too_long;
+     * ChatMessage.senderRole is the RIDER|DRIVER participant enum (admins read,
+     * never send); seq >= 1; the transcript pull bounds equal the service cap.
+     * Server-side mirror: a [ChatService] over an ACTIVE ride flips exactly at the
+     * documented edges (terminal 409, empty/501-cp 400).
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `chat bounds mirror the server validation - P8-5a`() {
+        assertEquals(1, int("ChatSend", "body", "minLength"), "server: chat_empty")
+        assertEquals(500, int("ChatSend", "body", "maxLength"), "server: chat_too_long at >500 code points")
+        assertTrue(
+            ((schemas["ChatSend"] as? Map<String, Any>)?.get("description") ?: "").toString().contains("CODE POINTS"),
+            "the ChatSend documents the round-37 code-point rule",
+        )
+        assertEquals(
+            listOf("RIDER", "DRIVER"),
+            prop("ChatMessage", "senderRole")["enum"] as List<*>,
+            "participants only - admins read, never send",
+        )
+        val seqMin = prop("ChatMessage", "seq")["minimum"]
+        assertEquals(
+            1L,
+            (seqMin as? Long) ?: (seqMin as? Int)?.toLong() ?: fail("ChatMessage.seq.minimum missing"),
+            "the sync cursor starts at 1",
+        )
+        assertEquals(1, int("ChatTranscript", "limit", "minimum"), "server: invalid_pagination below 1")
+        assertEquals(500, int("ChatTranscript", "limit", "maximum"), "server: transcript pull cap")
+        val afterMin = prop("ChatTranscript", "after")["minimum"]
+        assertEquals(
+            0L,
+            (afterMin as? Long) ?: (afterMin as? Int)?.toLong() ?: fail("ChatTranscript.after.minimum missing"),
+            "after >= 0 (the incremental pull cursor)",
+        )
+
+        // Server-side mirror: the service flips EXACTLY at the documented edges.
+        val store = InMemoryRideStore()
+        fun user(role: Role) = User(
+            id = Ids.newId(), phone = "+33612345678", email = null, passwordHash = null,
+            displayName = "User ${role.name}", role = role, status = UserStatus.ACTIVE,
+            locale = "en", createdAtEpochSec = 0,
+        )
+        val rider = user(Role.RIDER)
+        val driver = user(Role.DRIVER)
+        val ride = Ride(
+            id = Ids.newId(), riderId = rider.id, driverId = driver.id, city = "monaco",
+            rideType = "standard", status = RideStatus.ACCEPTED, paymentMethod = "CASH", note = null,
+            pickupLat = 0.0, pickupLon = 0.0, dropoffLat = 0.0, dropoffLon = 0.0,
+            pickupName = null, dropoffName = null, quoteJson = "{}", quoteSignature = "",
+            quoteAmountMinor = 1000, quoteCurrency = "EUR", quoteMode = "upfront_locked",
+            quoteMeteredCapMinor = 0, quoteIssuedAtEpochSec = 0, quoteValidUntilEpochSec = 1,
+            cancelFeeMinor = 0, createdAtEpochSec = 0, updatedAtEpochSec = 0,
+        )
+        store.insert(ride)
+        val svc = ChatService(rides = store, chat = InMemoryChatStore())
+        assertTrue(svc.send(rider, ride.id, "\uD83D\uDE00".repeat(500)) is ChatService.SendResult.Sent, "500 code points accepted")
+        assertEquals(ChatService.SendResult.Error(400, "chat_too_long"), svc.send(rider, ride.id, "\uD83D\uDE00".repeat(501)))
+        assertEquals(ChatService.SendResult.Error(400, "chat_empty"), svc.send(rider, ride.id, "   "))
+        assertEquals(ChatService.SendResult.Error(403, "not_your_ride"), svc.send(user(Role.RIDER), ride.id, "hi"))
+        val admin = user(Role.ADMIN_SUPER)
+        assertEquals(ChatService.SendResult.Error(403, "not_your_ride"), svc.send(admin, ride.id, "hi"))
+        store.updateStatus(ride.id, RideStatus.COMPLETED, nowEpochSec = 1)
+        assertEquals(ChatService.SendResult.Error(409, "chat_not_allowed"), svc.send(rider, ride.id, "hi"))
+        // The transcript stays readable on the terminal ride (history, not a send path).
+        assertTrue(svc.canRead(rider, ride.id) == true)
     }
 
     /**

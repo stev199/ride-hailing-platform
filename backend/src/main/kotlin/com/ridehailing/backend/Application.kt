@@ -37,6 +37,7 @@ import com.ridehailing.backend.rides.ScheduledRideService
 import com.ridehailing.backend.rides.scheduledRideRoutes
 import com.ridehailing.backend.rides.rideRoutes
 import com.ridehailing.backend.rides.ratingRoutes
+import com.ridehailing.backend.rides.chatRoutes
 import com.ridehailing.backend.rides.adminReportRoutes
 import com.ridehailing.backend.rides.driverRoutes
 import com.ridehailing.backend.rides.adminLiveRoutes
@@ -234,6 +235,9 @@ class AuthGraph(
     // P8-3 scheduled rides (in-memory default, PG in defaultGraph - CI double-verifies).
     val scheduledRideStore: com.ridehailing.backend.rides.ScheduledRideStore =
         com.ridehailing.backend.rides.InMemoryScheduledRideStore(),
+    // P8-5a rider<->driver chat (in-memory default, PG in defaultGraph - CI double-verifies).
+    val chatStore: com.ridehailing.backend.rides.ChatStore =
+        com.ridehailing.backend.rides.InMemoryChatStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
 ) {
     private val recorder = AuthService.EventChainRecorder { type, payload -> eventChain.append(type, payload) }
@@ -302,6 +306,13 @@ class AuthGraph(
         ratings = ratingsStore,
         reports = reportsStore,
         ledger = ledger,
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
+    )
+
+    /** P8-5a rider<->driver chat over the SAME ride store (transcript = the sync source). */
+    val chatService = com.ridehailing.backend.rides.ChatService(
+        rides = rideStore,
+        chat = chatStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
     val verification = com.ridehailing.backend.verification.VerificationService(
@@ -390,6 +401,7 @@ fun defaultGraph(): AuthGraph {
         reportsStore = com.ridehailing.backend.db.PgReportsStore(connect),
         verificationStore = com.ridehailing.backend.db.PgVerificationStore(connect),
         scheduledRideStore = com.ridehailing.backend.db.PgScheduledRideStore(connect),
+        chatStore = com.ridehailing.backend.db.PgChatStore(connect),
     )
 }
 
@@ -478,9 +490,10 @@ fun Application.module(
         fareRoutes(auth.service, auth.fareService, auth.config)
         rideRoutes(auth.service, auth.rideService, auth.config.publicKeyHex(), auth.ratingsService)
         ratingRoutes(auth.service, auth.ratingsService)
+        chatRoutes(auth.service, auth.chatService)
         adminReportRoutes(auth.service, auth.ratingsService)
         driverRoutes(auth.service, auth.rideService)
-        adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService)
+        adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService, auth.chatService)
         adminLiveRoutes(auth.service, auth.rideService, auth.rideStore)
         verificationRoutes(auth.service, auth.verification)
         walletRoutes(auth.service, auth.walletService)
