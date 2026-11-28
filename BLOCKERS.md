@@ -22,4 +22,5 @@ Status: resolved (round-36)
 Fix required: a fresh PAT (repo + workflow scopes). On arrival, in order: (1) verify with GET /user (token-form header); (2) push origin main; (3) dispatch ci.yml on the new HEAD; (4) when green, proceed per the honest-gate rule (phase gate tag when the phase gate criteria are met).
 Blocked meanwhile: push + CI dispatch of the round-43 batch; live CI evidence for the chat/share clients.
 Workaround used meanwhile: NON-STOP local execution continued (all suites green locally; STATE.md records the exact unblock sequence).
-Status: open
+RESOLUTION (round-43, minutes later): the session-local env file tools/env.sh (D43 pattern, sandbox-only, never committed) DOES hold a valid PAT - the unlock_check only probed shell env vars and missed it. Validation via the file (values never printed): /user 200, /repo 200, collaborators/permission=admin. Unblock executed: all 5 round-43 commits + docs pushed (38526a2..3e2a72e), ci.yml dispatched (HTTP 204) on 3e2a72e. Round-44 backend (efe331a) pushed the same way with its own CI dispatch. Lesson recorded: future rounds MUST source tools/env.sh before concluding "no token".
+Status: resolved (round-43)
