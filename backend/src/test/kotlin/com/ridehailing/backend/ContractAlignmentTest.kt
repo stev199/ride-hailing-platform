@@ -9,6 +9,7 @@ import com.ridehailing.backend.auth.UserStatus
 import com.ridehailing.backend.config.CancellationConfig
 import com.ridehailing.backend.config.PromoCodeConfig
 import com.ridehailing.backend.config.PromoConfig
+import com.ridehailing.backend.config.SchedulingConfig
 import com.ridehailing.backend.lengthInCodePoints
 import com.ridehailing.backend.ledger.InMemoryLedgerStore
 import com.ridehailing.backend.rides.InMemoryRatingsStore
@@ -578,6 +579,81 @@ class ContractAlignmentTest {
         assertTrue(base.copy(driverReasons = listOf("x")).validationErrors().isNotEmpty(), "1-char driver reason (minLength 2) is schema-invalid AND rejected")
         assertTrue(base.copy(riderReasons = listOf("a".repeat(121))).validationErrors().isNotEmpty(), "121-char rider reason (maxLength 120) is schema-invalid AND rejected")
         assertTrue(base.copy(riderReasons = listOf("a".repeat(120))).validationErrors().isEmpty(), "120-char rider reason is schema-valid AND accepted")
+    }
+
+    /**
+     * P8-3 pin: the SchedulingConfigSection bounds equal the SchedulingConfig
+     * server rules (documented = enforced, D49) - the single write path keeps the
+     * store in-bounds so GET can never echo an out-of-bounds value; the scheduled-
+     * ride paths document the verbatim error codes; the config bundle description
+     * enumerates the scheduling section.
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `scheduling section bounds mirror the SchedulingConfig server validation - P8-3`() {
+        val section = schemas["SchedulingConfigSection"] as? Map<String, Any> ?: fail("SchedulingConfigSection missing")
+        val props = section["properties"] as? Map<String, Any> ?: fail("SchedulingConfigSection.properties missing")
+        assertEquals(
+            listOf("minLeadTimeSec", "maxHorizonDays", "dispatchLeadTimeSec", "maxAttempts"),
+            section["required"],
+            "all four keys are schema-required (presence-strict decode, cancellation pattern)",
+        )
+        assertEquals(false, section["additionalProperties"], "additionalProperties false = unknown section keys are schema violations (documented = enforced)")
+
+        fun bounds(name: String): Pair<Int, Int> {
+            val p = props[name] as? Map<String, Any> ?: fail("$name missing")
+            val min = (p["minimum"] as? Number)?.toInt() ?: fail("$name.minimum missing")
+            val max = (p["maximum"] as? Number)?.toInt() ?: fail("$name.maximum missing")
+            return min to max
+        }
+        assertEquals(60 to 86400, bounds("minLeadTimeSec"), "server: minLeadTimeSec 60..86400")
+        assertEquals(1 to 30, bounds("maxHorizonDays"), "server: maxHorizonDays 1..30")
+        assertEquals(60 to 86400, bounds("dispatchLeadTimeSec"), "server: dispatchLeadTimeSec 60..86400")
+        assertEquals(1 to 20, bounds("maxAttempts"), "server: maxAttempts 1..20")
+
+        // Server-side mirror: validationErrors flips EXACTLY at the documented edges
+        // (schema-valid accepted, schema-invalid rejected with 400 invalid_scheduling).
+        val base = SchedulingConfig()
+        assertTrue(base.validationErrors().isEmpty(), "the bootstrap default is schema-valid")
+        assertTrue(base.copy(minLeadTimeSec = 59).validationErrors().isNotEmpty(), "minLeadTimeSec 59 is schema-invalid AND rejected")
+        assertTrue(base.copy(minLeadTimeSec = 60).validationErrors().isEmpty(), "minLeadTimeSec 60 (minimum) is schema-valid AND accepted")
+        assertTrue(base.copy(minLeadTimeSec = 86401).validationErrors().isNotEmpty(), "minLeadTimeSec 86401 is schema-invalid AND rejected")
+        assertTrue(base.copy(maxHorizonDays = 0).validationErrors().isNotEmpty(), "maxHorizonDays 0 is schema-invalid AND rejected")
+        assertTrue(base.copy(maxHorizonDays = 31).validationErrors().isNotEmpty(), "maxHorizonDays 31 is schema-invalid AND rejected")
+        assertTrue(base.copy(dispatchLeadTimeSec = 59).validationErrors().isNotEmpty(), "dispatchLeadTimeSec 59 is schema-invalid AND rejected")
+        assertTrue(base.copy(dispatchLeadTimeSec = 86401).validationErrors().isNotEmpty(), "dispatchLeadTimeSec 86401 is schema-invalid AND rejected")
+        assertTrue(base.copy(maxAttempts = 0).validationErrors().isNotEmpty(), "maxAttempts 0 is schema-invalid AND rejected")
+        assertTrue(base.copy(maxAttempts = 21).validationErrors().isNotEmpty(), "maxAttempts 21 is schema-invalid AND rejected")
+        assertTrue(base.copy(maxAttempts = 20).validationErrors().isEmpty(), "maxAttempts 20 (maximum) is schema-valid AND accepted")
+
+        // Scheduled-ride surface: the paths exist with the right methods and the
+        // error codes are documented verbatim (the routes answer exactly these).
+        val paths = rootSpec["paths"] as? Map<String, Any> ?: fail("paths missing")
+        val create = paths["/v1/scheduled-rides"] as? Map<String, Any> ?: fail("/v1/scheduled-rides missing")
+        assertTrue(create.containsKey("get") && create.containsKey("post"), "GET (list) + POST (create) documented")
+        val createDesc = (create["post"] as? Map<String, Any>)?.get("description") as? String ?: ""
+        for (code in listOf("scheduled_too_soon", "scheduled_too_far", "booking_role_required")) {
+            assertTrue(createDesc.contains(code), "POST /v1/scheduled-rides documents $code verbatim")
+        }
+        val detail = paths["/v1/scheduled-rides/{id}"] as? Map<String, Any> ?: fail("/v1/scheduled-rides/{id} missing")
+        assertTrue(detail.containsKey("get") && detail.containsKey("patch"), "GET (detail) + PATCH (reschedule) documented")
+        val patchDesc = (detail["patch"] as? Map<String, Any>)?.get("description") as? String ?: ""
+        assertTrue(patchDesc.contains("scheduled_not_editable"), "PATCH documents scheduled_not_editable verbatim")
+        val cancel = paths["/v1/scheduled-rides/{id}/cancel"] as? Map<String, Any> ?: fail("cancel path missing")
+        val cancelDesc = (cancel["post"] as? Map<String, Any>)?.get("description") as? String ?: ""
+        assertTrue(cancelDesc.contains("scheduled_not_cancellable"), "cancel documents scheduled_not_cancellable verbatim")
+        assertTrue(cancelDesc.contains("Fee-free"), "the fee-free-before-dispatch rule is documented")
+
+        // The admin scheduling config PATCH documents the 400 (invalid_scheduling).
+        val schedPatch = ((paths["/v1/admin/config/scheduling"] as? Map<String, Any>)?.get("patch") as? Map<String, Any>)
+            ?: fail("/v1/admin/config/scheduling PATCH missing")
+        val schedPatchResponses = schedPatch["responses"] as? Map<String, Any> ?: fail("scheduling PATCH responses missing")
+        assertTrue(schedPatchResponses.containsKey("400"), "the scheduling PATCH documents the 400")
+
+        // The /v1/config bundle component enumerates the scheduling section.
+        val bundleConfig = prop("ConfigBundle", "config")
+        val bundleDesc = bundleConfig["description"] as? String ?: fail("ConfigBundle.config.description missing")
+        assertTrue(bundleDesc.contains("scheduling"), "the canonical payload enumerates the scheduling section")
     }
 
     /**

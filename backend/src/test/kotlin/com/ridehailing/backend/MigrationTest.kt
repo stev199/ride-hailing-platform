@@ -37,6 +37,7 @@ class MigrationTest {
             val expected = listOf(
                 "app_user", "device", "event_log", "config_version", "wallet", "ledger_entry", "ledger_transaction",
                 "rides", "ride_stops", "verification_submission", "ride_ratings", "ride_reports",
+                "scheduled_rides",
             )
             for (table in expected) {
                 conn.createStatement().use { st ->

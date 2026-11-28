@@ -58,6 +58,8 @@ class ConfigService(
     @Volatile private var currentPromos: PromoConfig = PromoConfig()
     /** P8-1: cancellation section of the device-visible bundle (D75 full-replace admin edits). */
     @Volatile private var currentCancellation: CancellationConfig = CancellationConfig()
+    /** P8-3: scheduling section of the device-visible bundle (D75 full-replace admin edits). */
+    @Volatile private var currentScheduling: SchedulingConfig = SchedulingConfig()
     @Volatile private var currentVersion: Long = 0L
     @Volatile private var currentSigned: SignedConfigBundle.SignedConfig? = null
     private val history = mutableListOf<VersionEntry>()
@@ -160,6 +162,9 @@ class ConfigService(
     /** P8-1: live cancellation config snapshot for the RideService provider lambda. */
     val cancellationConfig: CancellationConfig get() = synchronized(this) { currentCancellation }
 
+    /** P8-3: live scheduling config snapshot for the ScheduledRideService provider lambda. */
+    val schedulingConfig: SchedulingConfig get() = synchronized(this) { currentScheduling }
+
     /**
      * P7-6: replace the promo codes section (D75 full-replace). Invalid configs never
      * touch live state and never burn a version.
@@ -228,13 +233,39 @@ class ConfigService(
         }
     }
 
-    /** Canonical signed payload: login methods + fares + wallet + promos + cancellation (device-visible config). */
+    /**
+     * P8-3: replace the scheduling section (D75 full-replace). Invalid configs never
+     * touch live state and never burn a version (fares/wallet/promos pattern).
+     */
+    fun updateScheduling(actorId: String, cfg: SchedulingConfig): UpdateResult {
+        val errs = cfg.validationErrors()
+        if (errs.isNotEmpty()) return UpdateResult.Invalid("scheduling", errs.joinToString("; "))
+        synchronized(this) {
+            currentScheduling = cfg
+            val entry = publishLocked(actorId, "scheduling_updated")
+            eventRecorder?.append(
+                "config.scheduling.updated",
+                mapOf(
+                    "actorId" to actorId,
+                    "version" to entry.version.toString(),
+                    "minLeadTimeSec" to cfg.minLeadTimeSec.toString(),
+                    "maxHorizonDays" to cfg.maxHorizonDays.toString(),
+                    "dispatchLeadTimeSec" to cfg.dispatchLeadTimeSec.toString(),
+                    "maxAttempts" to cfg.maxAttempts.toString(),
+                ),
+            )
+            return UpdateResult.Updated(entry)
+        }
+    }
+
+    /** Canonical signed payload: login methods + fares + wallet + promos + cancellation + scheduling (device-visible config). */
     private fun configCanonicalJson(
         m: LoginMethodsConfig,
         f: FareConfig,
         w: WalletConfig,
         p: PromoConfig,
         c: CancellationConfig,
+        s: SchedulingConfig,
     ): String =
         EventChain.canonicalJson(
             mapOf(
@@ -276,6 +307,14 @@ class ConfigService(
                     "riderReasons" to c.riderReasons,
                     "driverReasons" to c.driverReasons,
                 ),
+                // P8-3 scheduling section - IDENTICAL shape to the admin PATCH body
+                // (zero drift by construction, cancellation-section pattern).
+                "scheduling" to mapOf(
+                    "minLeadTimeSec" to s.minLeadTimeSec,
+                    "maxHorizonDays" to s.maxHorizonDays,
+                    "dispatchLeadTimeSec" to s.dispatchLeadTimeSec,
+                    "maxAttempts" to s.maxAttempts,
+                ),
             ),
         )
 
@@ -305,7 +344,7 @@ class ConfigService(
     private fun publishLocked(actorId: String, change: String): VersionEntry {
         val version = currentVersion + 1
         val issuedAt = clock().epochSecond
-        val canonical = configCanonicalJson(currentMethods, currentFares, currentWallet, currentPromos, currentCancellation)
+        val canonical = configCanonicalJson(currentMethods, currentFares, currentWallet, currentPromos, currentCancellation, currentScheduling)
         val signed = bundle.sign(canonical, version, issuedAt)
             ?: throw IllegalStateException("config bundle has no private key (read-only bundle?)")
         currentVersion = version

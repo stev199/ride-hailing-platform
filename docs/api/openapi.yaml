@@ -1092,6 +1092,219 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/admin/config/scheduling:
+    get:
+      operationId: adminGetSchedulingConfig
+      description: >-
+        Scheduling section of the signed config bundle (CONFIG_READ): the
+        scheduled-ride windows - minLeadTimeSec (a pickup must be at least this far
+        in the future), maxHorizonDays (how far ahead a pickup may be scheduled),
+        dispatchLeadTimeSec (the dispatch poller creates the REAL ride inside this
+        window before the pickup - the signed quote is issued at DISPATCH time) and
+        maxAttempts (failed-dispatch retry cap before DISPATCH_FAILED).
+      summary: Read scheduling config
+      tags: [config]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current scheduling section
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchedulingConfigSection"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      operationId: adminPatchSchedulingConfig
+      description: >-
+        Replace the scheduling section (CONFIG_WRITE, D75 full-replace; invalid
+        configs never touch live state and never burn a version). Bumps the signed
+        bundle version and appends a config.scheduling.updated audit event.
+        Validation failures answer 400 invalid_scheduling and never burn a version.
+      summary: Replace scheduling config (publishes a new signed version)
+      tags: [config]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchedulingConfigSection"
+      responses:
+        "200":
+          description: New version + applied config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchedulingConfigUpdated"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/scheduled-rides:
+    get:
+      operationId: listMyScheduledRides
+      description: The caller's OWN scheduled rides (booking intents), newest first (rider-scoped).
+      summary: List my scheduled rides
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 }, description: Page size (default 20). Out-of-range = 400 invalid_pagination. }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 2147483647, default: 0 }, description: Page offset (default 0). }
+      responses:
+        "200":
+          description: Scheduled-ride page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledRideListDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: scheduleRide
+      description: >-
+        Schedule a future pickup (RIDER role only - 403 booking_role_required).
+        Creates a SCHEDULED booking INTENT: NO quote is signed and NO funds are
+        held at creation - the dispatch poller materializes a REAL ride (signed
+        quote + any wallet hold) inside dispatchLeadTimeSec before the pickup, so
+        pricing is correct at the moment the trip enters the pool. Window rules
+        (server-enforced against the admin scheduling config): scheduledForEpochSec
+        < now + minLeadTimeSec -> 400 scheduled_too_soon; > now + maxHorizonDays ->
+        400 scheduled_too_far. Field validation mirrors the booking endpoint
+        (invalid_coordinates / unknown_city / unknown_ride_type /
+        payment_method_unavailable / note_too_long / pickup_name_too_long /
+        dropoff_name_too_long).
+      summary: Schedule a ride (booking intent)
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduledRideCreateRequest"
+      responses:
+        "201":
+          description: Scheduled ride created (SCHEDULED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledRideDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/scheduled-rides/{id}:
+    get:
+      operationId: getMyScheduledRide
+      description: >-
+        Owner-scoped scheduled-ride detail (404 scheduled_not_found for unknown AND
+        not-owned - no existence leak).
+      summary: Get my scheduled ride
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Scheduled ride detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledRideDto"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Unknown or not-owned scheduled ride (scheduled_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    patch:
+      operationId: rescheduleMyScheduledRide
+      description: >-
+        Reschedule the pickup time (SCHEDULED rows only - after dispatch the real
+        ride has its own flow: 409 scheduled_not_editable). Body
+        {"scheduledForEpochSec": N} - the same window rules as creation apply (400
+        scheduled_too_soon / scheduled_too_far). v1 edit surface is the pickup TIME
+        only; changing the route is cancel + re-create (honest scope note).
+      summary: Reschedule a scheduled ride (before dispatch)
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduledRideRescheduleRequest"
+      responses:
+        "200":
+          description: Rescheduled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledRideDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Unknown or not-owned scheduled ride (scheduled_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not SCHEDULED anymore (scheduled_not_editable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/scheduled-rides/{id}/cancel:
+    post:
+      operationId: cancelMyScheduledRide
+      description: >-
+        Cancel a scheduled ride BEFORE dispatch (owner-scoped). Fee-free by
+        construction - a scheduled ride never held funds (the quote + any hold
+        happen at dispatch). Non-SCHEDULED rows answer 409
+        scheduled_not_cancellable. The optional reason body (same shape as the
+        ride-cancel body) rides the audit event verbatim (> 200 chars = 400
+        cancel_reason_too_long).
+      summary: Cancel a scheduled ride (fee-free, before dispatch)
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelRequest"
+      responses:
+        "200":
+          description: Cancelled (CANCELLED_BY_RIDER)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledRideDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Unknown or not-owned scheduled ride (scheduled_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not SCHEDULED anymore (scheduled_not_cancellable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /v1/rides:
     get:
       operationId: listMyRides
@@ -1924,6 +2137,172 @@ components:
       properties:
         version: { type: integer, format: int64, minimum: 1 }
         config: { $ref: "#/components/schemas/CancellationConfigSection" }
+    SchedulingConfigSection:
+      type: object
+      required: [minLeadTimeSec, maxHorizonDays, dispatchLeadTimeSec, maxAttempts]
+      additionalProperties: false
+      properties:
+        minLeadTimeSec:
+          type: integer
+          format: int64
+          minimum: 60
+          maximum: 86400
+          description: >-
+            A scheduled pickup must be AT LEAST this many seconds in the future
+            (scheduledForEpochSec >= now + minLeadTimeSec) - 400 scheduled_too_soon
+            otherwise. Bookings that are effectively immediate belong to the normal
+            ride flow.
+        maxHorizonDays:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 30
+          description: How far ahead a pickup may be scheduled, in days - 400 scheduled_too_far beyond.
+        dispatchLeadTimeSec:
+          type: integer
+          format: int64
+          minimum: 60
+          maximum: 86400
+          description: >-
+            The dispatch poller creates the REAL ride (signed quote + any wallet
+            hold) when now >= scheduledFor - dispatchLeadTimeSec; the v1 reminder
+            hook (event-chain scheduled.ride.reminder, no push channel yet) fires
+            in that same window.
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: Failed-dispatch retry cap - at this many attempts the record goes DISPATCH_FAILED (terminal).
+    SchedulingConfigUpdated:
+      type: object
+      required: [version, config]
+      additionalProperties: false
+      properties:
+        version: { type: integer, format: int64, minimum: 1 }
+        config: { $ref: "#/components/schemas/SchedulingConfigSection" }
+    ScheduledRideCreateRequest:
+      type: object
+      required: [pickupLat, pickupLon, dropoffLat, dropoffLon, city, rideType, scheduledForEpochSec]
+      description: >-
+        P8-3 scheduled-ride booking intent (POST /v1/scheduled-rides). NO quote is
+        signed and NO funds are held at creation - the dispatch poller materializes
+        the REAL ride inside the configured lead window. Window validation against
+        the admin scheduling config: 400 scheduled_too_soon / scheduled_too_far.
+      properties:
+        pickupLat:
+          type: number
+          minimum: -180
+          maximum: 180
+        pickupLon:
+          type: number
+          minimum: -180
+          maximum: 180
+        dropoffLat:
+          type: number
+          minimum: -180
+          maximum: 180
+        dropoffLon:
+          type: number
+          minimum: -180
+          maximum: 180
+        city:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+          description: Configured city key; unknown keys are 400 unknown_city.
+        rideType:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+          description: Ride type offered in the city; unknown keys are 400 unknown_ride_type.
+        paymentMethod:
+          type: string
+          enum: [CASH, WALLET]
+          description: Same surface as the booking endpoint (the dispatch runs RideService.create, which re-validates everything at dispatch time). Other values are 400 payment_method_unavailable.
+        scheduledForEpochSec:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Desired pickup time (epoch seconds). Server-checked against minLeadTimeSec / maxHorizonDays.
+        note:
+          type: [string, "null"]
+          maxLength: 500
+          description: Free-text note to the driver.
+        pickupName:
+          type: [string, "null"]
+          maxLength: 200
+        dropoffName:
+          type: [string, "null"]
+          maxLength: 200
+    ScheduledRideRescheduleRequest:
+      type: object
+      required: [scheduledForEpochSec]
+      additionalProperties: false
+      description: >-
+        P8-3 reschedule body (PATCH /v1/scheduled-rides/{id}): the new pickup time.
+        SCHEDULED rows only (409 scheduled_not_editable otherwise); the same window
+        rules as creation apply (400 scheduled_too_soon / scheduled_too_far).
+      properties:
+        scheduledForEpochSec:
+          type: integer
+          format: int64
+          minimum: 0
+    ScheduledRideDto:
+      type: object
+      description: >-
+        P8-3 scheduled-ride booking intent. A scheduled ride holds NO funds and is
+        invisible to drivers until dispatch; rideId points at the REAL ride once
+        the poller materialized it (status DISPATCHED).
+      required: [id, status, city, rideType, paymentMethod, scheduledForEpochSec, createdAtEpochSec, updatedAtEpochSec]
+      properties:
+        id: { type: string }
+        status:
+          type: string
+          enum: [SCHEDULED, DISPATCHED, CANCELLED_BY_RIDER, CANCELLED_BY_ADMIN, DISPATCH_FAILED]
+          description: >-
+            SCHEDULED = waiting for the dispatch window; DISPATCHED = the real ride
+            exists (see rideId); CANCELLED_BY_RIDER = owner cancel before dispatch
+            (fee-free); DISPATCH_FAILED = the retry cap was hit (attempts).
+        city: { type: string }
+        rideType: { type: string }
+        paymentMethod: { type: string }
+        note:
+          type: [string, "null"]
+        pickupLat: { type: number }
+        pickupLon: { type: number }
+        dropoffLat: { type: number }
+        dropoffLon: { type: number }
+        pickupName:
+          type: [string, "null"]
+        dropoffName:
+          type: [string, "null"]
+        scheduledForEpochSec:
+          type: integer
+          format: int64
+        rideId:
+          type: [string, "null"]
+          description: The REAL ride created at dispatch (null until then).
+        attempts:
+          type: integer
+          minimum: 0
+          description: Failed-dispatch attempts so far.
+        reminderSent:
+          type: boolean
+          description: The v1 event-chain reminder fired (single-shot guard).
+        createdAtEpochSec:
+          type: integer
+          format: int64
+        updatedAtEpochSec:
+          type: integer
+          format: int64
+    ScheduledRideListDto:
+      type: object
+      required: [scheduledRides, limit, offset]
+      properties:
+        scheduledRides:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScheduledRideDto"
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0 }
     CancelRequest:
       type: object
       description: >-
@@ -2544,9 +2923,11 @@ components:
           description: >-
             The exact canonical JSON string the signature covers (verify verbatim; do not
             re-serialize a parsed object). It aggregates the device-visible sections:
-            loginMethods, fares, wallet, promos and (P8-1) cancellation -
+            loginMethods, fares, wallet, promos, (P8-1) cancellation -
             freeCancelWindowSec/riderReasons/driverReasons, mirrored by the
-            CancellationConfigSection component.
+            CancellationConfigSection component - and (P8-3) scheduling -
+            minLeadTimeSec/maxHorizonDays/dispatchLeadTimeSec/maxAttempts, mirrored
+            by the SchedulingConfigSection component.
         signature:
           type: string
           description: Ed25519 signature over "version|config|issuedAtEpochSec", hex-encoded.

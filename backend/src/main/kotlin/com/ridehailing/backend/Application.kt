@@ -24,6 +24,7 @@ import com.ridehailing.backend.config.SignedConfigBundle
 import com.ridehailing.backend.config.configRoutes
 import com.ridehailing.backend.config.cancellationConfigRoutes
 import com.ridehailing.backend.config.promoConfigRoutes
+import com.ridehailing.backend.config.schedulingConfigRoutes
 import com.ridehailing.backend.fares.FareService
 import com.ridehailing.backend.fares.OsrmClient
 import com.ridehailing.backend.fares.fareRoutes
@@ -31,6 +32,8 @@ import com.ridehailing.backend.events.EventChain
 import com.ridehailing.backend.health.healthRoutes
 import com.ridehailing.backend.rides.RideService
 import com.ridehailing.backend.rides.InMemoryRideStore
+import com.ridehailing.backend.rides.ScheduledRideService
+import com.ridehailing.backend.rides.scheduledRideRoutes
 import com.ridehailing.backend.rides.rideRoutes
 import com.ridehailing.backend.rides.ratingRoutes
 import com.ridehailing.backend.rides.adminReportRoutes
@@ -83,6 +86,7 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/admin/config/wallet" to "GET, PATCH",
     "/v1/admin/config/promos" to "GET, PATCH",
     "/v1/admin/config/cancellation" to "GET, PATCH",
+    "/v1/admin/config/scheduling" to "GET, PATCH",
     "/v1/admin/rides" to "GET",
     "/v1/admin/rides/{id}" to "GET",
     "/v1/admin/rides/{id}/cancel" to "POST",
@@ -105,6 +109,10 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/rides" to "GET, POST",
     "/v1/rides/{id}" to "GET",
     "/v1/rides/{id}/cancel" to "POST",
+    // P8-3 scheduled rides (rider booking-intent surface; dispatch is the poller's job).
+    "/v1/scheduled-rides" to "GET, POST",
+    "/v1/scheduled-rides/{id}" to "GET, PATCH",
+    "/v1/scheduled-rides/{id}/cancel" to "POST",
     // P8-2 ratings + reports (rating/report POST both roles; user rating aggregate GET).
     "/v1/rides/{id}/rating" to "POST",
     "/v1/rides/{id}/report" to "POST",
@@ -145,6 +153,7 @@ private fun allowFor(path: String): String = when {
     path.startsWith("/v1/admin/config/wallet") -> "GET, PATCH"
     path.startsWith("/v1/admin/config/promos") -> "GET, PATCH"
     path.startsWith("/v1/admin/config/cancellation") -> "GET, PATCH"
+    path.startsWith("/v1/admin/config/scheduling") -> "GET, PATCH"
     path.startsWith("/v1/admin/rides/") && path.endsWith("/cancel") -> "POST"
     path.startsWith("/v1/admin/rides/") && path.endsWith("/refund") -> "POST"
     path.startsWith("/v1/admin/rides") -> "GET"
@@ -152,6 +161,9 @@ private fun allowFor(path: String): String = when {
     path.startsWith("/v1/admin/reports/") && path.endsWith("/resolve") -> "POST"
     path.startsWith("/v1/admin/reports") -> "GET"
     path.startsWith("/v1/rides/") && path.endsWith("/cancel") -> "POST"
+    // P8-3 scheduled-ride action path (must precede the generic scheduled-rides rule).
+    path.startsWith("/v1/scheduled-rides/") && path.endsWith("/cancel") -> "POST"
+    path.startsWith("/v1/scheduled-rides/") -> "GET, PATCH"
     // P8-2 rating/report action paths (must precede the generic /v1/rides/ rule).
     path.startsWith("/v1/rides/") && path.endsWith("/rating") -> "POST"
     path.startsWith("/v1/rides/") && path.endsWith("/report") -> "POST"
@@ -194,6 +206,7 @@ private fun isKnownRoutePath(path: String): Boolean = when {
     path.startsWith("/v1/admin/") -> true
     path.startsWith("/v1/verification") -> true
     path.startsWith("/v1/rides/") -> true
+    path.startsWith("/v1/scheduled-rides/") -> true
     path.startsWith("/v1/users/") -> true
     path.startsWith("/v1/driver/") -> true
     else -> false
@@ -214,6 +227,9 @@ class AuthGraph(
     val reportsStore: com.ridehailing.backend.rides.ReportsStore = com.ridehailing.backend.rides.InMemoryReportsStore(),
     val verificationStore: com.ridehailing.backend.verification.VerificationStore =
         com.ridehailing.backend.verification.InMemoryVerificationStore(),
+    // P8-3 scheduled rides (in-memory default, PG in defaultGraph - CI double-verifies).
+    val scheduledRideStore: com.ridehailing.backend.rides.ScheduledRideStore =
+        com.ridehailing.backend.rides.InMemoryScheduledRideStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
 ) {
     private val recorder = AuthService.EventChainRecorder { type, payload -> eventChain.append(type, payload) }
@@ -288,6 +304,18 @@ class AuthGraph(
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
 
+    /** P8-3 scheduled-ride service: intent CRUD + the dispatch poller core (dispatchDue). */
+    val scheduledRideService: ScheduledRideService by lazy {
+        ScheduledRideService(
+            store = scheduledRideStore,
+            rideService = rideService,
+            users = users,
+            fares = { config.fares },
+            schedulingConfigProvider = { config.schedulingConfig },
+            eventRecorder = { type, payload -> eventChain.append(type, payload) },
+        )
+    }
+
     /**
      * Bootstrap admin (P1-3): when AUTH_BOOTSTRAP_ADMIN_PHONE + AUTH_BOOTSTRAP_ADMIN_PASSWORD
      * are set and NO admin exists, the first ADMIN_SUPER is created at startup (audited
@@ -356,6 +384,7 @@ fun defaultGraph(): AuthGraph {
         ratingsStore = com.ridehailing.backend.db.PgRatingsStore(connect),
         reportsStore = com.ridehailing.backend.db.PgReportsStore(connect),
         verificationStore = com.ridehailing.backend.db.PgVerificationStore(connect),
+        scheduledRideStore = com.ridehailing.backend.db.PgScheduledRideStore(connect),
     )
 }
 
@@ -418,6 +447,24 @@ fun Application.module(
     val eventChain = auth.eventChain
     val configBundle = SignedConfigBundle.inMemoryDevKeys()
     auth.bootstrapAdminFromEnv()
+    if (!testProfile) {
+        // P8-3 dispatch poller (deployment ticker; tests drive dispatchDue directly
+        // with an injected clock). Daemon + swallow-per-tick: a failed tick never
+        // kills the poller, the next tick retries.
+        val poller = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "scheduled-dispatch-poller").apply { isDaemon = true }
+        }
+        poller.scheduleWithFixedDelay(
+            {
+                try {
+                    auth.scheduledRideService.dispatchDue()
+                } catch (_: Exception) {
+                    // retried on the next tick
+                }
+            },
+            15, 30, java.util.concurrent.TimeUnit.SECONDS,
+        )
+    }
     routing {
         healthRoutes(version = BACKEND_VERSION)
         authRoutes(auth.service)
@@ -435,6 +482,8 @@ fun Application.module(
         walletConfigRoutes(auth.service, auth.config)
         promoConfigRoutes(auth.service, auth.config)
         cancellationConfigRoutes(auth.service, auth.config)
+        schedulingConfigRoutes(auth.service, auth.config)
+        scheduledRideRoutes(auth.service, auth.scheduledRideService)
         if (testProfile) testRoutes(eventChain, configBundle, auth.devInbox)
         // Catch-all (registered LAST - earlier routes win at equal resolution quality):
         // Ktor answers 404 for a KNOWN path hit with an undeclared method, but the
