@@ -1988,6 +1988,286 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/me/contacts:
+    get:
+      operationId: listMyContacts
+      description: >-
+        P8-6 emergency contacts (self-service, rider AND driver; R-12/S-07
+        trusted contacts). Max 5 per user (409 contacts_limit_reached on add).
+      summary: List my emergency contacts
+      tags: [users]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The caller's contacts, oldest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: addMyContact
+      description: >-
+        Add an emergency contact. name 1..64 code points (400 invalid_name),
+        phone 6..24 chars digits with an optional leading + (400
+        invalid_phone), max 5 per user (409 contacts_limit_reached).
+      summary: Add an emergency contact
+      tags: [users]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactCreate"
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyContact"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: contacts_limit_reached (max 5 per user)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/me/contacts/{id}:
+    delete:
+      operationId: deleteMyContact
+      description: Owner-guarded remove; 404 contact_not_found covers unknown ids AND other users' contacts.
+      summary: Delete an emergency contact
+      tags: [users]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: contact_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/rides/{id}/sos:
+    post:
+      operationId: rideSos
+      description: >-
+        P8-6 SOS (spec "SOS", participant-only, ACTIVE rides only; 409
+        sos_not_allowed on terminal rides). Opens an OPEN SafetyIncident whose
+        contacts snapshot carries the reporter's emergency contacts AT SOS
+        TIME, and appends the audited ride.sos event (the event payload carries
+        the CONTACT COUNT, never the contact PII). HONEST SCOPE: no SMS/VoIP
+        dispatch exists in the self-hosted stack - notification = snapshot +
+        event + the admin incident workflow; a dispatch provider is a later
+        integration, never silently assumed.
+      summary: Raise an SOS on an active ride
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: The OPEN incident (contacts snapshot included)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyIncident"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: not_your_ride
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: ride_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: sos_not_allowed (terminal ride)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/rides/{id}/checkin:
+    post:
+      operationId: rideCheckin
+      description: >-
+        P8-6 mid-trip safety check-in (R-12 ride-check style, participant-only,
+        ACTIVE rides only). ok=true -> 200 {incident: null} + the audited
+        ride.checkin_ok event; ok=false (or an alert note) -> 201 {incident}
+        CHECKIN_ALERT OPEN + ride.checkin_alert. note 0..500 code points (400
+        checkin_note_too_long).
+      summary: Confirm or alert a mid-trip check-in
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckinRequest"
+      responses:
+        "200":
+          description: All-well check-in (no incident)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckinResult"
+        "201":
+          description: CHECKIN_ALERT incident opened
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckinResult"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: not_your_ride
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: ride_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: checkin_not_allowed (terminal ride)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/safety-incidents:
+    get:
+      operationId: listSafetyIncidents
+      description: >-
+        P8-6 admin incident workflow (spec admin §safety). RBAC SAFETY_READ
+        (ops+support+super, Rbac.kt). Optional status filter
+        OPEN|ACK|RESOLVED (400 invalid_status) + offset pagination.
+      summary: The safety-incident queue
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [OPEN, ACK, RESOLVED] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyIncidentList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/admin/safety-incidents/{id}:
+    get:
+      operationId: getSafetyIncident
+      description: One incident (SAFETY_READ); 404 incident_not_found.
+      summary: One safety incident
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyIncident"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: incident_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/safety-incidents/{id}/ack:
+    post:
+      operationId: ackSafetyIncident
+      description: >-
+        OPEN -> ACK (SAFETY_WRITE; audited safety.ack). A re-ack answers 409
+        already_acknowledged (single-winner store guard); unknown 404.
+      summary: Acknowledge an incident
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: ACKed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyIncident"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: incident_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: already_acknowledged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/safety-incidents/{id}/resolve:
+    post:
+      operationId: resolveSafetyIncident
+      description: >-
+        (OPEN|ACK) -> RESOLVED with a REQUIRED resolution (SAFETY_WRITE; audited
+        safety.resolve). 400 resolution_required / resolution_too_long (1..500
+        code points); 409 already_resolved (single-winner store guard); unknown 404.
+      summary: Resolve an incident
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: RESOLVED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyIncident"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: incident_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: already_resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/verification:
     post:
       operationId: submitVerification
@@ -3797,6 +4077,81 @@ components:
           type: integer
           minimum: 0
           maximum: 2147483647
+    ContactCreate:
+      type: object
+      required: [name, phone]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        phone: { type: string, minLength: 6, maxLength: 24, pattern: "^\\+?[0-9]+$" }
+    EmergencyContact:
+      type: object
+      required: [id, name, phone, createdAtEpochSec]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        phone: { type: string, minLength: 6, maxLength: 24 }
+        createdAtEpochSec: { type: integer, format: int64 }
+    ContactList:
+      type: object
+      required: [contacts, limit]
+      properties:
+        contacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergencyContact"
+        limit: { type: integer, minimum: 1, maximum: 5, description: The per-user cap (5) }
+    CheckinRequest:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, description: true = all-well check-in; false (or an alert note) opens a CHECKIN_ALERT }
+        note: { type: string, minLength: 0, maxLength: 500 }
+    CheckinResult:
+      type: object
+      required: [incident]
+      properties:
+        incident:
+          oneOf:
+            - { $ref: "#/components/schemas/SafetyIncident" }
+            - { type: "null" }
+          description: null on an all-well check-in; the OPEN CHECKIN_ALERT otherwise
+    SafetyIncident:
+      type: object
+      required: [id, rideId, reporterId, reporterRole, type, status, contacts, note, ackedAtEpochSec, resolution, resolvedAtEpochSec, createdAtEpochSec]
+      properties:
+        id: { type: string, format: uuid }
+        rideId: { type: string, format: uuid }
+        reporterId: { type: string, format: uuid }
+        reporterRole: { type: string, enum: [RIDER, DRIVER, ADMIN_SUPER, ADMIN_OPS, ADMIN_SUPPORT, ADMIN_FINANCE, ADMIN_VERIFIER, ADMIN_READONLY] }
+        type: { type: string, enum: [SOS, CHECKIN_ALERT] }
+        status: { type: string, enum: [OPEN, ACK, RESOLVED] }
+        contacts:
+          type: array
+          description: The SOS-time emergency-contact snapshot (empty for CHECKIN_ALERT)
+          items:
+            type: object
+            required: [name, phone]
+            properties:
+              name: { type: string, minLength: 1, maxLength: 64 }
+              phone: { type: string, minLength: 6, maxLength: 24 }
+        note:
+          type: [string, 'null']
+          description: The check-in alert note (null for SOS)
+          maxLength: 500
+        ackedAtEpochSec: { type: [integer, 'null'], format: int64 }
+        resolution: { type: [string, 'null'], maxLength: 500 }
+        resolvedAtEpochSec: { type: [integer, 'null'], format: int64 }
+        createdAtEpochSec: { type: integer, format: int64 }
+    SafetyIncidentList:
+      type: object
+      required: [incidents, limit, offset]
+      properties:
+        incidents:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyIncident"
+        limit: { type: integer, minimum: 1, maximum: 500 }
+        offset: { type: integer, minimum: 0 }
   responses:
     NotFound:
       description: Resource not found

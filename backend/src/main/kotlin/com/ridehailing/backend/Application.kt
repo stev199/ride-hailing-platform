@@ -38,6 +38,8 @@ import com.ridehailing.backend.rides.scheduledRideRoutes
 import com.ridehailing.backend.rides.rideRoutes
 import com.ridehailing.backend.rides.ratingRoutes
 import com.ridehailing.backend.rides.chatRoutes
+import com.ridehailing.backend.rides.safetyRoutes
+import com.ridehailing.backend.rides.adminSafetyRoutes
 import com.ridehailing.backend.rides.chatWsRoutes
 import com.ridehailing.backend.rides.shareRoutes
 import com.ridehailing.backend.rides.adminReportRoutes
@@ -215,6 +217,7 @@ private fun isKnownRoutePath(path: String): Boolean = when {
     path.startsWith("/v1/rides/") -> true
     path.startsWith("/v1/share/") -> true
     path.startsWith("/v1/scheduled-rides/") -> true
+    path.startsWith("/v1/me/contacts") -> true
     path.startsWith("/v1/users/") -> true
     path.startsWith("/v1/driver/") -> true
     else -> false
@@ -241,6 +244,11 @@ class AuthGraph(
     // P8-5a rider<->driver chat (in-memory default, PG in defaultGraph - CI double-verifies).
     val chatStore: com.ridehailing.backend.rides.ChatStore =
         com.ridehailing.backend.rides.InMemoryChatStore(),
+    // P8-6 safety: emergency contacts + incidents (in-memory default, PG in defaultGraph).
+    val contactsStore: com.ridehailing.backend.rides.EmergencyContactStore =
+        com.ridehailing.backend.rides.InMemoryEmergencyContactStore(),
+    val safetyStore: com.ridehailing.backend.rides.SafetyStore =
+        com.ridehailing.backend.rides.InMemorySafetyStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
 ) {
     private val recorder = AuthService.EventChainRecorder { type, payload -> eventChain.append(type, payload) }
@@ -322,6 +330,14 @@ class AuthGraph(
     /** P8-5c trip share: participant mint + PUBLIC PII-free snapshot. */
     val shareService = com.ridehailing.backend.rides.ShareService(
         rides = rideStore,
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
+    )
+
+    /** P8-6 safety: emergency contacts + SOS + check-ins + the admin incident workflow. */
+    val safetyService = com.ridehailing.backend.rides.SafetyService(
+        rides = rideStore,
+        contacts = contactsStore,
+        incidents = safetyStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
     val verification = com.ridehailing.backend.verification.VerificationService(
@@ -411,6 +427,8 @@ fun defaultGraph(): AuthGraph {
         verificationStore = com.ridehailing.backend.db.PgVerificationStore(connect),
         scheduledRideStore = com.ridehailing.backend.db.PgScheduledRideStore(connect),
         chatStore = com.ridehailing.backend.db.PgChatStore(connect),
+        contactsStore = com.ridehailing.backend.db.PgEmergencyContactStore(connect),
+        safetyStore = com.ridehailing.backend.db.PgSafetyStore(connect),
     )
 }
 
@@ -505,6 +523,8 @@ fun Application.module(
         chatWsRoutes(auth.service, auth.chatService)
         shareRoutes(auth.service, auth.shareService)
         adminReportRoutes(auth.service, auth.ratingsService)
+        safetyRoutes(auth.service, auth.safetyService)
+        adminSafetyRoutes(auth.service, auth.safetyService)
         driverRoutes(auth.service, auth.rideService)
         adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService, auth.chatService)
         adminLiveRoutes(auth.service, auth.rideService, auth.rideStore)

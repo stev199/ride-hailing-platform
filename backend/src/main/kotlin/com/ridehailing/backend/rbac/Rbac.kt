@@ -23,6 +23,12 @@ import com.ridehailing.backend.auth.Role
  * Read-only do NOT see the queue - they are not support-center roles. NOTE for
  * the admin-web half: admin-web/src/rbac rbac-fixture pins this matrix (16->18
  * perms) and must be re-pinned together with the ReportsPage work.
+ *
+ * P8-6 RBAC choice (same decision style): SAFETY is an OPS+SUPPORT surface (spec
+ * admin §safety: incidents need BOTH operational triage AND support follow-up),
+ * so SAFETY_READ/SAFETY_WRITE go to ADMIN_OPS, ADMIN_SUPPORT and ADMIN_SUPER.
+ * Finance/Verifier/Read-only do NOT see the safety queue. rbac-fixture pins the
+ * matrix (18->20 perms) and must be re-pinned with the admin SafetyPage work.
  */
 enum class Perm {
     /** List/search/view any user. */
@@ -61,6 +67,10 @@ enum class Perm {
     REPORTS_READ,
     /** P8-2: resolve a ride report (lost-and-found/issue closure, audited). */
     REPORTS_WRITE,
+    /** P8-6: read the safety-incident queue (SOS + check-in alerts). */
+    SAFETY_READ,
+    /** P8-6: acknowledge/resolve a safety incident (audited). */
+    SAFETY_WRITE,
 }
 
 object Rbac {
@@ -80,10 +90,12 @@ object Rbac {
             Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.CONFIG_WRITE,
             Perm.MESH_READ, Perm.MESH_ADMIN, Perm.MONEY_READ, Perm.TRIPS_READ, Perm.TRIPS_WRITE,
             Perm.VERIFICATION_READ, Perm.VERIFICATION_WRITE, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
+            Perm.SAFETY_READ, Perm.SAFETY_WRITE,
         ),
         Role.ADMIN_SUPPORT to setOf(
             Perm.USERS_READ, Perm.USERS_RESET_PASSWORD, Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ,
             Perm.TRIPS_READ, Perm.VERIFICATION_READ, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
+            Perm.SAFETY_READ, Perm.SAFETY_WRITE,
         ),
         Role.ADMIN_FINANCE to setOf(
             Perm.USERS_READ, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.MONEY_READ, Perm.MONEY_WRITE,
