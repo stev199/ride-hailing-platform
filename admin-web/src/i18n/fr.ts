@@ -271,6 +271,17 @@ const fr = {
     editorNote:
       "L'enregistrement envoie TOUTE la section (D75 full-replace). Les bornes sont appliquées par le serveur (60..86400 avance, 1..30 jours, 60..86400 délai de lancement, 1..20 tentatives) - toute valeur invalide répond 400 invalid_scheduling sans brûler de version.",
   },
+  riderLimits: {
+    title: 'Limites de courses simultanées des passagers (P8-4)',
+    field: 'Champ',
+    value: 'Valeur',
+    edit: 'Modifier les limites des passagers',
+    saved: 'Limites enregistrées - une nouvelle version signée de la configuration a été publiée',
+    maxConcurrentNote:
+      'Combien de courses NON TERMINALES (REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS) un passager peut cumuler ; au-delà, la réservation répond 409 concurrent_limit_reached',
+    editorNote:
+      "L'enregistrement envoie TOUTE la section (D75 full-replace). La borne est appliquée par le serveur (1..10 courses) - toute valeur invalide répond 400 invalid_rider_limits sans brûler de version.",
+  },
   promos: {
     title: 'Codes promo',
     loading: 'Chargement…',

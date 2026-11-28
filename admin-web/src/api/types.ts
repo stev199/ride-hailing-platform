@@ -121,6 +121,22 @@ export interface SchedulingConfigUpdated {
   config: SchedulingConfig;
 }
 
+/**
+ * P8-4 rider-limits section of the signed config bundle (openapi
+ * RiderLimitsConfigSection): the concurrent-trip policy - D75 FULL-REPLACE on PATCH
+ * (single key, additionalProperties false, bounds 1..10 enforced server-side,
+ * 400 invalid_rider_limits otherwise).
+ */
+export interface RiderLimitsConfig {
+  maxConcurrentTrips: number;
+}
+
+/** PATCH /v1/admin/config/rider-limits 200 (openapi RiderLimitsConfigUpdated). */
+export interface RiderLimitsConfigUpdated {
+  version: number;
+  config: RiderLimitsConfig;
+}
+
 /** PATCH /v1/admin/config/login-methods body (openapi LoginMethodsPatch): absent fields are no-ops; all-absent is 400 empty_patch. */
 export interface LoginMethodsPatch {
   passwordLoginEnabled?: boolean;

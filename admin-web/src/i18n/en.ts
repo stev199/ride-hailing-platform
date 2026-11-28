@@ -274,6 +274,17 @@ const en = {
     editorNote:
       'Save sends the WHOLE section (D75 full-replace). Bounds are enforced by the server (60..86400 lead, 1..30 days, 60..86400 dispatch lead, 1..20 attempts) - invalid values are 400 invalid_scheduling and never burn a version.',
   },
+  riderLimits: {
+    title: 'Rider concurrent-trip limits (P8-4)',
+    field: 'Field',
+    value: 'Value',
+    edit: 'Edit rider limits',
+    saved: 'Rider limits saved - a new signed config version was published',
+    maxConcurrentNote:
+      'How many NON-TERMINAL trips (REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS) a rider may hold at once; booking beyond it is 409 concurrent_limit_reached',
+    editorNote:
+      'Save sends the WHOLE section (D75 full-replace). The bound is enforced by the server (1..10 trips) - invalid values are 400 invalid_rider_limits and never burn a version.',
+  },
   promos: {
     title: 'Promo codes',
     loading: 'Loading…',

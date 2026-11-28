@@ -7,6 +7,8 @@ import type {
   ChannelPatch,
   LoginMethodsPatch,
   LoginMethodsState,
+  RiderLimitsConfig,
+  RiderLimitsConfigUpdated,
   SchedulingConfig,
   SchedulingConfigUpdated,
 } from '../api/types';
@@ -195,6 +197,7 @@ export default function ConfigPage() {
             </table>
           </div>
           <SchedulingCard canWrite={canWrite} />
+          <RiderLimitsCard canWrite={canWrite} />
         </>
       )}
       {!config && !error && busy && <div className="info-banner">{t('config.loading')}</div>}
@@ -210,6 +213,9 @@ export default function ConfigPage() {
  * enforces the documented bounds (400 invalid_scheduling, verbatim + never burns a
  * version on rejection). The windows drive the rider schedule UI and the dispatch
  * poller (intent -> real ride inside dispatchLeadTimeSec).
+ *
+ * RiderLimitsCard (P8-4) below mirrors this card for the rider-limits section:
+ * same D75 full-replace semantics, same verbatim-400 + editor-stays-open contract.
  */
 function SchedulingCard({ canWrite }: { canWrite: boolean }) {
   const { t } = useTranslation();
@@ -411,6 +417,174 @@ function SchedulingEditPanel({
           {t('fares.save')}
         </button>
         <button onClick={onClose} data-testid="scheduling-edit-cancel">{t('config.cancel')}</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * P8-4 rider-limits card (scheduling full-replace pattern): GET
+ * /v1/admin/config/rider-limits (CONFIG_READ) shows the live concurrent-trip
+ * policy; CONFIG_WRITE opens the editor - Save sends the WHOLE section (D75
+ * full-replace; the single key is required by the contract, additionalProperties
+ * false) and the server enforces the documented bounds 1..10 (400
+ * invalid_rider_limits, verbatim + never burns a version). The limit gates
+ * booking: POST /v1/rides answers 409 concurrent_limit_reached once a rider
+ * holds maxConcurrentTrips NON-TERMINAL trips (REQUESTED/ACCEPTED/ARRIVED/
+ * IN_PROGRESS) - scheduled-ride dispatch goes through the same gate.
+ */
+function RiderLimitsCard({ canWrite }: { canWrite: boolean }) {
+  const { t } = useTranslation();
+  const { api } = useAuth();
+  const [config, setConfig] = useState<RiderLimitsConfig | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setConfig(await api.get<RiderLimitsConfig>('/v1/admin/config/rider-limits'));
+    } catch (err) {
+      setError(err as ApiError);
+    } finally {
+      setBusy(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!canWrite && !config && error) {
+    // CONFIG_READ-only viewers without the section still see nothing broken.
+    return null;
+  }
+
+  return (
+    <div className="card" data-testid="rider-limits">
+      <h2 style={{ marginTop: 0, fontSize: 14 }}>{t('riderLimits.title')}</h2>
+      {notice && (
+        <div className="ok-banner" role="status" data-testid="rider-limits-notice">
+          {notice}
+        </div>
+      )}
+      {error && (
+        <div className="error-banner" role="alert" data-testid="rider-limits-error">
+          {error.code}: {error.message}
+        </div>
+      )}
+      {config && !editing && (
+        <>
+          <table className="data" aria-label={t('riderLimits.title')} data-testid="rider-limits-table">
+            <thead>
+              <tr>
+                <th>{t('riderLimits.field')}</th>
+                <th>{t('riderLimits.value')}</th>
+                <th>{t('config.notes')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-testid="rider-limits-row-maxConcurrentTrips">
+                <td>maxConcurrentTrips</td>
+                <td>{config.maxConcurrentTrips}</td>
+                <td>{t('riderLimits.maxConcurrentNote')}</td>
+              </tr>
+            </tbody>
+          </table>
+          {canWrite && (
+            <div className="search-row">
+              <button
+                className="primary"
+                onClick={() => { setError(null); setEditing(true); }}
+                data-testid="rider-limits-edit"
+              >
+                {t('riderLimits.edit')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {config && editing && (
+        <RiderLimitsEditPanel
+          initial={config}
+          api={api}
+          onClose={() => setEditing(false)}
+          onDone={async (msg) => {
+            setEditing(false);
+            setError(null);
+            setNotice(msg);
+            await load();
+          }}
+        />
+      )}
+      {!config && !error && busy && <div className="info-banner">{t('config.loading')}</div>}
+    </div>
+  );
+}
+
+/** Editor-local raw strings so out-of-range input reaches the server VERBATIM (400). */
+interface RiderLimitsEditState {
+  maxConcurrentTrips: string;
+}
+
+function RiderLimitsEditPanel({
+  initial,
+  api,
+  onClose,
+  onDone,
+}: {
+  initial: RiderLimitsConfig;
+  api: { patch: <T>(p: string, b?: unknown) => Promise<T> };
+  onClose: () => void;
+  onDone: (notice: string) => void | Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<RiderLimitsEditState>({
+    maxConcurrentTrips: String(initial.maxConcurrentTrips),
+  });
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const complete = state.maxConcurrentTrips !== '';
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      // D75 FULL-REPLACE: every key goes on the wire (integer-typed server-side).
+      const res = await api.patch<RiderLimitsConfigUpdated>('/v1/admin/config/rider-limits', {
+        maxConcurrentTrips: Number(state.maxConcurrentTrips),
+      });
+      await onDone(`${t('riderLimits.saved')} (v${res.version})`);
+    } catch (err) {
+      setError(err as ApiError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card" role="dialog" aria-modal="true" aria-label={t('riderLimits.edit')} data-testid="rider-limits-edit-panel">
+      <h2 style={{ marginTop: 0, fontSize: 14 }}>{t('riderLimits.edit')}</h2>
+      {error && <div className="error-banner" role="alert" data-testid="rider-limits-edit-error">{error.code}: {error.message}</div>}
+      <div className="form-grid">
+        <label htmlFor="rl-max-concurrent">maxConcurrentTrips</label>
+        <input
+          id="rl-max-concurrent" type="number" inputMode="numeric" style={{ width: 120 }}
+          value={state.maxConcurrentTrips} aria-label="maxConcurrentTrips"
+          onChange={(e) => setState({ ...state, maxConcurrentTrips: e.target.value })}
+          data-testid="rl-max-concurrent"
+        />
+      </div>
+      <p className="muted">{t('riderLimits.editorNote')}</p>
+      <div className="search-row">
+        <button className="primary" onClick={() => void submit()} disabled={busy || !complete} data-testid="rider-limits-edit-submit">
+          {t('fares.save')}
+        </button>
+        <button onClick={onClose} data-testid="rider-limits-edit-cancel">{t('config.cancel')}</button>
       </div>
     </div>
   );
