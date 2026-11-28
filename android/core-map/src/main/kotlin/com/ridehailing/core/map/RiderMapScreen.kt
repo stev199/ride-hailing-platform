@@ -83,7 +83,10 @@ fun RiderMapScreen(
                 if (booking.trip != null) {
                     TripCard(
                         state = booking,
-                        onCancel = bookingVm::cancelTrip,
+                        onCancelTapped = bookingVm::cancelTapped,
+                        onSelectReason = bookingVm::selectCancelReason,
+                        onConfirmCancel = bookingVm::confirmCancelStep,
+                        onDismissReasonStep = bookingVm::dismissCancelStep,
                         onDismissCancelError = bookingVm::clearCancelError,
                     )
                 } else {

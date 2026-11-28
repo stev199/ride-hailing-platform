@@ -14,6 +14,7 @@ import com.ridehailing.core.data.network.RideTypeEstimateDto
 import com.ridehailing.core.data.network.QuoteDto
 import com.ridehailing.core.data.network.ApiClientFactory
 import com.ridehailing.core.data.network.ApiJson
+import com.ridehailing.core.data.network.ApiRequestException
 import com.ridehailing.core.data.network.AuthRepository
 import com.ridehailing.core.data.pricing.FareBundleCache
 import com.ridehailing.core.data.pricing.FareBundleEnvelopeDto
@@ -27,8 +28,10 @@ import com.ridehailing.core.data.prefs.SessionStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import java.io.File
@@ -76,13 +79,18 @@ class RideRepositoryTest {
 
     private data class FakeResponse(val status: Int, val text: String)
 
-    private var responder: suspend (method: String, path: String) -> FakeResponse = { _, _ ->
+    /** P8-1: the responder also sees the (possibly absent) JSON body of each request. */
+    private var responder: suspend (method: String, path: String, body: String) -> FakeResponse = { _, _, _ ->
         throw AssertionError("unexpected request")
     }
 
+    /** Serialized request body text when the client sent one (ContentNegotiation -> TextContent). */
+    private fun bodyText(request: HttpRequestData): String =
+        (request.body as? TextContent)?.text ?: ""
+
     private fun client(): HttpClient = ApiClientFactory.create(
         engine = MockEngine { request ->
-            val raw = responder(request.method.value, request.url.encodedPath)
+            val raw = responder(request.method.value, request.url.encodedPath, bodyText(request))
             respond(
                 content = ByteReadChannel(raw.text),
                 status = HttpStatusCode.fromValue(raw.status),
@@ -142,7 +150,7 @@ class RideRepositoryTest {
         // Seed the fare bundle so the offline estimator has config (signature skip = null).
         cache.save(signedEnvelope(), signatureVerified = null)
         // Silence the wire unless a test overrides the responder below.
-        responder = { method, path ->
+        responder = { method, path, _ ->
             when {
                 method == "POST" && path == "/v1/rides" -> FakeResponse(201, rideJson("srv-1", "REQUESTED"))
                 method == "POST" && path == "/v1/rides/estimate" ->
@@ -157,7 +165,7 @@ class RideRepositoryTest {
         Unit
     }
 
-    private fun signedEnvelope(version: Long = 1) = FareBundleEnvelopeDto(
+    private fun signedEnvelope(version: Long = 1, includeCancellation: Boolean = false) = FareBundleEnvelopeDto(
         version = version,
         issuedAtEpochSec = fixedClock.instant().epochSecond,
         config = """{"fares":{"cities":{"monaco":{"currency":"EUR","rideTypes":{"standard":{""" +
@@ -165,7 +173,16 @@ class RideRepositoryTest {
             """"cancelFee":3.0,"waitFeePerMinute":0.5,"night":{"multiplier":1.0,"startHourUtc":0,"endHourUtc":0},""" +
             """"peak":{"multiplier":1.0,"startHourUtc":0,"endHourUtc":0}}}}},""" +
             """"straightLine":{"detourFactor":1.3,"assumedAvgSpeedKmh":22.0},""" +
-            """"quote":{"validitySeconds":90,"mode":"upfront_locked","meteredCapMultiplier":1.5}}}""",
+            """"quote":{"validitySeconds":90,"mode":"upfront_locked","meteredCapMultiplier":1.5}""" +
+            // P8-1: optional cancellation section at ROOT level (v2 fixture for the
+            // parse test) - the braces close fares BEFORE the section is appended.
+            (if (includeCancellation) {
+                "},\"cancellation\":{\"freeCancelWindowSec\":120,\"riderReasons\":" +
+                    "[\"change_of_plans\",\"driver_delayed\"],\"driverReasons\":[\"traffic_jam\"]}"
+            } else {
+                "}"
+            }) +
+            "}",
         signature = "00",
         publicKey = "00",
     )
@@ -258,7 +275,7 @@ class RideRepositoryTest {
     fun book_offline_keepsLocalTruthWithoutServerId() = runTest {
         val http = client()
         signIn(http)
-        responder = { _, _ -> throw java.io.IOException("offline") }
+        responder = { _, _, _ -> throw java.io.IOException("offline") }
         val repo = newRepo(http)
         val rideId = repo.book(draft)
         val entity = db.rideDao().byId(rideId)
@@ -288,7 +305,7 @@ class RideRepositoryTest {
         signIn(http)
         val repo = newRepo(http)
         // Break ONLY the estimate endpoint (network down): bundle stays cached.
-        responder = { method, path ->
+        responder = { method, path, _ ->
             if (method == "POST" && path == "/v1/rides/estimate") {
                 throw java.io.IOException("offline")
             }
@@ -331,6 +348,75 @@ class RideRepositoryTest {
         val entity = db.rideDao().byId(rideId)!!
         assertEquals(statusFromServer("CANCELLED_BY_RIDER"), entity.status)
         assertEquals("CANCELLED", entity.status.name)
+    }
+
+    @Test
+    fun cancel_withCatalogReason_sendsTheOptionalBody() = runTest {
+        val http = client()
+        signIn(http)
+        var sentBody: String? = null
+        responder = { method, path, body ->
+            if (method == "POST" && path == "/v1/rides/srv-1/cancel") sentBody = body
+            FakeResponse(200, rideJson("srv-1", "CANCELLED_BY_RIDER"))
+        }
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        repo.cancel(rideId, "change_of_plans").getOrThrow()
+        assertEquals("""{"reason":"change_of_plans"}""", sentBody)
+    }
+
+    @Test
+    fun cancel_emptyCatalog_sendsNoBodyAtAll() = runTest {
+        val http = client()
+        signIn(http)
+        var sentBody: String? = null
+        responder = { method, path, body ->
+            if (method == "POST" && path == "/v1/rides/srv-1/cancel") sentBody = body
+            FakeResponse(200, rideJson("srv-1", "CANCELLED_BY_RIDER"))
+        }
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        repo.cancel(rideId, null).getOrThrow()
+        // The legacy no-body path stays byte-identical (P8-1 optional-body contract).
+        assertEquals("", sentBody)
+    }
+
+    @Test
+    fun cancel_surfacesVerbatim409And400Codes() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        responder = { _, _, _ ->
+            FakeResponse(409, """{"code":"cancel_not_allowed","message":"ride is in progress"}""")
+        }
+        val refused = repo.cancel(rideId).exceptionOrNull() as ApiRequestException
+        assertEquals("cancel_not_allowed", refused.error.code)
+        assertEquals("ride is in progress", refused.error.message)
+        assertEquals(409, refused.error.httpStatus)
+        responder = { _, _, _ ->
+            FakeResponse(400, """{"code":"cancel_reason_not_allowed","message":"reason is not in the catalog"}""")
+        }
+        val badReason = repo.cancel(rideId, "made_up").exceptionOrNull() as ApiRequestException
+        assertEquals("cancel_reason_not_allowed", badReason.error.code)
+        assertEquals("reason is not in the catalog", badReason.error.message)
+        assertEquals(400, badReason.error.httpStatus)
+    }
+
+    @Test
+    fun cancellationConfig_parsesTheSectionFromTheBundle() = runTest {
+        val http = client()
+        signIn(http)
+        val repo = newRepo(http)
+        // The signIn bundle has NO cancellation section (older bundle) -> honest null.
+        assertNull(repo.cancellationConfig())
+        // A v2 bundle WITH the section (anti-rollback demands a higher version) parses.
+        cache.save(signedEnvelope(version = 2, includeCancellation = true), signatureVerified = null)
+        val cfg = repo.cancellationConfig()
+        assertNotNull(cfg)
+        assertEquals(120L, cfg!!.freeCancelWindowSec)
+        assertEquals(listOf("change_of_plans", "driver_delayed"), cfg.riderReasons)
+        assertEquals(listOf("traffic_jam"), cfg.driverReasons)
     }
 
     @Test

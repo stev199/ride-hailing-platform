@@ -3,13 +3,17 @@ package com.ridehailing.core.map
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -141,11 +145,18 @@ fun DriverOffersCard(
 /**
  * P5 active trip card: driver-owned actions per machine state
  * (ACCEPTED -> arrive, ARRIVED -> start, IN_PROGRESS -> complete, COMPLETED shown).
+ * P8-1: cancel (ACCEPTED/ARRIVED, fee-free for the rider) opens the bundle's driver
+ * reason step when the catalog is non-empty - a reason is REQUIRED then; with an empty
+ * catalog the cancel sends no body. Errors render VERBATIM.
  */
 @Composable
 fun DriverTripCard(
     state: DriverUiState,
     onAction: (DriverAction) -> Unit,
+    onCancelTapped: () -> Unit,
+    onSelectReason: (String) -> Unit,
+    onConfirmCancel: () -> Unit,
+    onDismissReasonStep: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ride = state.activeRide ?: return
@@ -189,27 +200,43 @@ fun DriverTripCard(
                 )
             }
             HorizontalDivider()
-            when (ride.status) {
-                "ACCEPTED" -> Button(
-                    onClick = { onAction(DriverAction.ARRIVE) },
-                    enabled = !state.acting,
-                    modifier = Modifier.semantics { testTag = "trip_arrive" },
-                ) { Text(stringResource(R.string.driver_arrive)) }
-                "ARRIVED" -> Button(
-                    onClick = { onAction(DriverAction.START) },
-                    enabled = !state.acting,
-                    modifier = Modifier.semantics { testTag = "trip_start" },
-                ) { Text(stringResource(R.string.driver_start)) }
-                "IN_PROGRESS" -> Button(
-                    onClick = { onAction(DriverAction.COMPLETE) },
-                    enabled = !state.acting,
-                    modifier = Modifier.semantics { testTag = "trip_complete" },
-                ) { Text(stringResource(R.string.driver_complete)) }
-                "COMPLETED" -> Text(
-                    text = stringResource(R.string.driver_completed),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { testTag = "driver_completed" },
+            val cancelable = ride.status == "ACCEPTED" || ride.status == "ARRIVED"
+            if (state.cancelStepOpen && cancelable) {
+                DriverCancelReasonStep(
+                    state = state,
+                    onSelectReason = onSelectReason,
+                    onConfirm = onConfirmCancel,
+                    onDismiss = onDismissReasonStep,
                 )
+            } else {
+                when (ride.status) {
+                    "ACCEPTED" -> {
+                        Button(
+                            onClick = { onAction(DriverAction.ARRIVE) },
+                            enabled = !state.acting,
+                            modifier = Modifier.semantics { testTag = "trip_arrive" },
+                        ) { Text(stringResource(R.string.driver_arrive)) }
+                        DriverCancelButton(state = state, onCancelTapped = onCancelTapped)
+                    }
+                    "ARRIVED" -> {
+                        Button(
+                            onClick = { onAction(DriverAction.START) },
+                            enabled = !state.acting,
+                            modifier = Modifier.semantics { testTag = "trip_start" },
+                        ) { Text(stringResource(R.string.driver_start)) }
+                        DriverCancelButton(state = state, onCancelTapped = onCancelTapped)
+                    }
+                    "IN_PROGRESS" -> Button(
+                        onClick = { onAction(DriverAction.COMPLETE) },
+                        enabled = !state.acting,
+                        modifier = Modifier.semantics { testTag = "trip_complete" },
+                    ) { Text(stringResource(R.string.driver_complete)) }
+                    "COMPLETED" -> Text(
+                        text = stringResource(R.string.driver_completed),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { testTag = "driver_completed" },
+                    )
+                }
             }
             if (state.actionError != null) {
                 Text(
@@ -222,6 +249,58 @@ fun DriverTripCard(
     }
 }
 
+/** P8-1: secondary cancel affordance (ACCEPTED/ARRIVED) - opens the reason step when configured. */
+@Composable
+private fun DriverCancelButton(state: DriverUiState, onCancelTapped: () -> Unit) {
+    OutlinedButton(
+        onClick = onCancelTapped,
+        enabled = !state.acting,
+        modifier = Modifier.semantics { testTag = "trip_cancel_driver" },
+    ) {
+        Text(stringResource(R.string.driver_cancel))
+    }
+}
+
+/** P8-1 driver reason step: catalog chips ONLY + confirm (reason REQUIRED when shown) + back. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DriverCancelReasonStep(
+    state: DriverUiState,
+    onSelectReason: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.cancel_reasons_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_cancel_reasons_title_driver" },
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        state.cancelReasons.forEachIndexed { index, reason ->
+            FilterChip(
+                selected = state.selectedCancelReason == reason,
+                onClick = { onSelectReason(reason) },
+                label = { Text(reason) },
+                modifier = Modifier.semantics { testTag = "trip_cancel_reason_$index" },
+            )
+        }
+    }
+    Button(
+        onClick = onConfirm,
+        enabled = state.selectedCancelReason != null && !state.acting,
+        modifier = Modifier.semantics { testTag = "trip_cancel_confirm_driver" },
+    ) {
+        Text(stringResource(R.string.cancel_confirm))
+    }
+    OutlinedButton(
+        onClick = onDismiss,
+        enabled = !state.acting,
+        modifier = Modifier.semantics { testTag = "trip_cancel_dismiss_driver" },
+    ) {
+        Text(stringResource(R.string.driver_cancel_back))
+    }
+}
+
 /** Composed driver bottom card: duty, then trip (takes precedence), then the board. */
 @Composable
 fun DriverBottomCard(
@@ -229,11 +308,22 @@ fun DriverBottomCard(
     onToggle: (Boolean) -> Unit,
     onAccept: (String) -> Unit,
     onAction: (DriverAction) -> Unit,
+    onCancelTapped: () -> Unit,
+    onSelectReason: (String) -> Unit,
+    onConfirmCancel: () -> Unit,
+    onDismissReasonStep: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         if (state.activeRide != null) {
-            DriverTripCard(state = state, onAction = onAction)
+            DriverTripCard(
+                state = state,
+                onAction = onAction,
+                onCancelTapped = onCancelTapped,
+                onSelectReason = onSelectReason,
+                onConfirmCancel = onConfirmCancel,
+                onDismissReasonStep = onDismissReasonStep,
+            )
         } else if (state.online) {
             DriverOffersCard(state = state, onAccept = onAccept)
         } else {

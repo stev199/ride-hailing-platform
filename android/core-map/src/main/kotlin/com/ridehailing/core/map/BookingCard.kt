@@ -1,6 +1,8 @@
 package com.ridehailing.core.map
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -292,12 +294,19 @@ private fun statusLabelRes(status: RideStatus): Int = when (status) {
 /**
  * P4-4 trip card: local status truth + the server-SIGNED final quote once synced
  * (amount vs the estimate delta, mode, validity window + expiry), and cancel for
- * REQUESTED rides (server owns the rules; errors verbatim).
+ * REQUESTED (free inside the bundle's window, fee outside) and post-accept
+ * (ACCEPTED/ARRIVED - fee applies). P8-1: tapping cancel opens the bundle's reason
+ * step when the rider catalog is non-empty (catalog-only chips), otherwise cancels
+ * directly; the honest fee note from the bundle sits next to the confirm; server
+ * errors render VERBATIM.
  */
 @Composable
 fun TripCard(
     state: BookingUiState,
-    onCancel: () -> Unit,
+    onCancelTapped: () -> Unit,
+    onSelectReason: (String) -> Unit,
+    onConfirmCancel: () -> Unit,
+    onDismissReasonStep: () -> Unit,
     onDismissCancelError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -379,15 +388,41 @@ fun TripCard(
                     modifier = Modifier.semantics { testTag = "trip_cancelled" },
                 )
             } else {
-                Button(
-                    onClick = {
-                        onDismissCancelError()
-                        onCancel()
-                    },
-                    enabled = trip.status == RideStatus.REQUESTED && !trip.cancelling,
-                    modifier = Modifier.semantics { testTag = "trip_cancel" },
-                ) {
-                    Text(stringResource(R.string.trip_cancel))
+                // P8-1 honest fee note (bundle-driven values, generic when the bundle
+                // is absent) sits next to the cancel confirm in BOTH steps.
+                Text(
+                    text = cancelFeeNoteText(
+                        BookingUiMapper.cancelFeeNote(
+                            config = state.cancellation,
+                            status = trip.status,
+                            bookedAtEpochSec = trip.bookedAtEpochSec,
+                            nowEpochSec = System.currentTimeMillis() / 1000,
+                        ),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { testTag = "trip_cancel_note" },
+                )
+                if (trip.reasonStepOpen) {
+                    CancelReasonStep(
+                        trip = trip,
+                        onSelectReason = onSelectReason,
+                        onConfirm = {
+                            onDismissCancelError()
+                            onConfirmCancel()
+                        },
+                        onDismiss = onDismissReasonStep,
+                    )
+                } else {
+                    Button(
+                        onClick = {
+                            onDismissCancelError()
+                            onCancelTapped()
+                        },
+                        enabled = cancelable(trip.status) && !trip.cancelling,
+                        modifier = Modifier.semantics { testTag = "trip_cancel" },
+                    ) {
+                        Text(stringResource(R.string.trip_cancel))
+                    }
                 }
             }
             if (trip.cancelError != null) {
@@ -399,4 +434,55 @@ fun TripCard(
             }
         }
     }
+}
+
+/** P8-1: the server's rider cancel gates - REQUESTED and post-accept (fee); IN_PROGRESS/terminal refused. */
+private fun cancelable(status: RideStatus?): Boolean =
+    status == RideStatus.REQUESTED || status == RideStatus.ACCEPTED
+
+/** P8-1 reason step: catalog chips ONLY (no free text) + confirm + keep-ride. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CancelReasonStep(
+    trip: TripUiState,
+    onSelectReason: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.cancel_reasons_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_cancel_reasons_title" },
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        trip.reasons.forEachIndexed { index, reason ->
+            FilterChip(
+                selected = trip.selectedReason == reason,
+                onClick = { onSelectReason(reason) },
+                label = { Text(reason) },
+                modifier = Modifier.semantics { testTag = "trip_cancel_reason_$index" },
+            )
+        }
+    }
+    Button(
+        onClick = onConfirm,
+        enabled = trip.selectedReason != null && !trip.cancelling,
+        modifier = Modifier.semantics { testTag = "trip_cancel_confirm" },
+    ) {
+        Text(stringResource(R.string.cancel_confirm))
+    }
+    Button(
+        onClick = onDismiss,
+        enabled = !trip.cancelling,
+        modifier = Modifier.semantics { testTag = "trip_cancel_dismiss" },
+    ) {
+        Text(stringResource(R.string.cancel_keep_ride))
+    }
+}
+
+@Composable
+private fun cancelFeeNoteText(note: CancelFeeNote): String = when (note) {
+    is CancelFeeNote.FreeWindow -> stringResource(R.string.cancel_note_free, note.minutesLeft)
+    CancelFeeNote.FeeApplies -> stringResource(R.string.cancel_note_fee)
+    CancelFeeNote.RulesUnknown -> stringResource(R.string.cancel_note_unknown)
 }

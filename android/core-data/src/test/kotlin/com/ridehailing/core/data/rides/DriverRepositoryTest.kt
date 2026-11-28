@@ -39,13 +39,18 @@ class DriverRepositoryTest {
 
     private data class FakeResponse(val status: Int, val text: String)
 
-    private var responder: suspend (method: String, path: String) -> FakeResponse = { _, _ ->
+    /** P8-1: the responder also sees the (possibly absent) JSON body of each request. */
+    private var responder: suspend (method: String, path: String, body: String) -> FakeResponse = { _, _, _ ->
         throw AssertionError("unexpected request")
     }
 
+    /** Serialized request body text when the client sent one (ContentNegotiation -> TextContent). */
+    private fun bodyText(request: io.ktor.client.request.HttpRequestData): String =
+        (request.body as? io.ktor.http.content.TextContent)?.text ?: ""
+
     private fun client(): HttpClient = ApiClientFactory.create(
         engine = MockEngine { request ->
-            val raw = responder(request.method.value, request.url.encodedPath)
+            val raw = responder(request.method.value, request.url.encodedPath, bodyText(request))
             respond(
                 content = ByteReadChannel(raw.text),
                 status = HttpStatusCode.fromValue(raw.status),
@@ -90,7 +95,7 @@ class DriverRepositoryTest {
     @Test
     fun duty_goesOnline_andParsesTheAck() = runBlocking {
         signIn()
-        responder = { method, path ->
+        responder = { method, path, _ ->
             assertEquals("POST", method)
             assertEquals("/v1/driver/duty", path)
             FakeResponse(200, dutyDto)
@@ -112,7 +117,7 @@ class DriverRepositoryTest {
     @Test
     fun available_boardSurfacesVerbatimServerErrors() = runBlocking {
         signIn()
-        responder = { method, path ->
+        responder = { method, path, _ ->
             assertEquals("/v1/driver/rides/available", path)
             FakeResponse(409, """{"code":"duty_offline","message":"go online first"}""")
         }
@@ -124,7 +129,7 @@ class DriverRepositoryTest {
     @Test
     fun available_boardParsesRidesWithDistance() = runBlocking {
         signIn()
-        responder = { method, path ->
+        responder = { method, path, _ ->
             assertEquals("GET", method)
             FakeResponse(200, """{"rides":[${rideDto("srv-9", "REQUESTED")}],"limit":20,"offset":0}""")
         }
@@ -140,7 +145,7 @@ class DriverRepositoryTest {
     @Test
     fun accept_andTripActions_mapToTheContract() = runBlocking {
         signIn()
-        responder = { method, path ->
+        responder = { method, path, _ ->
             when {
                 method == "POST" && path == "/v1/rides/srv-9/accept" -> FakeResponse(200, rideDto("srv-9", "ACCEPTED"))
                 method == "POST" && path == "/v1/rides/srv-9/arrive" -> FakeResponse(200, rideDto("srv-9", "ARRIVED"))
@@ -159,11 +164,47 @@ class DriverRepositoryTest {
     @Test
     fun accept_racingLoserGetsTheVerbatim409() = runBlocking {
         signIn()
-        responder = { _, _ ->
+        responder = { _, _, _ ->
             FakeResponse(409, """{"code":"already_accepted","message":"another driver won"}""")
         }
         val r = repo(client()).accept("srv-9")
         assertTrue(r.isFailure)
         assertEquals("already_accepted", (r.exceptionOrNull() as ApiRequestException).error.code)
+    }
+
+    @Test
+    fun cancel_withCatalogReason_sendsTheBodyAndParsesTheAck() = runBlocking {
+        signIn()
+        var sentPath: String? = null
+        var sentBody: String? = null
+        responder = { _, path, body ->
+            sentPath = path
+            sentBody = body
+            FakeResponse(200, rideDto("srv-9", "CANCELLED_BY_DRIVER"))
+        }
+        val r = repo(client()).cancel("srv-9", "traffic_jam")
+        assertTrue("got $r", r.isSuccess)
+        assertEquals("CANCELLED_BY_DRIVER", r.getOrThrow().status)
+        // P8-1: the SHARED cancel route + the picked catalog reason in the optional body.
+        assertEquals("/v1/rides/srv-9/cancel", sentPath)
+        assertEquals("""{"reason":"traffic_jam"}""", sentBody)
+    }
+
+    @Test
+    fun cancel_noReason_sendsNoBody_andSurfacesVerbatimRefusals() = runBlocking {
+        signIn()
+        var sentBody: String? = null
+        responder = { _, _, body ->
+            sentBody = body
+            FakeResponse(400, """{"code":"cancel_reason_required","message":"reason is required"}""")
+        }
+        // Empty catalog cancel: NO body at all (legacy byte-path) - the 400 here is the
+        // server's own refusal against ITS config, surfaced verbatim.
+        val r = repo(client()).cancel("srv-9", null)
+        assertTrue(r.isFailure)
+        assertEquals("", sentBody)
+        val e = r.exceptionOrNull() as ApiRequestException
+        assertEquals("cancel_reason_required", e.error.code)
+        assertEquals("reason is required", e.error.message)
     }
 }

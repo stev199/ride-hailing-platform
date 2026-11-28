@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ridehailing.core.data.db.RideStatus
 import com.ridehailing.core.data.di.ClockMs
+import com.ridehailing.core.data.network.DeviceCancellationConfig
 import com.ridehailing.core.data.network.RideTypeEstimateDto
 import com.ridehailing.core.data.rides.EstimateOutcome
 import com.ridehailing.core.data.rides.RideDraft
@@ -37,6 +38,21 @@ data class RideTypeEstimateUi(
     val minimumApplied: Boolean,
     val breakdown: List<BreakdownLineUi>,
 )
+
+/**
+ * P8-1: which fee note the trip card shows next to the cancel confirm (pure, unit-tested
+ * without Android; the composable maps the variant to a localized string):
+ * - FreeWindow: REQUESTED inside freeCancelWindowSec from booking (fee-free).
+ * - FeeApplies: outside the window or post-accept (ACCEPTED covers ARRIVED) - the
+ *   configured cancel fee applies.
+ * - RulesUnknown: bundle absent (no cancellation section cached) - honest generic text,
+ *   never guessed numbers.
+ */
+sealed class CancelFeeNote {
+    data class FreeWindow(val minutesLeft: Long) : CancelFeeNote()
+    data object FeeApplies : CancelFeeNote()
+    data object RulesUnknown : CancelFeeNote()
+}
 
 /**
  * Pure mapping from wire/offline estimates to UI rows (unit-tested without Android).
@@ -77,6 +93,27 @@ object BookingUiMapper {
                 BreakdownLineUi("booking_fee", row.breakdown.bookingFee),
             ),
         )
+
+    /** P8-1 fee note for the cancel confirm (bundle-driven; minutes rounded UP). */
+    fun cancelFeeNote(
+        config: DeviceCancellationConfig?,
+        status: RideStatus?,
+        bookedAtEpochSec: Long?,
+        nowEpochSec: Long,
+    ): CancelFeeNote = when {
+        config == null -> CancelFeeNote.RulesUnknown
+        status == RideStatus.REQUESTED && bookedAtEpochSec != null -> {
+            val elapsedSec = (nowEpochSec - bookedAtEpochSec).coerceAtLeast(0)
+            val leftSec = config.freeCancelWindowSec - elapsedSec
+            if (leftSec > 0) {
+                CancelFeeNote.FreeWindow(((leftSec + 59) / 60).coerceAtLeast(1))
+            } else {
+                CancelFeeNote.FeeApplies
+            }
+        }
+        // Post-accept cancels (ACCEPTED/ARRIVED) have NO free window: fee always applies.
+        else -> CancelFeeNote.FeeApplies
+    }
 }
 
 data class BookingUiState(
@@ -101,6 +138,8 @@ data class BookingUiState(
     val bookingOfflineQueued: Boolean = false,
     val bookedRideId: String? = null,
     val trip: TripUiState? = null,
+    /** P8-1: cancellation section of the signed bundle (null = older bundle / offline). */
+    val cancellation: DeviceCancellationConfig? = null,
 )
 
 data class TripUiState(
@@ -116,6 +155,12 @@ data class TripUiState(
     val cancelError: String? = null,
     /** Local truth flipped to CANCELLED (server ack or local cancel). */
     val cancelled: Boolean = false,
+    /** Booking time (epoch sec) - anchors the P8-1 free-cancel window note. */
+    val bookedAtEpochSec: Long? = null,
+    /** P8-1 reason step (shown ONLY when the bundle's rider catalog is non-empty). */
+    val reasons: List<String> = emptyList(),
+    val reasonStepOpen: Boolean = false,
+    val selectedReason: String? = null,
 )
 
 /**
@@ -237,6 +282,7 @@ class BookingViewModel @Inject constructor(
                     )
                 }
                 observeTrip(rideId)
+                loadCancellationConfig()
             } catch (t: Throwable) {
                 _state.update {
                     it.copy(booking = false, bookingError = t.message ?: "booking_failed")
@@ -259,6 +305,7 @@ class BookingViewModel @Inject constructor(
                             fareMinor = entity.fareMinor,
                             currency = entity.currency,
                             cancelled = entity.status == RideStatus.CANCELLED,
+                            bookedAtEpochSec = entity.createdAtMs / 1000,
                         ),
                     )
                 }
@@ -282,13 +329,93 @@ class BookingViewModel @Inject constructor(
         }
     }
 
-    /** Cancel is online-only v1 (server owns the REQUESTED-only + fee rules). */
-    fun cancelTrip() {
+    /**
+     * P8-1: load the cancellation section once per trip (WalletRepository pattern,
+     * best-effort - never throws). The rider reason catalog lives in the bundle; until
+     * it arrives the cancel flow falls back to the plain no-body cancel.
+     */
+    private fun loadCancellationConfig() {
+        if (_state.value.cancellation != null) return
+        viewModelScope.launch {
+            val cfg = rides.cancellationConfig()
+            _state.update {
+                it.copy(
+                    cancellation = cfg,
+                    trip = it.trip?.copy(reasons = cfg?.riderReasons ?: emptyList()),
+                )
+            }
+        }
+    }
+
+    /** Cancel button tapped: catalog step when configured, plain cancel otherwise. */
+    fun cancelTapped() {
+        if (_state.value.trip?.cancelling == true) return
+        val trip = _state.value.trip ?: return
+        if (trip.reasonStepOpen) return
+        if (trip.reasons.isNotEmpty()) {
+            _state.update {
+                it.copy(trip = it.trip?.copy(reasonStepOpen = true, selectedReason = null))
+            }
+        } else if (_state.value.cancellation == null) {
+            // Catalog not loaded yet (fresh trip / offline): fetch best-effort, then decide.
+            viewModelScope.launch {
+                val cfg = rides.cancellationConfig()
+                _state.update {
+                    it.copy(
+                        cancellation = cfg,
+                        trip = it.trip?.copy(reasons = cfg?.riderReasons ?: emptyList()),
+                    )
+                }
+                decideCancel(cfg?.riderReasons ?: emptyList())
+            }
+        } else {
+            cancelTrip()
+        }
+    }
+
+    private fun decideCancel(reasons: List<String>) {
+        if (_state.value.trip?.cancelling == true) return
+        if (reasons.isNotEmpty()) {
+            _state.update {
+                it.copy(trip = it.trip?.copy(reasonStepOpen = true, selectedReason = null))
+            }
+        } else {
+            cancelTrip()
+        }
+    }
+
+    fun selectCancelReason(reason: String) =
+        _state.update { it.copy(trip = it.trip?.copy(selectedReason = reason)) }
+
+    fun dismissCancelStep() =
+        _state.update { it.copy(trip = it.trip?.copy(reasonStepOpen = false, selectedReason = null)) }
+
+    /** Confirm from the reason step: the picked catalog reason rides the body. */
+    fun confirmCancelStep() {
+        val reason = _state.value.trip?.selectedReason ?: return
+        cancelTrip(reason)
+    }
+
+    /**
+     * Cancel is online-only v1 (server owns the fee rules). P8-1: the catalog reason
+     * (when configured and picked) rides the optional body; empty-catalog cancels send
+     * no body. Errors surface VERBATIM (cancel_not_allowed, cancel_reason_not_allowed,
+     * cancel_reason_too_long).
+     */
+    fun cancelTrip(reason: String? = null) {
         val rideId = _state.value.trip?.rideId ?: return
         if (_state.value.trip?.cancelling == true) return
-        _state.update { it.copy(trip = it.trip?.copy(cancelling = true, cancelError = null)) }
+        _state.update {
+            it.copy(
+                trip = it.trip?.copy(
+                    cancelling = true,
+                    cancelError = null,
+                    reasonStepOpen = false,
+                ),
+            )
+        }
         viewModelScope.launch {
-            rides.cancel(rideId)
+            rides.cancel(rideId, reason)
                 .onFailure { t ->
                     _state.update {
                         it.copy(

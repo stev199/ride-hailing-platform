@@ -30,6 +30,10 @@ fun DriverMapScreen(
             onToggle = vm::toggleDuty,
             onAccept = vm::accept,
             onAction = vm::tripAction,
+            onCancelTapped = vm::cancelTapped,
+            onSelectReason = vm::selectCancelReason,
+            onConfirmCancel = vm::confirmCancelStep,
+            onDismissReasonStep = vm::dismissCancelStep,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }

@@ -70,6 +70,12 @@
     <string name="trip_cancel">Cancel ride</string>
     <string name="trip_cancelled">Ride cancelled</string>
     <string name="trip_cancel_error">Cancellation refused: %1$s</string>
+    <string name="cancel_reasons_title">Why are you cancelling?</string>
+    <string name="cancel_confirm">Confirm cancellation</string>
+    <string name="cancel_keep_ride">Keep ride</string>
+    <string name="cancel_note_free">Free cancellation — %1$d min left in the free window.</string>
+    <string name="cancel_note_fee">A cancellation fee applies to this cancellation.</string>
+    <string name="cancel_note_unknown">Free inside the free-cancel window from booking; after it (or once the driver accepts) a cancellation fee applies.</string>
 
     <string name="driver_offers_title">Available rides (closest first)</string>
     <string name="driver_no_offers">No requested rides right now.</string>
@@ -87,6 +93,8 @@
     <string name="driver_complete">Complete the trip</string>
     <string name="driver_completed">Trip completed</string>
     <string name="driver_action_error">Action refused: %1$s</string>
+    <string name="driver_cancel">Cancel trip</string>
+    <string name="driver_cancel_back">Back</string>
     <string name="driver_duty_error">Duty change refused: %1$s</string>
     <string name="driver_signin_hint">Sign in from Settings to go online (drivers only).</string>
     <string name="booking_promo_hint">Promo code (optional)</string>

@@ -8,6 +8,7 @@ import com.ridehailing.core.data.db.statusFromServer
 import com.ridehailing.core.data.network.ApiClient
 import com.ridehailing.core.data.network.ApiJson
 import com.ridehailing.core.data.network.ApiRequestException
+import com.ridehailing.core.data.network.CancelRequestDto
 import com.ridehailing.core.data.network.FareEstimateRequestDto
 import com.ridehailing.core.data.network.FareEstimateResponseDto
 import com.ridehailing.core.data.network.RideCreateRequestDto
@@ -17,6 +18,7 @@ import com.ridehailing.core.data.outbox.OutboxRepository
 import com.ridehailing.core.data.outbox.OutboxResult
 import com.ridehailing.core.data.outbox.OutboxTransport
 import com.ridehailing.core.data.network.AuthRepository
+import com.ridehailing.core.data.pricing.CanonicalConfigDto
 import com.ridehailing.core.data.pricing.CachedRoute
 import com.ridehailing.core.data.pricing.FareBundleCache
 import com.ridehailing.core.data.pricing.FareBundleFetcher
@@ -231,14 +233,20 @@ class RideRepository @Inject constructor(
         return rideId
     }
 
-    /** CANCEL: online-only in v1 (server state machine owns the fee rules). */
-    suspend fun cancel(rideId: String): Result<Unit> = runCatching {
+    /**
+     * CANCEL: online-only in v1 (server state machine owns the fee rules). P8-1: the
+     * body is sent ONLY when a reason was picked ({"reason": "..."}); the legacy
+     * no-body cancel stays byte-identical. Server errors surface VERBATIM
+     * (cancel_not_allowed, cancel_reason_not_allowed, cancel_reason_too_long).
+     */
+    suspend fun cancel(rideId: String, reason: String? = null): Result<Unit> = runCatching {
         val local = dao.byId(rideId) ?: error("ride_not_found")
         val serverId = local.serverId ?: error("not_synced")
         val token = auth.accessToken() ?: error("auth_required")
         val response = http.post("/v1/rides/$serverId/cancel") {
             header("Authorization", "Bearer $token")
             contentType(ContentType.Application.Json)
+            if (reason != null) setBody(CancelRequestDto(reason = reason))
         }
         if (!response.status.isSuccess()) {
             throw ApiRequestException(
@@ -250,6 +258,22 @@ class RideRepository @Inject constructor(
             local.copy(status = statusFromServer(ride.status), updatedAtMs = clock.millis()),
         )
         Unit
+    }
+
+    /**
+     * P8-1 cancellation section from the signed config bundle (WalletRepository
+     * walletConfig pattern): best-effort refresh keeps it fresh while online; a
+     * cached-older bundle without the section (or no bundle at all) yields null and
+     * the UI falls back to honest generic fee text instead of guessing values.
+     */
+    suspend fun cancellationConfig(): com.ridehailing.core.data.network.DeviceCancellationConfig? {
+        runCatching { bundleFetcher.refresh() } // never throws - offline stays offline
+        val bundle = fareCache.bundle() ?: return null
+        return try {
+            ApiJson.decodeFromString(CanonicalConfigDto.serializer(), bundle.configJson).cancellation
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

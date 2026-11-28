@@ -34,6 +34,12 @@ data class CanonicalConfigDto(
     val fares: DeviceFareConfig = DeviceFareConfig(),
     /** P7-1 wallet section (limits/fees for the rider wallet UI). null = older bundle. */
     val wallet: com.ridehailing.core.data.network.DeviceWalletConfig? = null,
+    /**
+     * P8-1 cancellation section (free-cancel window + rider/driver reason catalogs).
+     * null = older bundle without the section (the UI falls back to honest generic
+     * text instead of guessing values).
+     */
+    val cancellation: com.ridehailing.core.data.network.DeviceCancellationConfig? = null,
 )
 
 @Serializable

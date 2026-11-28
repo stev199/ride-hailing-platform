@@ -83,4 +83,19 @@ class DriverRepository @Inject constructor(
         }
         respondOrThrow(response).body<DriverRideDto>()
     }
+
+    /**
+     * P8-1 driver cancel: the SHARED POST /v1/rides/{id}/cancel route (server
+     * role-dispatches driver tokens). ACCEPTED/ARRIVED only (409 cancel_not_allowed
+     * otherwise); the reason body is sent ONLY when picked - with an empty catalog the
+     * app still sends nothing and the server accepts a reason-free cancel.
+     */
+    suspend fun cancel(rideId: String, reason: String? = null): Result<DriverRideDto> = runCatching {
+        val response = http.post("/v1/rides/$rideId/cancel") {
+            header("Authorization", "Bearer ${bearer()}")
+            contentType(ContentType.Application.Json)
+            if (reason != null) setBody(com.ridehailing.core.data.network.CancelRequestDto(reason = reason))
+        }
+        respondOrThrow(response).body<DriverRideDto>()
+    }
 }

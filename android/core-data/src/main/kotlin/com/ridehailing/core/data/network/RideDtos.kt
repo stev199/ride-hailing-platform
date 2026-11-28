@@ -23,6 +23,27 @@ data class RideCreateRequestDto(
     val promoCode: String? = null,
 )
 
+/**
+ * P8-1 cancel body (OPTIONAL on the wire): POST /v1/rides/{id}/cancel accepts an
+ * absent body, {"reason":"..."} or {"reason":null} - the app sends the body ONLY when
+ * a reason was picked, so the legacy no-body cancel stays byte-identical.
+ */
+@Serializable
+data class CancelRequestDto(val reason: String? = null)
+
+/**
+ * P8-1 cancellation section of the device-visible signed config bundle (backend
+ * CancellationConfig): freeCancelWindowSec (fee-free rider cancel from booking time),
+ * riderReasons / driverReasons catalogs (empty = free-text accepted server-side).
+ * Unknown keys ignored (D46) - forward-safe against bundle additions.
+ */
+@Serializable
+data class DeviceCancellationConfig(
+    val freeCancelWindowSec: Long = 60L,
+    val riderReasons: List<String> = emptyList(),
+    val driverReasons: List<String> = emptyList(),
+)
+
 @Serializable
 data class QuoteDto(
     val amountMinor: Long,

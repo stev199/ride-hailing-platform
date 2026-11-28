@@ -70,6 +70,12 @@
     <string name="trip_cancel">Annuler la course</string>
     <string name="trip_cancelled">Course annulée</string>
     <string name="trip_cancel_error">Annulation refusée : %1$s</string>
+    <string name="cancel_reasons_title">Pourquoi annulez-vous ?</string>
+    <string name="cancel_confirm">Confirmer l’annulation</string>
+    <string name="cancel_keep_ride">Garder la course</string>
+    <string name="cancel_note_free">Annulation gratuite — %1$d min restantes dans la fenêtre gratuite.</string>
+    <string name="cancel_note_fee">Des frais d’annulation s’appliquent à cette annulation.</string>
+    <string name="cancel_note_unknown">Gratuit dans la fenêtre d’annulation gratuite après la réservation ; après (ou une fois le chauffeur accepté), des frais d’annulation s’appliquent.</string>
 
     <string name="driver_offers_title">Courses disponibles (les plus proches d’abord)</string>
     <string name="driver_no_offers">Aucune course demandée pour le moment.</string>
@@ -87,6 +93,8 @@
     <string name="driver_complete">Terminer la course</string>
     <string name="driver_completed">Course terminée</string>
     <string name="driver_action_error">Action refusée : %1$s</string>
+    <string name="driver_cancel">Annuler la course</string>
+    <string name="driver_cancel_back">Retour</string>
     <string name="driver_duty_error">Changement de service refusé : %1$s</string>
     <string name="driver_signin_hint">Connectez-vous depuis Réglages pour passer en ligne (chauffeurs uniquement).</string>
     <string name="booking_promo_hint">Code promo (facultatif)</string>

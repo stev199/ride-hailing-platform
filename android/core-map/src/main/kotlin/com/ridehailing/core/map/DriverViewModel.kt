@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ridehailing.core.data.network.ApiRequestException
 import com.ridehailing.core.data.network.AuthRepository
+import com.ridehailing.core.data.network.DeviceCancellationConfig
 import com.ridehailing.core.data.network.DriverRideDto
 import com.ridehailing.core.data.rides.DriverAction
 import com.ridehailing.core.data.rides.DriverRepository
+import com.ridehailing.core.data.rides.RideRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -32,6 +34,10 @@ data class DriverUiState(
     val activeRide: DriverRideDto? = null,
     val acting: Boolean = false,
     val actionError: String? = null,
+    /** P8-1 cancel reason step: bundle catalog + picked reason (REQUIRED when non-empty). */
+    val cancelReasons: List<String> = emptyList(),
+    val cancelStepOpen: Boolean = false,
+    val selectedCancelReason: String? = null,
 )
 
 /**
@@ -44,11 +50,16 @@ data class DriverUiState(
 @HiltViewModel
 class DriverViewModel @Inject constructor(
     private val driver: DriverRepository,
+    /** P8-1: the cancellation section (driver reason catalog) lives in the shared bundle. */
+    private val rides: RideRepository,
     auth: AuthRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DriverUiState())
     val state: StateFlow<DriverUiState> = _state.asStateFlow()
+
+    /** Best-effort cached cancellation section (null until a bundle is parsed once). */
+    private var cancelConfig: DeviceCancellationConfig? = null
 
     /** Signed-in visibility for the duty card (drivers must log in before going online). */
     val signedIn: StateFlow<Boolean> = auth.sessionFlow
@@ -100,6 +111,67 @@ class DriverViewModel @Inject constructor(
                 }
                 .onFailure { t ->
                     _state.update { it.copy(acting = false, actionError = t.message ?: "action_failed") }
+                }
+        }
+    }
+
+    /**
+     * P8-1 cancel tapped: with a NON-EMPTY driver catalog the reason step opens (the
+     * server REQUIRES a reason from drivers then); with an empty catalog (or before the
+     * bundle is parsed once) the cancel sends no body - the server accepts it.
+     */
+    fun cancelTapped() {
+        if (_state.value.acting) return
+        if (_state.value.cancelStepOpen) return
+        if (_state.value.cancelReasons.isNotEmpty()) {
+            _state.update { it.copy(cancelStepOpen = true, selectedCancelReason = null) }
+        } else {
+            viewModelScope.launch {
+                if (cancelConfig == null) cancelConfig = rides.cancellationConfig()
+                val reasons = cancelConfig?.driverReasons ?: emptyList()
+                _state.update { it.copy(cancelReasons = reasons) }
+                if (reasons.isNotEmpty()) {
+                    _state.update { it.copy(cancelStepOpen = true, selectedCancelReason = null) }
+                } else {
+                    cancelRide(null)
+                }
+            }
+        }
+    }
+
+    fun selectCancelReason(reason: String) =
+        _state.update { it.copy(selectedCancelReason = reason) }
+
+    fun dismissCancelStep() =
+        _state.update { it.copy(cancelStepOpen = false, selectedCancelReason = null) }
+
+    /** Confirm from the reason step: the picked catalog reason rides the body. */
+    fun confirmCancelStep() {
+        val reason = _state.value.selectedCancelReason ?: return
+        cancelRide(reason)
+    }
+
+    /**
+     * P8-1 driver cancel via the SHARED route; errors VERBATIM (cancel_not_allowed,
+     * cancel_reason_required, cancel_reason_not_allowed, cancel_reason_too_long).
+     * On success the ack flips the ride terminal - the next poll clears the trip card.
+     */
+    fun cancelRide(reason: String?) {
+        val ride = _state.value.activeRide ?: return
+        if (_state.value.acting) return
+        _state.update {
+            it.copy(
+                acting = true,
+                actionError = null,
+                cancelStepOpen = false,
+                selectedCancelReason = null,
+            )
+        }
+        viewModelScope.launch {
+            driver.cancel(ride.id, reason)
+                .onSuccess { updated -> _state.update { it.copy(acting = false, activeRide = updated) } }
+                .onFailure { t ->
+                    _state.update { it.copy(acting = false, actionError = t.message ?: "cancel_failed") }
                 }
         }
     }

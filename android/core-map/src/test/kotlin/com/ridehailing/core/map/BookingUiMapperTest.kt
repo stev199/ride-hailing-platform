@@ -1,17 +1,21 @@
 package com.ridehailing.core.map
 
+import com.ridehailing.core.data.db.RideStatus
+import com.ridehailing.core.data.network.DeviceCancellationConfig
 import com.ridehailing.core.data.network.FareBreakdownDto
 import com.ridehailing.core.data.network.RideTypeEstimateDto
 import com.ridehailing.core.data.pricing.FareMath
 import com.ridehailing.core.data.pricing.RideTypeEstimate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Pure JVM mapping: wire/offline estimate rows -> UI rows (P4-4). The composable renders
  * labels/testTags; here we pin the NUMBERS pass through untouched and the breakdown
- * lines carry STABLE keys (the localized-label contract).
+ * lines carry STABLE keys (the localized-label contract). P8-1: the cancel fee-note
+ * decision (free window / fee applies / rules unknown) is pinned bundle-driven.
  */
 class BookingUiMapperTest {
 
@@ -61,5 +65,61 @@ class BookingUiMapperTest {
         assertNull(ui.surgeReason)
         assertEquals(24.26, ui.totalMajor, 0.0)
         assertEquals(listOf("base", "distance", "time", "booking_fee"), ui.breakdown.map { it.key })
+    }
+
+    // ---- P8-1 cancel fee note (bundle-driven; pinned without Android) ----
+
+    private val cancelCfg = DeviceCancellationConfig(
+        freeCancelWindowSec = 300,
+        riderReasons = listOf("change_of_plans"),
+        driverReasons = emptyList(),
+    )
+
+    private val bookedAt = 1_732_540_800L
+
+    @Test
+    fun cancelFeeNote_insideWindow_isFreeWithMinutesRoundedUp() {
+        // 90s left -> 2 minutes shown (rounded UP, never promising free beyond the window).
+        val note = BookingUiMapper.cancelFeeNote(
+            config = cancelCfg, status = RideStatus.REQUESTED,
+            bookedAtEpochSec = bookedAt, nowEpochSec = bookedAt + 210,
+        )
+        assertTrue("got $note", note is CancelFeeNote.FreeWindow)
+        assertEquals(2L, (note as CancelFeeNote.FreeWindow).minutesLeft)
+        // 299s elapsed -> 1s left -> still 1 minute shown.
+        val note2 = BookingUiMapper.cancelFeeNote(
+            config = cancelCfg, status = RideStatus.REQUESTED,
+            bookedAtEpochSec = bookedAt, nowEpochSec = bookedAt + 299,
+        )
+        assertEquals(1L, (note2 as CancelFeeNote.FreeWindow).minutesLeft)
+    }
+
+    @Test
+    fun cancelFeeNote_outsideWindow_isFeeApplies() {
+        val note = BookingUiMapper.cancelFeeNote(
+            config = cancelCfg, status = RideStatus.REQUESTED,
+            bookedAtEpochSec = bookedAt, nowEpochSec = bookedAt + 300,
+        )
+        assertEquals(CancelFeeNote.FeeApplies, note)
+    }
+
+    @Test
+    fun cancelFeeNote_postAccept_hasNoFreeWindow_feeAlwaysApplies() {
+        // Local ACCEPTED covers server ACCEPTED and ARRIVED (statusFromServer).
+        val accepted = BookingUiMapper.cancelFeeNote(
+            config = cancelCfg, status = RideStatus.ACCEPTED,
+            bookedAtEpochSec = bookedAt, nowEpochSec = bookedAt + 5,
+        )
+        assertEquals(CancelFeeNote.FeeApplies, accepted)
+    }
+
+    @Test
+    fun cancelFeeNote_withoutTheBundleSection_isRulesUnknown() {
+        // Older bundle / offline first launch: honest generic note, no guessed numbers.
+        val note = BookingUiMapper.cancelFeeNote(
+            config = null, status = RideStatus.REQUESTED,
+            bookedAtEpochSec = bookedAt, nowEpochSec = bookedAt + 5,
+        )
+        assertEquals(CancelFeeNote.RulesUnknown, note)
     }
 }

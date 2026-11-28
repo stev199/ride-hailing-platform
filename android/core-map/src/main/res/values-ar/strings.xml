@@ -70,6 +70,12 @@
     <string name="trip_cancel">إلغاء الرحلة</string>
     <string name="trip_cancelled">أُلغيت الرحلة</string>
     <string name="trip_cancel_error">رُفض الإلغاء: %1$s</string>
+    <string name="cancel_reasons_title">لماذا تريد الإلغاء؟</string>
+    <string name="cancel_confirm">تأكيد الإلغاء</string>
+    <string name="cancel_keep_ride">الاحتفاظ بالرحلة</string>
+    <string name="cancel_note_free">إلغاء مجاني — تبقّى %1$d دقيقة في النافذة المجانية.</string>
+    <string name="cancel_note_fee">تُطبَّق رسوم الإلغاء على هذا الإلغاء.</string>
+    <string name="cancel_note_unknown">مجاني داخل نافذة الإلغاء المجاني من وقت الحجز؛ بعدها (أو بعد قبول السائق) تُطبَّق رسوم الإلغاء.</string>
 
     <string name="driver_offers_title">الرحلات المتاحة (الأقرب أولاً)</string>
     <string name="driver_no_offers">لا توجد رحلات مطلوبة الآن.</string>
@@ -87,6 +93,8 @@
     <string name="driver_complete">أنهِ الرحلة</string>
     <string name="driver_completed">اكتملت الرحلة</string>
     <string name="driver_action_error">رُفض الإجراء: %1$s</string>
+    <string name="driver_cancel">إلغاء الرحلة</string>
+    <string name="driver_cancel_back">رجوع</string>
     <string name="driver_duty_error">رُفض تغيير الخدمة: %1$s</string>
     <string name="driver_signin_hint">سجّل الدخول من الإعدادات للاتصال بالخدمة (للسائقين فقط).</string>
     <string name="booking_promo_hint">رمز الترویج (اختياري)</string>
