@@ -15,3 +15,11 @@ Fix required: a fresh PAT, then the UNBLOCK SEQUENCE in order: (1) push 627da88;
 Blocked meanwhile: push 627da88; dispatch ci.yml + live-view.yml on 78b2602/627da88; phase-7-gate tag (only after green CI per the honest-gate rule); Phase 8 seeding push; mesh log fetch.
 RESOLUTION (round-36, same day): the revocation was transient — REST auth flapped back mid-round-35 and full API access returned (root cause unresolved; a later pattern emerged where `Authorization: Bearer` 401s while `Authorization: token` and basic auth stay 200 — all automation now uses the token-form header). Unblock sequence executed: (1) 627da88 + bookkeeping d47aa60 PUSHED; (2) ci.yml dispatched; (3) mesh flake verdict CLOSED EMPIRICALLY — mesh-core-sim passed in both the 78b2602 and d47aa60 runs (no log fetch needed); (5) BACKLOG Phase 8 seeded (P8-1..P8-7); (6) live-view.yml dispatched -> run 46133144425 @ 71bebdc SUCCESS (current-HEAD web-view evidence). Gate tag rides the round-36c full run (97ad117) per the honest-gate rule.
 Status: resolved (round-36)
+
+## B-2 (2026-11-29, round-43): no GitHub token in the session - round-43 commits local only
+
+[2026-11-29] [round-43 / P8-5 clients] The sandbox recycled into a fresh session with NO GitHub token anywhere: GH_TOKEN/GITHUB_TOKEN unset, no ~/.git-credentials, no ~/.netrc, no gh CLI, remote URL credential-free. The prior session's token (whatever pushed through r42 / 38526a2) died with it. Round-43 commits are LOCAL ONLY: 2d2470e (core-data chat/share/WS), c8bac1d (rider+driver UI), 55cb1de (admin trip detail), c39d41f (e2e cell) + the docs commit.
+Fix required: a fresh PAT (repo + workflow scopes). On arrival, in order: (1) verify with GET /user (token-form header); (2) push origin main; (3) dispatch ci.yml on the new HEAD; (4) when green, proceed per the honest-gate rule (phase gate tag when the phase gate criteria are met).
+Blocked meanwhile: push + CI dispatch of the round-43 batch; live CI evidence for the chat/share clients.
+Workaround used meanwhile: NON-STOP local execution continued (all suites green locally; STATE.md records the exact unblock sequence).
+Status: open
