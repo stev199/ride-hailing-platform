@@ -42,7 +42,7 @@ class PgScheduledRideStore(private val connect: () -> Connection) : ScheduledRid
             "INSERT INTO scheduled_rides (id, rider_id, city, ride_type, payment_method, note, " +
                 "pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, pickup_name, dropoff_name, " +
                 "scheduled_for, status, ride_id, attempts, reminder_sent, created_at, updated_at) " +
-                "VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, to_timestamp(?), ?, ?, ?, ?, to_timestamp(?), to_timestamp(?))",
+                "VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, to_timestamp(?), ?, ?::uuid, ?, ?, to_timestamp(?), to_timestamp(?))",
         ).use { ps ->
             ps.setString(1, sr.id)
             ps.setString(2, sr.riderId)
