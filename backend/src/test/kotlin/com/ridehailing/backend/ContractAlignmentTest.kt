@@ -657,6 +657,60 @@ class ContractAlignmentTest {
     }
 
     /**
+     * P8-4 pin: the RiderLimitsConfigSection bounds equal the RiderLimitsConfig
+     * server rules (documented = enforced, D49); the booking path documents the
+     * 409 concurrent_limit_reached (plus the pre-existing promo_limit_reached
+     * gap closed in the same response entry); the config bundle description
+     * enumerates the riderLimits section.
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `rider limits bounds mirror the RiderLimitsConfig server validation - P8-4`() {
+        val section = schemas["RiderLimitsConfigSection"] as? Map<String, Any> ?: fail("RiderLimitsConfigSection missing")
+        val props = section["properties"] as? Map<String, Any> ?: fail("RiderLimitsConfigSection.properties missing")
+        assertEquals(listOf("maxConcurrentTrips"), section["required"], "the key is schema-required (presence-strict decode, scheduling pattern)")
+        assertEquals(false, section["additionalProperties"], "additionalProperties false = unknown section keys are schema violations (documented = enforced)")
+
+        fun bounds(name: String): Pair<Int, Int> {
+            val p = props[name] as? Map<String, Any> ?: fail("$name missing")
+            val min = (p["minimum"] as? Number)?.toInt() ?: fail("$name.minimum missing")
+            val max = (p["maximum"] as? Number)?.toInt() ?: fail("$name.maximum missing")
+            return min to max
+        }
+        assertEquals(1 to 10, bounds("maxConcurrentTrips"), "server: maxConcurrentTrips 1..10")
+
+        // Server-side mirror: validationErrors flips EXACTLY at the documented edges
+        // (schema-valid accepted, schema-invalid rejected with 400 invalid_rider_limits).
+        val base = com.ridehailing.backend.config.RiderLimitsConfig()
+        assertTrue(base.validationErrors().isEmpty(), "the bootstrap default is schema-valid")
+        assertTrue(base.copy(maxConcurrentTrips = 0).validationErrors().isNotEmpty(), "maxConcurrentTrips 0 is schema-invalid AND rejected")
+        assertTrue(base.copy(maxConcurrentTrips = 1).validationErrors().isEmpty(), "maxConcurrentTrips 1 (minimum) is schema-valid AND accepted")
+        assertTrue(base.copy(maxConcurrentTrips = 10).validationErrors().isEmpty(), "maxConcurrentTrips 10 (maximum) is schema-valid AND accepted")
+        assertTrue(base.copy(maxConcurrentTrips = 11).validationErrors().isNotEmpty(), "maxConcurrentTrips 11 is schema-invalid AND rejected")
+
+        // Booking surface: the 409 conflict is documented verbatim on POST /v1/rides.
+        val paths = rootSpec["paths"] as? Map<String, Any> ?: fail("paths missing")
+        val book = paths["/v1/rides"] as? Map<String, Any> ?: fail("/v1/rides missing")
+        assertTrue(book.containsKey("post"), "POST (bookRide) documented")
+        val bookDesc = (book["post"] as? Map<String, Any>)?.get("description") as? String ?: ""
+        assertTrue(bookDesc.contains("concurrent_limit_reached"), "POST /v1/rides documents concurrent_limit_reached verbatim")
+        val bookResponses = (book["post"] as? Map<String, Any>)?.get("responses") as? Map<String, Any>
+            ?: fail("POST /v1/rides responses missing")
+        assertTrue(bookResponses.containsKey("409"), "POST /v1/rides documents the 409 (promo + concurrent limits)")
+
+        // The admin rider-limits config PATCH documents the 400 (invalid_rider_limits).
+        val limitsPatch = ((paths["/v1/admin/config/rider-limits"] as? Map<String, Any>)?.get("patch") as? Map<String, Any>)
+            ?: fail("/v1/admin/config/rider-limits PATCH missing")
+        val limitsPatchResponses = limitsPatch["responses"] as? Map<String, Any> ?: fail("rider-limits PATCH responses missing")
+        assertTrue(limitsPatchResponses.containsKey("400"), "the rider-limits PATCH documents the 400")
+
+        // The /v1/config bundle component enumerates the riderLimits section.
+        val bundleDesc = (prop("ConfigBundle", "config")["description"] as? String)
+            ?: fail("ConfigBundle.config.description missing")
+        assertTrue(bundleDesc.contains("riderLimits"), "the canonical payload enumerates the riderLimits section")
+    }
+
+    /**
      * P8-1 pin: the shared cancel path documents the 400/409 codes and the
      * CancelRequest 200-char cap; the /v1/config bundle component carries the
      * cancellation section (the CanonicalConfigDto equivalent); the admin

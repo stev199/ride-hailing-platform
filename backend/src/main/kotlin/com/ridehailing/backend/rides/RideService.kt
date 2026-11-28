@@ -47,6 +47,8 @@ class RideService(
     private val promoConfigProvider: (() -> com.ridehailing.backend.config.PromoConfig?)? = null,
     /** P8-1 cancellation source: the live cancellation config section (provider-lambda pattern). */
     private val cancellationConfigProvider: (() -> com.ridehailing.backend.config.CancellationConfig?)? = null,
+    /** P8-4 concurrent trips: the live rider-limits config section (provider-lambda pattern). */
+    private val riderLimitsConfigProvider: (() -> com.ridehailing.backend.config.RiderLimitsConfig?)? = null,
     private val osrm: OsrmRouteSource? = null,
     private val clock: () -> Instant = Instant::now,
     private val eventRecorder: EventRecorder? = null,
@@ -114,6 +116,10 @@ class RideService(
     private fun cancellationCfg(): com.ridehailing.backend.config.CancellationConfig =
         cancellationConfigProvider?.invoke() ?: com.ridehailing.backend.config.CancellationConfig()
 
+    /** P8-4: the live rider-limits section with the safe default (provider may be absent in minimal graphs). */
+    private fun riderLimits(): com.ridehailing.backend.config.RiderLimitsConfig =
+        riderLimitsConfigProvider?.invoke() ?: com.ridehailing.backend.config.RiderLimitsConfig()
+
     fun create(rider: User, req: CreateRequest): CreateResult {
         if (rider.role != Role.RIDER) return CreateResult.Forbidden("booking_role_required")
         val coords = listOf(req.pickupLat, req.pickupLon, req.dropoffLat, req.dropoffLon)
@@ -136,6 +142,16 @@ class RideService(
         // store-anything pre-P8 behavior accepted schema-invalid long names.
         if (req.pickupName != null && req.pickupName.lengthInCodePoints() > 200) return CreateResult.Invalid("pickupName", "pickup_name_too_long")
         if (req.dropoffName != null && req.dropoffName.lengthInCodePoints() > 200) return CreateResult.Invalid("dropoffName", "dropoff_name_too_long")
+
+        // P8-4: concurrent-trip limit (admin-configurable riderLimits section) enforced
+        // at booking. Active = non-terminal per the code-pinned state machine; 409
+        // mirrors promo_limit_reached (a state conflict, not malformed input).
+        // HONEST v1: benign check-then-insert race - two parallel bookings can
+        // transiently both pass countActiveForRider (no DB unique constraint backs
+        // the limit); accepted for v1, revisit only if it bites.
+        if (store.countActiveForRider(rider.id) >= riderLimits().maxConcurrentTrips) {
+            return CreateResult.Conflict("concurrent_limit_reached")
+        }
 
         val now = clock()
         // Route input: OSRM when reachable (null/throw -> degrade to the calibrated

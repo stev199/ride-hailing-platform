@@ -80,5 +80,11 @@ class InMemoryRideStore : RideStore {
         rides.values.count { it.promoCode == code && it.riderId == riderId }
     }
 
+    override fun countActiveForRider(riderId: String): Int = synchronized(lock) {
+        // Non-terminal = the active set of the code-pinned state machine
+        // (REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS); terminal rides never count.
+        rides.values.count { it.riderId == riderId && !it.status.terminal }
+    }
+
     fun newId(): String = Ids.newId()
 }

@@ -364,4 +364,39 @@ class RideServiceTest {
         val list = svc.listForRider(riderA.id, 20, 0)
         assertEquals(listOf(r2.id, r1.id), list.map { it.id }, "newest first, only own rides")
     }
+
+    @Test
+    fun `concurrent-trip limit - 409 at the configured cap, terminal rides free slots (P8-4)`() {
+        var now = t0
+        val svc = RideService(
+            store = InMemoryRideStore(), fares = { com.ridehailing.backend.config.defaultFares() },
+            bundle = SignedConfigBundle.inMemoryDevKeys(), ledger = null, osrm = null, clock = { now },
+            riderLimitsConfigProvider = { com.ridehailing.backend.config.RiderLimitsConfig(maxConcurrentTrips = 2) },
+        )
+        val r = rider()
+        val a = svc.create(r, booking)
+        val b = svc.create(r, booking)
+        assertTrue(a is RideService.CreateResult.Created && b is RideService.CreateResult.Created, "below the limit both book")
+        val third = svc.create(r, booking)
+        assertTrue(third is RideService.CreateResult.Conflict, "at the limit booking conflicts, got $third")
+        assertEquals("concurrent_limit_reached", third.code, "verbatim 409 code")
+
+        // A terminal ride frees its slot: ride A lazily expires on read (past quote validity).
+        now = t0.plusSeconds(91)
+        val aId = (a as RideService.CreateResult.Created).ride.id
+        assertEquals(RideStatus.EXPIRED, svc.getForRider(r.id, aId)!!.status, "lazy expiry terminalizes A")
+        val fourth = svc.create(r, booking)
+        assertTrue(fourth is RideService.CreateResult.Created, "terminal ride freed the slot, got $fourth")
+
+        // Another rider is never affected by THIS rider's count (owner scoping).
+        assertTrue(svc.create(rider(), booking) is RideService.CreateResult.Created, "other rider unaffected")
+    }
+
+    @Test
+    fun `concurrent-trip default is 3 when no provider is wired (safe fallback)`() {
+        val svc = service() // no riderLimitsConfigProvider -> RiderLimitsConfig() default
+        val r = rider()
+        repeat(3) { i -> assertTrue(svc.create(r, booking) is RideService.CreateResult.Created, "ride ${i + 1} books") }
+        assertTrue(svc.create(r, booking) is RideService.CreateResult.Conflict, "ride 4 conflicts at the default cap")
+    }
 }

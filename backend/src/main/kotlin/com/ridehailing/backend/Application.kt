@@ -25,6 +25,7 @@ import com.ridehailing.backend.config.configRoutes
 import com.ridehailing.backend.config.cancellationConfigRoutes
 import com.ridehailing.backend.config.promoConfigRoutes
 import com.ridehailing.backend.config.schedulingConfigRoutes
+import com.ridehailing.backend.config.riderLimitsConfigRoutes
 import com.ridehailing.backend.fares.FareService
 import com.ridehailing.backend.fares.OsrmClient
 import com.ridehailing.backend.fares.fareRoutes
@@ -87,6 +88,8 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/admin/config/promos" to "GET, PATCH",
     "/v1/admin/config/cancellation" to "GET, PATCH",
     "/v1/admin/config/scheduling" to "GET, PATCH",
+    // P8-4 rider-limits config section (same GET, PATCH surface as the siblings).
+    "/v1/admin/config/rider-limits" to "GET, PATCH",
     "/v1/admin/rides" to "GET",
     "/v1/admin/rides/{id}" to "GET",
     "/v1/admin/rides/{id}/cancel" to "POST",
@@ -154,6 +157,7 @@ private fun allowFor(path: String): String = when {
     path.startsWith("/v1/admin/config/promos") -> "GET, PATCH"
     path.startsWith("/v1/admin/config/cancellation") -> "GET, PATCH"
     path.startsWith("/v1/admin/config/scheduling") -> "GET, PATCH"
+    path.startsWith("/v1/admin/config/rider-limits") -> "GET, PATCH"
     path.startsWith("/v1/admin/rides/") && path.endsWith("/cancel") -> "POST"
     path.startsWith("/v1/admin/rides/") && path.endsWith("/refund") -> "POST"
     path.startsWith("/v1/admin/rides") -> "GET"
@@ -287,6 +291,7 @@ class AuthGraph(
         walletConfigProvider = { config.walletConfig },
         promoConfigProvider = { config.promos },
         cancellationConfigProvider = { config.cancellationConfig },
+        riderLimitsConfigProvider = { config.riderLimits },
         osrm = osrm,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
@@ -483,6 +488,7 @@ fun Application.module(
         promoConfigRoutes(auth.service, auth.config)
         cancellationConfigRoutes(auth.service, auth.config)
         schedulingConfigRoutes(auth.service, auth.config)
+        riderLimitsConfigRoutes(auth.service, auth.config)
         scheduledRideRoutes(auth.service, auth.scheduledRideService)
         if (testProfile) testRoutes(eventChain, configBundle, auth.devInbox)
         // Catch-all (registered LAST - earlier routes win at equal resolution quality):

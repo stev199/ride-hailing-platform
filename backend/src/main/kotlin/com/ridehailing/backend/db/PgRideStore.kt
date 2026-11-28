@@ -52,7 +52,13 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
                     "quote_amount_minor, quote_currency, quote_mode, quote_metered_cap_minor, " +
                     "quote_valid_until, quote_issued_at, cancel_fee_minor, created_at, updated_at, " +
                     "promo_code, discount_minor) " +
-                    "VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, to_timestamp(?), to_timestamp(?), ?, ?)",
+                    // 24 placeholders = 24 columns (ride-store round-38 lesson: the P7-6
+                    // promo columns left this list at 25 placeholders with the to_timestamp
+                    // drift uncaught - no contract test exercised rides against PG until
+                    // RideStoreContractTest, which failed with 'No value specified for
+                    // parameter 25').
+                    "VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+                    "to_timestamp(?), to_timestamp(?), ?, to_timestamp(?), to_timestamp(?), ?, ?)",
             ).use { ps ->
                 ps.setString(1, ride.id)
                 ps.setString(2, ride.riderId)
@@ -215,6 +221,21 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
         ).use { ps ->
             ps.setString(1, code)
             ps.setString(2, riderId)
+            ps.executeQuery().use { rs ->
+                rs.next()
+                rs.getInt(1)
+            }
+        }
+    }
+
+    override fun countActiveForRider(riderId: String): Int = connect().use { c ->
+        // Non-terminal statuses, explicit IN (mirrors the code-pinned state machine:
+        // adding a non-terminal RideStatus updates this list + the contract test).
+        c.prepareStatement(
+            "SELECT COUNT(*) FROM rides WHERE rider_id = ?::uuid AND status IN " +
+                "('REQUESTED', 'ACCEPTED', 'ARRIVED', 'IN_PROGRESS')",
+        ).use { ps ->
+            ps.setString(1, riderId)
             ps.executeQuery().use { rs ->
                 rs.next()
                 rs.getInt(1)

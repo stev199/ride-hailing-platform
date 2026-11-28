@@ -84,4 +84,12 @@ interface RideStore {
 
     /** P7-6: how many rides THIS rider already booked with THIS promo code (per-user limit). */
     fun countPromoUses(code: String, riderId: String): Int
+
+    /**
+     * P8-4: how many trips THIS rider currently holds in a non-terminal state
+     * (REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS - the exact active set of the
+     * code-pinned state machine). Enforced at booking against the riderLimits
+     * config section; both store implementations must agree with the machine.
+     */
+    fun countActiveForRider(riderId: String): Int
 }

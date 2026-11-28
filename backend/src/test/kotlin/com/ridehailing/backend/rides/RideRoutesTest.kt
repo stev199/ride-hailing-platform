@@ -20,6 +20,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -273,6 +274,28 @@ class RideRoutesTest {
             "invalid_coordinates",
             client.postJson("/v1/rides", bookingBody.replace("43.7384", "999.0"), token).errCode(),
         )
+    }
+
+    @Test
+    fun `booking at the concurrent-trip limit answers 409 concurrent_limit_reached (P8-4)`() = withApp { client, graph ->
+        createUserIn(graph, "33630000016", Role.RIDER)
+        val token = client.getToken("33630000016", "password-1")
+
+        // Default riderLimits.maxConcurrentTrips = 3: rides 1..3 book, ride 4 conflicts.
+        repeat(3) { i ->
+            val created = client.postJson("/v1/rides", bookingBody, token)
+            assertEquals(HttpStatusCode.Created, created.status, "ride ${i + 1} books under the default cap")
+        }
+        val conflict = client.postJson("/v1/rides", bookingBody, token)
+        assertEquals(HttpStatusCode.Conflict, conflict.status, conflict.bodyAsText())
+        assertEquals("concurrent_limit_reached", conflict.errCode())
+
+        // Cancel one ride (fee-free inside the free window) -> the slot frees -> booking works again.
+        val ridesArr = client.authed("/v1/rides", token).json()["rides"] as JsonArray
+        val firstId = ridesArr.first().jsonObject["id"]!!.jsonPrimitive.content
+        val cancel = client.postJson("/v1/rides/$firstId/cancel", "{}", token)
+        assertEquals(HttpStatusCode.OK, cancel.status, cancel.bodyAsText())
+        assertEquals(HttpStatusCode.Created, client.postJson("/v1/rides", bookingBody, token).status)
     }
 
     // ---------- helpers (file-local mirrors of the AdminRoutesTest ones) ----------

@@ -1143,6 +1143,55 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/admin/config/rider-limits:
+    get:
+      operationId: adminGetRiderLimitsConfig
+      description: >-
+        Rider-limits section of the signed config bundle (CONFIG_READ): the
+        concurrent-trip policy - maxConcurrentTrips is how many NON-TERMINAL trips
+        (REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS) a rider may hold at once; enforced
+        at booking (POST /v1/rides answers 409 concurrent_limit_reached beyond it).
+      summary: Read rider-limits config
+      tags: [config]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current rider-limits section
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiderLimitsConfigSection"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      operationId: adminPatchRiderLimitsConfig
+      description: >-
+        Replace the rider-limits section (CONFIG_WRITE, D75 full-replace; invalid
+        configs never touch live state and never burn a version). Bumps the signed
+        bundle version and appends a config.rider_limits.updated audit event.
+        Validation failures answer 400 invalid_rider_limits and never burn a version.
+      summary: Replace rider-limits config (publishes a new signed version)
+      tags: [config]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiderLimitsConfigSection"
+      responses:
+        "200":
+          description: New version + applied config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiderLimitsConfigUpdated"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /v1/scheduled-rides:
     get:
       operationId: listMyScheduledRides
@@ -1343,6 +1392,9 @@ paths:
         surrogate pairs has FEWER code points than UTF-16 units); note > 500 code
         points -> 400 note_too_long, pickupName/dropoffName > 200 code points -> 400
         pickup_name_too_long / dropoff_name_too_long.
+        P8-4: a rider at the admin-configured concurrent-trip limit (riderLimits
+        section, active = non-terminal per the state machine) answers 409
+        concurrent_limit_reached.
       summary: Book a ride
       tags: [rides]
       security:
@@ -1366,6 +1418,14 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "404":
           description: Unknown promo code (promo_not_found)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: >-
+            State conflict: an exhausted per-user promo limit (promo_limit_reached,
+            P7-6) or the rider at the admin-configured concurrent-trip limit
+            (concurrent_limit_reached, P8-4).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2180,6 +2240,28 @@ components:
       properties:
         version: { type: integer, format: int64, minimum: 1 }
         config: { $ref: "#/components/schemas/SchedulingConfigSection" }
+    RiderLimitsConfigSection:
+      type: object
+      required: [maxConcurrentTrips]
+      additionalProperties: false
+      properties:
+        maxConcurrentTrips:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: >-
+            How many NON-TERMINAL trips (REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS) a
+            rider may hold at once. Enforced at booking: POST /v1/rides beyond the
+            limit answers 409 concurrent_limit_reached. Scheduled-ride dispatch
+            books through the same path, so an intent dispatching while the rider
+            sits at the limit fails its attempt (DISPATCH_FAILED at the cap).
+    RiderLimitsConfigUpdated:
+      type: object
+      required: [version, config]
+      additionalProperties: false
+      properties:
+        version: { type: integer, format: int64, minimum: 1 }
+        config: { $ref: "#/components/schemas/RiderLimitsConfigSection" }
     ScheduledRideCreateRequest:
       type: object
       required: [pickupLat, pickupLon, dropoffLat, dropoffLon, city, rideType, scheduledForEpochSec]
@@ -2925,9 +3007,10 @@ components:
             re-serialize a parsed object). It aggregates the device-visible sections:
             loginMethods, fares, wallet, promos, (P8-1) cancellation -
             freeCancelWindowSec/riderReasons/driverReasons, mirrored by the
-            CancellationConfigSection component - and (P8-3) scheduling -
+            CancellationConfigSection component, (P8-3) scheduling -
             minLeadTimeSec/maxHorizonDays/dispatchLeadTimeSec/maxAttempts, mirrored
-            by the SchedulingConfigSection component.
+            by the SchedulingConfigSection component, and (P8-4) riderLimits -
+            maxConcurrentTrips, mirrored by the RiderLimitsConfigSection component.
         signature:
           type: string
           description: Ed25519 signature over "version|config|issuedAtEpochSec", hex-encoded.

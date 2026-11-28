@@ -60,6 +60,8 @@ class ConfigService(
     @Volatile private var currentCancellation: CancellationConfig = CancellationConfig()
     /** P8-3: scheduling section of the device-visible bundle (D75 full-replace admin edits). */
     @Volatile private var currentScheduling: SchedulingConfig = SchedulingConfig()
+    /** P8-4: rider limits section of the device-visible bundle (D75 full-replace admin edits). */
+    @Volatile private var currentRiderLimits: RiderLimitsConfig = RiderLimitsConfig()
     @Volatile private var currentVersion: Long = 0L
     @Volatile private var currentSigned: SignedConfigBundle.SignedConfig? = null
     private val history = mutableListOf<VersionEntry>()
@@ -165,6 +167,9 @@ class ConfigService(
     /** P8-3: live scheduling config snapshot for the ScheduledRideService provider lambda. */
     val schedulingConfig: SchedulingConfig get() = synchronized(this) { currentScheduling }
 
+    /** P8-4: live rider-limits config snapshot for the RideService provider lambda. */
+    val riderLimits: RiderLimitsConfig get() = synchronized(this) { currentRiderLimits }
+
     /**
      * P7-6: replace the promo codes section (D75 full-replace). Invalid configs never
      * touch live state and never burn a version.
@@ -258,7 +263,29 @@ class ConfigService(
         }
     }
 
-    /** Canonical signed payload: login methods + fares + wallet + promos + cancellation + scheduling (device-visible config). */
+    /**
+     * P8-4: replace the rider-limits section (D75 full-replace). Invalid configs never
+     * touch live state and never burn a version (fares/wallet/promos pattern).
+     */
+    fun updateRiderLimits(actorId: String, cfg: RiderLimitsConfig): UpdateResult {
+        val errs = cfg.validationErrors()
+        if (errs.isNotEmpty()) return UpdateResult.Invalid("riderLimits", errs.joinToString("; "))
+        synchronized(this) {
+            currentRiderLimits = cfg
+            val entry = publishLocked(actorId, "rider_limits_updated")
+            eventRecorder?.append(
+                "config.rider_limits.updated",
+                mapOf(
+                    "actorId" to actorId,
+                    "version" to entry.version.toString(),
+                    "maxConcurrentTrips" to cfg.maxConcurrentTrips.toString(),
+                ),
+            )
+            return UpdateResult.Updated(entry)
+        }
+    }
+
+    /** Canonical signed payload: login methods + fares + wallet + promos + cancellation + scheduling + rider limits (device-visible config). */
     private fun configCanonicalJson(
         m: LoginMethodsConfig,
         f: FareConfig,
@@ -266,6 +293,7 @@ class ConfigService(
         p: PromoConfig,
         c: CancellationConfig,
         s: SchedulingConfig,
+        l: RiderLimitsConfig,
     ): String =
         EventChain.canonicalJson(
             mapOf(
@@ -315,6 +343,11 @@ class ConfigService(
                     "dispatchLeadTimeSec" to s.dispatchLeadTimeSec,
                     "maxAttempts" to s.maxAttempts,
                 ),
+                // P8-4 rider-limits section - IDENTICAL shape to the admin PATCH body
+                // (zero drift by construction, scheduling-section pattern).
+                "riderLimits" to mapOf(
+                    "maxConcurrentTrips" to l.maxConcurrentTrips,
+                ),
             ),
         )
 
@@ -344,7 +377,7 @@ class ConfigService(
     private fun publishLocked(actorId: String, change: String): VersionEntry {
         val version = currentVersion + 1
         val issuedAt = clock().epochSecond
-        val canonical = configCanonicalJson(currentMethods, currentFares, currentWallet, currentPromos, currentCancellation, currentScheduling)
+        val canonical = configCanonicalJson(currentMethods, currentFares, currentWallet, currentPromos, currentCancellation, currentScheduling, currentRiderLimits)
         val signed = bundle.sign(canonical, version, issuedAt)
             ?: throw IllegalStateException("config bundle has no private key (read-only bundle?)")
         currentVersion = version
