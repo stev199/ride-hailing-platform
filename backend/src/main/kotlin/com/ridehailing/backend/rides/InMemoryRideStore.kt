@@ -45,13 +45,14 @@ class InMemoryRideStore : RideStore {
             .take(limit)
     }
 
-    override fun claimForDriver(id: String, driverId: String, nowEpochSec: Long): Ride? = synchronized(lock) {
+    override fun claimForDriver(id: String, driverId: String, nowEpochSec: Long, pickupPin: String?): Ride? = synchronized(lock) {
         val current = rides[id] ?: return null
         // Single-winner under the store lock: only a still-REQUESTED ride is claimable.
         if (current.status != RideStatus.REQUESTED) return null
         val claimed = current.copy(
             status = RideStatus.ACCEPTED,
             driverId = driverId,
+            pickupPin = pickupPin ?: current.pickupPin,
             updatedAtEpochSec = nowEpochSec,
         )
         rides[id] = claimed
@@ -84,6 +85,13 @@ class InMemoryRideStore : RideStore {
         // Non-terminal = the active set of the code-pinned state machine
         // (REQUESTED/ACCEPTED/ARRIVED/IN_PROGRESS); terminal rides never count.
         rides.values.count { it.riderId == riderId && !it.status.terminal }
+    }
+
+    override fun markPinVerified(id: String, nowEpochSec: Long): Ride? = synchronized(lock) {
+        val current = rides[id] ?: return null
+        val next = current.copy(pinVerifiedAtEpochSec = nowEpochSec, updatedAtEpochSec = nowEpochSec)
+        rides[id] = next
+        next
     }
 
     fun newId(): String = Ids.newId()

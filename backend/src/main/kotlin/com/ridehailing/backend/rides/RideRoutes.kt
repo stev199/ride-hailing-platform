@@ -95,6 +95,11 @@ data class RideDto(
     val chargeAmountMinor: Long,
     /** P8-2: the CALLER's own submitted rating for this ride (null = not rated yet). */
     val myRating: MyRatingDto? = null,
+    /**
+     * P8-5c: the pickup PIN - RIDER-ONLY (null for any other viewer; the driver
+     * must PRESENT it back at start, so the driver DTO never carries it).
+     */
+    val riderPickupPin: String? = null,
 )
 
 @Serializable
@@ -104,7 +109,12 @@ data class RideListDto(
     val offset: Int,
 )
 
-private fun Ride.toDto(publicKeyHex: String, myRating: MyRatingDto? = null) = RideDto(
+private fun Ride.toDto(
+    publicKeyHex: String,
+    myRating: MyRatingDto? = null,
+    /** P8-5c: rider-only pickup PIN (pass null for every other viewer). */
+    riderPickupPin: String? = null,
+) = RideDto(
     id = id,
     status = status.name,
     city = city,
@@ -135,6 +145,7 @@ private fun Ride.toDto(publicKeyHex: String, myRating: MyRatingDto? = null) = Ri
     discountMinor = discountMinor,
     chargeAmountMinor = chargeAmountMinor,
     myRating = myRating,
+    riderPickupPin = riderPickupPin,
 )
 
 private fun err2(r: RideService.CreateResult.Invalid) = err(r.code, "Invalid ride request: ${r.field}")
@@ -228,7 +239,9 @@ fun Route.rideRoutes(service: AuthService, rides: RideService, publicKeyHex: Str
                 val mine = ratings.myRatingFor(ride.id, user.id)?.let {
                     MyRatingDto(stars = it.stars, comment = it.comment, tipMinor = it.tipMinor)
                 }
-                call.respond(HttpStatusCode.OK, ride.toDto(publicKeyHex, mine))
+                // P8-5c: the pickup PIN is the RIDER's display-only surface (the driver
+                // presents it BACK at start - rider-gated, never on the driver DTO).
+                call.respond(HttpStatusCode.OK, ride.toDto(publicKeyHex, mine, ride.pickupPin))
             }
         }
     }

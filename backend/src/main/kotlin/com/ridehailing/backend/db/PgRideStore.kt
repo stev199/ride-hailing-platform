@@ -41,6 +41,8 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
         updatedAtEpochSec = getTimestamp("updated_at").time / 1000,
         promoCode = getString("promo_code"),
         discountMinor = getLong("discount_minor"),
+        pickupPin = getString("pickup_pin"),
+        pinVerifiedAtEpochSec = getTimestamp("pin_verified_at")?.time?.div(1000),
     )
 
     override fun insert(ride: Ride): Ride = connect().use { c ->
@@ -164,16 +166,18 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
         }
     }
 
-    override fun claimForDriver(id: String, driverId: String, nowEpochSec: Long): Ride? = connect().use { c ->
+    override fun claimForDriver(id: String, driverId: String, nowEpochSec: Long, pickupPin: String?): Ride? = connect().use { c ->
         // ATOMIC single-winner: the status guard is IN the UPDATE (row-locked); two
         // concurrent claims yield exactly one RETURNING row (spec edge case list).
+        // P8-5c: the claim stamps the service-generated pickup PIN in the same write.
         c.prepareStatement(
-            "UPDATE rides SET status = 'ACCEPTED', driver_id = ?::uuid, updated_at = to_timestamp(?) " +
+            "UPDATE rides SET status = 'ACCEPTED', driver_id = ?::uuid, pickup_pin = ?, updated_at = to_timestamp(?) " +
                 "WHERE id = ?::uuid AND status = 'REQUESTED' RETURNING *",
         ).use { ps ->
             ps.setString(1, driverId)
-            ps.setLong(2, nowEpochSec)
-            ps.setString(3, id)
+            ps.setString(2, pickupPin)
+            ps.setLong(3, nowEpochSec)
+            ps.setString(4, id)
             ps.executeQuery().use { rs -> if (rs.next()) rs.toRide() else null }
         }
     }
@@ -240,6 +244,17 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
                 rs.next()
                 rs.getInt(1)
             }
+        }
+    }
+
+    override fun markPinVerified(id: String, nowEpochSec: Long): Ride? = connect().use { c ->
+        c.prepareStatement(
+            "UPDATE rides SET pin_verified_at = to_timestamp(?), updated_at = to_timestamp(?) WHERE id = ?::uuid RETURNING *",
+        ).use { ps ->
+            ps.setLong(1, nowEpochSec)
+            ps.setLong(2, nowEpochSec)
+            ps.setString(3, id)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.toRide() else null }
         }
     }
 }

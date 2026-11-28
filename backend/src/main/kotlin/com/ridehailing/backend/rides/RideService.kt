@@ -557,7 +557,10 @@ class RideService(
                 return DriverActionResult.Error(409, "wallet_hold_failed")
             }
         }
-        val claimed = store.claimForDriver(rideId, driver.id, now.epochSecond)
+        // P8-5c: the claim stamps a crypto-random 6-digit pickup PIN (one write with
+        // the single-winner claim). The rider shows it at pickup; the DRIVER must
+        // present it back at start - the trip cannot begin without the passenger.
+        val claimed = store.claimForDriver(rideId, driver.id, now.epochSecond, pickupPin = newPickupPin())
             ?: return DriverActionResult.Error(409, "already_accepted")
         eventRecorder?.append(
             "ride.accepted",
@@ -570,8 +573,12 @@ class RideService(
      * Driver-owned trip actions (arrive/start/complete): ONLY the assigned driver,
      * ONLY legal machine transitions (in-code enforcement, P4-2 map). Completion is
      * event-audited; the CASH settlement posts in Phase 7 (wallet holds + fees).
+     * P8-5c: START carries the pickup-PIN gate - a ride with a [Ride.pickupPin]
+     * refuses to start unless the presented pin matches (400 pin_required when the
+     * body carries none, 403 pin_invalid on a wrong one); the match stamps
+     * pin_verified_at. Rides WITHOUT a pin (pre-V13 rows) start as before.
      */
-    fun driverAction(driver: User, rideId: String, target: RideStatus): DriverActionResult {
+    fun driverAction(driver: User, rideId: String, target: RideStatus, pin: String? = null): DriverActionResult {
         if (driver.role != Role.DRIVER) return DriverActionResult.Error(403, "driver_role_required")
         val ride = store.byId(rideId) ?: return DriverActionResult.Error(404, "ride_not_found")
         if (ride.driverId != driver.id) {
@@ -588,6 +595,17 @@ class RideService(
         } catch (_: IllegalArgumentException) {
             // requireTransitionTo throws require() -> IllegalArgumentException (409).
             return DriverActionResult.Error(409, "illegal_transition")
+        }
+        // P8-5c pickup-PIN gate BEFORE the transition write (pin stays unverified on
+        // a failed start - the retry re-presents it).
+        if (target == RideStatus.IN_PROGRESS && ride.pickupPin != null) {
+            if (pin.isNullOrBlank()) return DriverActionResult.Error(400, "pin_required")
+            if (pin.trim() != ride.pickupPin) return DriverActionResult.Error(403, "pin_invalid")
+            store.markPinVerified(rideId, now.epochSecond)
+            eventRecorder?.append(
+                "ride.pin_verified",
+                mapOf("rideId" to rideId, "driverId" to driver.id),
+            )
         }
         val updated = store.updateStatus(rideId, target, now.epochSecond)
             ?: return DriverActionResult.Error(404, "ride_not_found")
@@ -640,6 +658,16 @@ class RideService(
             mapOf("rideId" to rideId, "driverId" to driver.id, "riderId" to ride.riderId),
         )
         return DriverActionResult.Ok(updated)
+    }
+
+    /**
+     * P8-5c: crypto-random 6-digit pickup PIN (SecureRandom; leading zeros kept -
+     * the pin is a presentation code, not a number). Generated per ACCEPT, never
+     * written to the event chain (the rider's ride GET is its only surface).
+     */
+    private fun newPickupPin(): String {
+        val rng = java.security.SecureRandom()
+        return (1..6).map { rng.nextInt(10) }.joinToString("")
     }
 
     companion object {

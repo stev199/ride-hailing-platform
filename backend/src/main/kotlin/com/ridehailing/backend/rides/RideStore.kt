@@ -36,6 +36,15 @@ data class Ride(
     val promoCode: String? = null,
     /** P7-6: platform-side reduction of the signed fare (charge = quote - discount). */
     val discountMinor: Long = 0,
+    /**
+     * P8-5c: 6-digit pickup PIN, generated at driver-accept, verified by the
+     * DRIVER at trip start (the RIDER shows it - the driver cannot start without
+     * the passenger). Rider-visible ONLY (RideDto.riderPickupPin is rider-gated);
+     * driver/admin DTOs never carry it.
+     */
+    val pickupPin: String? = null,
+    /** P8-5c: when the driver presented the correct pin (trip-start gate). */
+    val pinVerifiedAtEpochSec: Long? = null,
 ) {
     /** The amount actually charged (held/captured for WALLET, owed for CASH). */
     val chargeAmountMinor: Long get() = quoteAmountMinor - discountMinor
@@ -69,8 +78,9 @@ interface RideStore {
      * ATOMIC single-winner claim (P5): REQUESTED -> ACCEPTED + driverId. Returns null
      * when the ride is not REQUESTED anymore (another driver won, or it expired) -
      * two drivers racing MUST yield exactly one winner (spec edge case list).
+     * P8-5c: the claim also stamps the service-generated pickup PIN (one write).
      */
-    fun claimForDriver(id: String, driverId: String, nowEpochSec: Long): Ride?
+    fun claimForDriver(id: String, driverId: String, nowEpochSec: Long, pickupPin: String? = null): Ride?
 
     /** Rides assigned to a driver, newest first. */
     fun forDriver(driverId: String, limit: Int, offset: Int): List<Ride>
@@ -92,4 +102,11 @@ interface RideStore {
      * config section; both store implementations must agree with the machine.
      */
     fun countActiveForRider(riderId: String): Int
+
+    /**
+     * P8-5c: stamp pin_verified_at on a ride whose pickup PIN was just presented
+     * correctly (the service owns the match check; the store persists). Returns
+     * the updated ride or null when the id is unknown.
+     */
+    fun markPinVerified(id: String, nowEpochSec: Long): Ride?
 }

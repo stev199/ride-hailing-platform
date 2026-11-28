@@ -71,6 +71,21 @@ class RideMoneyIntegrationTest {
 
     private suspend fun HttpResponse.json() = Json.parseToJsonElement(bodyAsText()).jsonObject
 
+    private suspend fun HttpClient.authed(path: String, token: String): HttpResponse =
+        get(path) { header(HttpHeaders.Authorization, "Bearer $token") }
+
+    /** P8-5c: arrive then the pin-gated start (the rider detail is the pin's only surface). */
+    private suspend fun arriveAndStart(client: HttpClient, rideId: String, driverToken: String, riderToken: String) {
+        assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/arrive", "{}", driverToken).status)
+        assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/start", startPinBody(client, riderToken, rideId), driverToken).status)
+    }
+
+    /** The start body carrying the rider-visible pickup PIN. */
+    private suspend fun startPinBody(client: HttpClient, riderToken: String, rideId: String): String {
+        val pin = client.authed("/v1/rides/$rideId", riderToken).json()["riderPickupPin"]!!.jsonPrimitive.content
+        return """{"pin":"$pin"}"""
+    }
+
     private suspend fun HttpClient.bookRide(token: String, paymentMethod: String, promoCode: String? = null): HttpResponse {
         val promo = promoCode?.let { ",\"promoCode\":\"$it\"" } ?: ""
         return postJson(
@@ -110,10 +125,8 @@ class RideMoneyIntegrationTest {
         assertEquals(10_000L - fareMinor, graph.walletService.balances(rider.id)[WalletService.POINTS], "seed minus hold")
         assertEquals(fareMinor, graph.walletService.held(rider.id))
 
-        // Complete: capture with 10% commission.
-        for (target in listOf("arrive", "start")) {
-            assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/$target", "{}", driverToken).status)
-        }
+        // Complete: capture with 10% commission. (P8-5c: start is pin-gated.)
+        arriveAndStart(client, rideId, driverToken, riderToken)
         val complete = client.postJson("/v1/rides/$rideId/complete", "{}", driverToken)
         assertEquals(HttpStatusCode.OK, complete.status, complete.bodyAsText())
         val commission = fareMinor * 1_000 / 10_000
@@ -216,9 +229,9 @@ class RideMoneyIntegrationTest {
         val rideId = booking.json()["id"]!!.jsonPrimitive.content
         val fareMinor = booking.json()["quote"]!!.jsonObject["amountMinor"]!!.jsonPrimitive.content.toLong()
         check(client.postJson("/v1/rides/$rideId/accept", "{}", driverToken).status == HttpStatusCode.OK)
-        for (target in listOf("arrive", "start", "complete")) {
-            check(client.postJson("/v1/rides/$rideId/$target", "{}", driverToken).status == HttpStatusCode.OK)
-        }
+        check(client.postJson("/v1/rides/$rideId/arrive", "{}", driverToken).status == HttpStatusCode.OK)
+        check(client.postJson("/v1/rides/$rideId/start", startPinBody(client, riderToken, rideId), driverToken).status == HttpStatusCode.OK)
+        check(client.postJson("/v1/rides/$rideId/complete", "{}", driverToken).status == HttpStatusCode.OK)
         val commission = fareMinor * 1_000 / 10_000
         check(graph.walletService.balances(driver.id)[WalletService.POINTS] == fareMinor - commission)
 
@@ -283,10 +296,8 @@ class RideMoneyIntegrationTest {
         assertEquals(10_000L - chargeMinor, graph.walletService.balances(rider.id)[WalletService.POINTS], "seed minus charge hold")
         assertEquals(chargeMinor, graph.walletService.held(rider.id))
 
-        // Complete: capture of the charge with commission.
-        for (target in listOf("arrive", "start")) {
-            assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/$target", "{}", driverToken).status)
-        }
+        // Complete: capture of the charge with commission. (P8-5c: start is pin-gated.)
+        arriveAndStart(client, rideId, driverToken, riderToken)
         assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/complete", "{}", driverToken).status)
         val commission = chargeMinor * 1_000 / 10_000
         assertEquals(chargeMinor - commission, graph.walletService.balances(driver.id)[WalletService.POINTS])

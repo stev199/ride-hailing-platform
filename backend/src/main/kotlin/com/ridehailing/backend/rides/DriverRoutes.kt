@@ -11,7 +11,12 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import io.ktor.server.request.receiveText
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * P5 driver routes (spec delivery plan 5 - driver app flow):
@@ -34,6 +39,29 @@ import kotlinx.serialization.Serializable
  * currency, mode) so the driver sees exactly what the rider sees about price.
  */
 private fun err(code: String, message: String) = ErrorDto(code = code, message = message)
+
+/** P8-5c start-body shapes: absent/empty, a pin, or a malformed body. */
+private sealed class DriverRoutesStartBody {
+    object Empty : DriverRoutesStartBody()
+    data class Pin(val pin: String) : DriverRoutesStartBody()
+    data class Bad(val message: String) : DriverRoutesStartBody()
+}
+
+private suspend fun io.ktor.server.application.ApplicationCall.decodeStartBody(): DriverRoutesStartBody {
+    val raw = receiveText()
+    if (raw.isBlank()) return DriverRoutesStartBody.Empty
+    val obj = try {
+        Json.parseToJsonElement(raw)
+    } catch (_: Exception) {
+        return DriverRoutesStartBody.Bad("start body must be a JSON object with an optional string pin")
+    }
+    if (obj !is JsonObject) return DriverRoutesStartBody.Bad("start body must be a JSON object with an optional string pin")
+    return when (val p = obj["pin"]) {
+        null, is JsonNull -> DriverRoutesStartBody.Empty
+        is JsonPrimitive -> if (p.isString) DriverRoutesStartBody.Pin(p.content) else DriverRoutesStartBody.Bad("pin must be a string")
+        else -> DriverRoutesStartBody.Bad("pin must be a string")
+    }
+}
 
 @Serializable
 data class DriverDutyRequest(val online: Boolean, val lat: Double, val lon: Double)
@@ -213,7 +241,18 @@ fun Route.driverRoutes(service: AuthService, rides: RideService) {
     }
     post("/v1/rides/{id}/start") {
         call.withUser(service) { driver ->
-            actionResult(call, rides.driverAction(driver, call.parameters["id"] ?: "", RideStatus.IN_PROGRESS))
+            // P8-5c: the body is OPTIONAL {"pin": "123456"} (a legacy no-body start
+            // still parses - the SERVICE decides whether this ride requires the pin;
+            // 400 pin_required / 403 pin_invalid are the documented refusals).
+            when (val body = call.decodeStartBody()) {
+                is DriverRoutesStartBody.Bad -> {
+                    call.respond(HttpStatusCode.BadRequest, err("invalid_body", body.message))
+                }
+                is DriverRoutesStartBody.Pin ->
+                    actionResult(call, rides.driverAction(driver, call.parameters["id"] ?: "", RideStatus.IN_PROGRESS, body.pin))
+                DriverRoutesStartBody.Empty ->
+                    actionResult(call, rides.driverAction(driver, call.parameters["id"] ?: "", RideStatus.IN_PROGRESS))
+            }
         }
     }
     post("/v1/rides/{id}/complete") {

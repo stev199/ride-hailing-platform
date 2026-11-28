@@ -976,6 +976,28 @@ class ContractAlignmentTest {
     }
 
     /**
+     * P8-5c pin: the pickup-PIN contract mirrors the server gate - StartPin.pin and
+     * RideDto.riderPickupPin are 6-digit strings; riderPickupPin is additive
+     * nullable (rider-only: the driver DTO NEVER carries it - the driver PRESENTS
+     * the pin back at start). The service-side gate behavior (400 pin_required /
+     * 403 pin_invalid / verified stamp) is pinned in DriverDispatchTest.
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `pickup pin contract mirrors the server gate - P8-5c`() {
+        assertEquals("^[0-9]{6}$", prop("StartPin", "pin")["pattern"], "the presented pin is a 6-digit string")
+        val riderPin = prop("RideDto", "riderPickupPin")
+        assertEquals("^[0-9]{6}$", riderPin["pattern"], "riderPickupPin mirrors the format")
+        assertEquals(listOf("string", "null"), riderPin["type"], "riderPickupPin is additive nullable")
+        assertTrue(
+            ((schemas["RideDto"] as? Map<String, Any>)?.get("properties") as? Map<String, Any>)
+                ?.get("riderPickupPin").let { (it as? Map<String, Any>)?.get("description") }
+                .toString().contains("RIDER-ONLY"),
+            "the schema documents the rider-only disclosure rule",
+        )
+    }
+
+    /**
      * P8-2 pin: the ride GET component carries the additive nullable myRating
      * (anyOf [MyRating, null] - the server ALWAYS emits the key, null when unrated),
      * and the RatingSummary documents avg [number, null] + count >= 0.

@@ -206,7 +206,9 @@ class RideRoutesTest {
         val id3 = client.postJson("/v1/rides", bookingBody, riderToken).json()["id"]!!.jsonPrimitive.content
         client.postJson("/v1/rides/$id3/accept", "{}", driverToken)
         client.postJson("/v1/rides/$id3/arrive", "{}", driverToken)
-        client.postJson("/v1/rides/$id3/start", "{}", driverToken)
+        // P8-5c: start presents the accept-generated pickup PIN.
+        val pin3 = client.authed("/v1/rides/$id3", riderToken).json()["riderPickupPin"]!!.jsonPrimitive.content
+        client.postJson("/v1/rides/$id3/start", """{"pin":"$pin3"}""", driverToken)
         val mid = client.postJson("/v1/rides/$id3/cancel", """{"reason":"vehicle_issue"}""", driverToken)
         assertEquals(HttpStatusCode.Conflict, mid.status)
         assertEquals("cancel_not_allowed", mid.errCode())

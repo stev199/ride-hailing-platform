@@ -62,13 +62,14 @@ class RatingRoutesTest {
          "city":"monaco","rideType":"standard","paymentMethod":"CASH"}
     """.trimIndent()
 
-    /** Book (rider) -> duty on + accept/arrive/start/complete (driver) -> the COMPLETED ride id. */
+    /** Book (rider) -> duty on + accept/arrive/start/complete (driver) -> the COMPLETED ride id. P8-5c: start presents the pickup PIN (the rider detail is its surface). */
     private suspend fun completedRide(client: HttpClient, riderToken: String, driverToken: String, body: String = bookingBody): String {
         val id = client.postJson("/v1/rides", body, riderToken).json()["id"]!!.jsonPrimitive.content
         client.postJson("/v1/driver/duty", """{"online":true,"lat":43.7384,"lon":7.4246}""", driverToken)
         assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$id/accept", "{}", driverToken).status)
         assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$id/arrive", "{}", driverToken).status)
-        assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$id/start", "{}", driverToken).status)
+        val pin = client.authed("/v1/rides/$id", riderToken).json()["riderPickupPin"]!!.jsonPrimitive.content
+        assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$id/start", """{"pin":"$pin"}""", driverToken).status)
         assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$id/complete", "{}", driverToken).status)
         return id
     }

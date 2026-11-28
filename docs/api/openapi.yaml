@@ -1826,13 +1826,29 @@ paths:
   /v1/rides/{id}/start:
     post:
       operationId: driverStart
-      description: Driver-owned transition ARRIVED -> IN_PROGRESS (only the assigned driver; 409 illegal_transition otherwise).
-      summary: Start the trip
+      description: >-
+        Driver-owned transition ARRIVED -> IN_PROGRESS (only the assigned driver; 409
+        illegal_transition otherwise). P8-5c PICKUP-PIN GATE: the body is the OPTIONAL
+        {"pin": "..."} - a ride with a generated pickup PIN (every ride accepted since
+        V13; the RIDER-only riderPickupPin field on the ride GET is its display
+        surface) refuses to start without the matching pin: 400 pin_required when the
+        body carries none, 403 pin_invalid on a wrong one; the match stamps
+        pin_verified_at and appends the ride.pin_verified event. The pin is the
+        passenger-presence proof - the driver cannot begin the trip without the rider.
+        Rides WITHOUT a pickup_pin (rows accepted before the migration) start bodyless
+        as before.
+      summary: Start the trip (pickup-PIN gated)
       tags: [driver]
       security:
         - bearerAuth: []
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartPin"
       responses:
         "200":
           description: Updated ride
@@ -1840,8 +1856,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DriverRideDto"
+        "400":
+          description: pin_required (the ride has a pickup PIN and the body carried none) / invalid_body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
+        "403":
+          description: pin_invalid (wrong pin) / Forbidden (role or ownership)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
   /v1/rides/{id}/complete:
@@ -3590,6 +3615,26 @@ components:
           anyOf:
             - $ref: "#/components/schemas/MyRating"
             - type: "null"
+        riderPickupPin:
+          type: [string, "null"]
+          pattern: '^[0-9]{6}$'
+          description: >-
+            P8-5c (additive nullable, RIDER-ONLY): the pickup PIN generated at
+            driver-accept. The RIDER shows it at pickup; the DRIVER presents it
+            back at start (400 pin_required / 403 pin_invalid). null for every
+            non-rider viewer and for rides accepted before the pin work - the
+            driver and admin DTOs NEVER carry it.
+    StartPin:
+      type: object
+      description: >-
+        P8-5c optional start body: the pickup PIN the DRIVER presents back
+        (passenger-presence proof). Absent body = legacy start (rides without a
+        pickup pin still start; pinned rides answer 400 pin_required).
+      properties:
+        pin:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: The 6-digit pickup PIN (the rider's ride GET riderPickupPin).
     RideListDto:
       type: object
       required: [rides, limit, offset]

@@ -33,9 +33,13 @@ class RideServiceTest {
 
     private fun driver() = rider(role = Role.DRIVER)
 
-    private fun service(clock: () -> Instant = { t0 }, events: MutableList<String> = mutableListOf()): RideService =
+    private fun service(
+        clock: () -> Instant = { t0 },
+        events: MutableList<String> = mutableListOf(),
+        store: InMemoryRideStore = InMemoryRideStore(),
+    ): RideService =
         RideService(
-            store = InMemoryRideStore(),
+            store = store,
             fares = { com.ridehailing.backend.config.defaultFares() },
             bundle = SignedConfigBundle.inMemoryDevKeys(),
             ledger = InMemoryLedgerStore(),
@@ -295,12 +299,14 @@ class RideServiceTest {
 
     @Test
     fun `rider cancel of an IN_PROGRESS ride is 409 - P8-1`() {
-        val svc = service()
+        val store = InMemoryRideStore()
+        val svc = service(store = store)
         val ride = (svc.create(rider(), booking) as RideService.CreateResult.Created).ride
         val d = driver()
         accept(svc, d, ride.id)
         svc.driverAction(d, ride.id, RideStatus.ARRIVED)
-        svc.driverAction(d, ride.id, RideStatus.IN_PROGRESS)
+        // P8-5c: start presents the accept-generated pickup PIN.
+        svc.driverAction(d, ride.id, RideStatus.IN_PROGRESS, store.byId(ride.id)!!.pickupPin!!)
         assertEquals(
             RideService.CancelResult.Error(409, "cancel_not_allowed"),
             svc.cancel(ride.riderId, ride.id),

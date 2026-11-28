@@ -28,9 +28,13 @@ class DriverDispatchTest {
         locale = "en", createdAtEpochSec = 0,
     )
 
-    private fun service(clock: () -> Instant = { t0 }, events: MutableList<String> = mutableListOf()): RideService =
+    private fun service(
+        clock: () -> Instant = { t0 },
+        events: MutableList<String> = mutableListOf(),
+        store: InMemoryRideStore = InMemoryRideStore(),
+    ): RideService =
         RideService(
-            store = InMemoryRideStore(),
+            store = store,
             fares = { com.ridehailing.backend.config.defaultFares() },
             bundle = SignedConfigBundle.inMemoryDevKeys(),
             ledger = InMemoryLedgerStore(),
@@ -38,6 +42,9 @@ class DriverDispatchTest {
             clock = clock,
             eventRecorder = { type, _ -> events.add(type) },
         )
+
+    /** P8-5c: the accept-generated pickup PIN (the store is the only surface). */
+    private fun pinOf(store: InMemoryRideStore, rideId: String): String = store.byId(rideId)!!.pickupPin!!
 
     private val booking = RideService.CreateRequest(
         pickupLat = 43.7384, pickupLon = 7.4246,
@@ -138,7 +145,8 @@ class DriverDispatchTest {
     @Test
     fun `trip transitions are driver-owned and machine-enforced`() {
         val events = mutableListOf<String>()
-        val svc = service(events = events)
+        val store = InMemoryRideStore()
+        val svc = service(events = events, store = store)
         val ride = book(svc)
         val driver = user(role = Role.DRIVER)
         goOnline(svc, driver)
@@ -155,9 +163,20 @@ class DriverDispatchTest {
             RideService.DriverActionResult.Error(409, "illegal_transition"),
             svc.driverAction(driver, ride.id, RideStatus.IN_PROGRESS),
         )
-        // Happy path ACCEPTED -> ARRIVED -> IN_PROGRESS -> COMPLETED.
+        // Happy path ACCEPTED -> ARRIVED -> IN_PROGRESS (pin-gated, P8-5c) -> COMPLETED.
         assertEquals(RideStatus.ARRIVED, (svc.driverAction(driver, ride.id, RideStatus.ARRIVED) as RideService.DriverActionResult.Ok).ride.status)
-        assertEquals(RideStatus.IN_PROGRESS, (svc.driverAction(driver, ride.id, RideStatus.IN_PROGRESS) as RideService.DriverActionResult.Ok).ride.status)
+        assertEquals(
+            RideService.DriverActionResult.Error(400, "pin_required"),
+            svc.driverAction(driver, ride.id, RideStatus.IN_PROGRESS),
+            "P8-5c: start without the pin is refused",
+        )
+        assertEquals(
+            RideService.DriverActionResult.Error(403, "pin_invalid"),
+            svc.driverAction(driver, ride.id, RideStatus.IN_PROGRESS, "000000"),
+            "P8-5c: a wrong pin is refused",
+        )
+        val pin = pinOf(store, ride.id)
+        assertEquals(RideStatus.IN_PROGRESS, (svc.driverAction(driver, ride.id, RideStatus.IN_PROGRESS, pin) as RideService.DriverActionResult.Ok).ride.status)
         assertEquals(RideStatus.COMPLETED, (svc.driverAction(driver, ride.id, RideStatus.COMPLETED) as RideService.DriverActionResult.Ok).ride.status)
         assertTrue("ride.completed" in events)
         // Terminal: no further move (complete again -> 409).
@@ -206,7 +225,8 @@ class DriverDispatchTest {
 
     @Test
     fun `driver cancel guards - role, ownership, state and reason catalog (P8-1)`() {
-        val svc = service()
+        val store = InMemoryRideStore()
+        val svc = service(store = store)
         val ride = book(svc)
         val driver = user(role = Role.DRIVER)
         goOnline(svc, driver)
@@ -239,7 +259,7 @@ class DriverDispatchTest {
         val ride2 = book(svc)
         acceptOk(svc, driver, ride2)
         svc.driverAction(driver, ride2.id, RideStatus.ARRIVED)
-        svc.driverAction(driver, ride2.id, RideStatus.IN_PROGRESS)
+        svc.driverAction(driver, ride2.id, RideStatus.IN_PROGRESS, store.byId(ride2.id)!!.pickupPin!!)
         assertEquals(
             RideService.CancelResult.Error(409, "cancel_not_allowed"),
             svc.driverCancel(driver, ride2.id, "mid-trip"),

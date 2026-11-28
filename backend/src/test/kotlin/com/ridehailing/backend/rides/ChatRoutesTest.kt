@@ -129,7 +129,9 @@ class ChatRoutesTest {
 
         // Complete the ride -> send 409 chat_not_allowed, read stays 200.
         assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/arrive", "{}", driverToken).status)
-        assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/start", "{}", driverToken).status)
+        // P8-5c: start presents the pickup PIN (the rider detail is its surface).
+        val pin = client.authed("/v1/rides/$rideId", riderToken).json()["riderPickupPin"]!!.jsonPrimitive.content
+        assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/start", """{"pin":"$pin"}""", driverToken).status)
         assertEquals(HttpStatusCode.OK, client.postJson("/v1/rides/$rideId/complete", "{}", driverToken).status)
         val refused = client.postJson("/v1/rides/$rideId/chat", """{"body":"hi"}""", riderToken)
         assertEquals(HttpStatusCode.Conflict, refused.status)
