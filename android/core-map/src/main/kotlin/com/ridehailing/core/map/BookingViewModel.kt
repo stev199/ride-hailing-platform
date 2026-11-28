@@ -5,18 +5,25 @@ import androidx.lifecycle.viewModelScope
 import com.ridehailing.core.data.db.RideEntity
 import com.ridehailing.core.data.db.RideStatus
 import com.ridehailing.core.data.di.ClockMs
+import com.ridehailing.core.data.network.ChatMessageDto
 import com.ridehailing.core.data.network.DeviceCancellationConfig
 import com.ridehailing.core.data.network.DeviceSchedulingConfig
 import com.ridehailing.core.data.network.MyRatingDto
 import com.ridehailing.core.data.network.ReportCategory
 import com.ridehailing.core.data.network.RideTypeEstimateDto
 import com.ridehailing.core.data.network.ScheduledRideDto
+import com.ridehailing.core.data.rides.ChatFrame
+import com.ridehailing.core.data.rides.ChatRepository
+import com.ridehailing.core.data.rides.ChatSocket
 import com.ridehailing.core.data.rides.EstimateOutcome
 import com.ridehailing.core.data.rides.RideDraft
 import com.ridehailing.core.data.rides.RideRepository
 import com.ridehailing.core.data.rides.ScheduledRideRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import javax.inject.Named
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -139,6 +146,22 @@ object BookingUiMapper {
         return raw.substring(0, i)
     }
 
+    // ---- P8-5 live-trip comms helpers ----
+
+    /**
+     * Merge chat rows by SEQ (REST history + send acks + WS replay all overlap on the
+     * same per-ride seq space) - distinct + seq-ascending, the transcript invariant.
+     */
+    fun mergeChat(
+        existing: List<ChatMessageDto>,
+        incoming: List<ChatMessageDto>,
+    ): List<ChatMessageDto> =
+        (existing + incoming).distinctBy { it.seq }.sortedBy { it.seq }
+
+    /** The public PII-free snapshot link the share sheet shows (GET /v1/share/{token}). */
+    fun shareUrl(baseUrl: String, token: String): String =
+        baseUrl.trimEnd('/') + "/v1/share/" + token
+
     /** Tip entry parse: minor units as a non-negative integer; null = invalid entry. */
     fun parseTipMinor(raw: String): Long? =
         raw.trim().toLongOrNull()?.takeIf { it >= 0 }
@@ -223,6 +246,24 @@ data class TripUiState(
     val reportError: String? = null,
     /** The rider's own rating for THIS ride (read-only once submitted; null = unrated). */
     val myRating: MyRatingDto? = null,
+    // ---- P8-5 live-trip comms (chat + pickup PIN + share) ----
+    /** 6-digit pickup PIN (RIDER-ONLY ride-GET detail field; null = not resolved yet). */
+    val pickupPin: String? = null,
+    val chatOpen: Boolean = false,
+    /** Persisted messages seq-ascending (REST history + send acks + WS live merged). */
+    val chatMessages: List<ChatMessageDto> = emptyList(),
+    /** Chat input as TEXT (500-code-point cap as the rider types). */
+    val chatInput: String = "",
+    /** True while the WS gateway is connected (honest live/reconnecting note). */
+    val chatLive: Boolean = false,
+    val chatSending: Boolean = false,
+    val chatError: String? = null,
+    /** Minted share token (idempotent server-side; null = not minted this session). */
+    val shareToken: String? = null,
+    /** The public PII-free snapshot link (built at mint time from the API base URL). */
+    val shareUrl: String? = null,
+    val shareBusy: Boolean = false,
+    val shareError: String? = null,
 )
 
 /** P8-4: one row of the rider's active-trips list (the list is the trip selector). */
@@ -280,6 +321,11 @@ object ActiveTripsMapper {
 class BookingViewModel @Inject constructor(
     private val rides: RideRepository,
     private val scheduledRides: ScheduledRideRepository,
+    /** P8-5: chat send/history/share (REST) + the self-hosted WS gateway client. */
+    private val chat: ChatRepository,
+    private val chatSocket: ChatSocket,
+    /** P8-5: the API base URL the public share link is built from. */
+    @Named("apiBaseUrl") private val apiBaseUrl: String,
     @ClockMs private val clockMs: () -> Long,
 ) : ViewModel() {
 
@@ -288,6 +334,9 @@ class BookingViewModel @Inject constructor(
 
     /** P8-4: the current trip observer - rebound (and the old one cancelled) by openTrip. */
     private var tripObserverJob: kotlinx.coroutines.Job? = null
+
+    /** P8-5: the open trip's chat socket collector - rebound with the trip, cancelled on close. */
+    private var chatSocketJob: kotlinx.coroutines.Job? = null
 
     init {
         // P8-3: the schedule UI needs the bundle's window section; the scheduled list
@@ -329,13 +378,19 @@ class BookingViewModel @Inject constructor(
      */
     fun openTrip(rideId: String) {
         if (_state.value.trip?.rideId == rideId) return
+        chatSocketJob?.cancel() // P8-5: a different trip's socket must never leak in
+        chatSocketJob = null
         _state.update { it.copy(trip = TripUiState(rideId = rideId)) }
         observeTrip(rideId)
         loadCancellationConfig()
     }
 
     /** Leave the trip screen back to the booking card + active-trips list. */
-    fun closeTrip() = _state.update { it.copy(trip = null) }
+    fun closeTrip() {
+        chatSocketJob?.cancel()
+        chatSocketJob = null
+        _state.update { it.copy(trip = null) }
+    }
 
     /** A place card (search result, recent, saved) was tapped. */
     fun onPlaceTapped(place: BookingPlace) {
@@ -602,6 +657,8 @@ class BookingViewModel @Inject constructor(
                                     validUntilEpochSec = remote.quote.validUntilEpochSec,
                                     quoteExpired = nowSec >= remote.quote.validUntilEpochSec &&
                                         remote.status == "REQUESTED",
+                                    // P8-5: the rider-only PIN rides the same detail fetch.
+                                    pickupPin = remote.riderPickupPin,
                                 ),
                             )
                         }
@@ -879,4 +936,163 @@ class BookingViewModel @Inject constructor(
             }
         }
     }
+
+    // ---- P8-5 live-trip comms: chat (WS live read + REST send), pickup PIN, share ----
+
+    /** Chat step opened: seed history, best-effort load the rider-only PIN, go live. */
+    fun openChat() {
+        val trip = _state.value.trip ?: return
+        if (trip.chatOpen) return
+        _state.update { it.copy(trip = it.trip?.copy(chatOpen = true, chatError = null)) }
+        if (trip.pickupPin == null && trip.syncedToServer) loadPickupPin(trip.rideId)
+        loadTranscript(trip.rideId)
+        startChatSocket(trip.rideId)
+    }
+
+    /** Chat step closed: the socket goes down with it (reopened = reconnect + replay). */
+    fun closeChat() {
+        chatSocketJob?.cancel()
+        chatSocketJob = null
+        _state.update { it.copy(trip = it.trip?.copy(chatOpen = false, chatLive = false)) }
+    }
+
+    /** Input capped at 500 CODE POINTS as the rider types (server round-42 bound). */
+    fun setChatInput(raw: String) =
+        _state.update {
+            it.copy(trip = it.trip?.copy(chatInput = BookingUiMapper.truncateCodePoints(raw, 500)))
+        }
+
+    /**
+     * SEND via REST (the server owns seq assignment + persistence and answers the
+     * canonical message; the WS push of the same seq is absorbed by the merge).
+     * Errors VERBATIM (chat_not_allowed / chat_empty / chat_too_long / not_your_ride).
+     */
+    fun sendChat() {
+        val trip = _state.value.trip ?: return
+        val body = trip.chatInput.trim()
+        if (body.isEmpty() || trip.chatSending) return
+        _state.update { it.copy(trip = it.trip?.copy(chatSending = true, chatError = null)) }
+        viewModelScope.launch {
+            chat.send(trip.rideId, body)
+                .onSuccess { msg ->
+                    _state.update { s ->
+                        s.copy(
+                            trip = s.trip?.copy(
+                                chatSending = false,
+                                chatInput = "",
+                                chatMessages = BookingUiMapper.mergeChat(
+                                    s.trip?.chatMessages ?: emptyList(),
+                                    listOf(msg),
+                                ),
+                            ),
+                        )
+                    }
+                }
+                .onFailure { t ->
+                    _state.update {
+                        it.copy(
+                            trip = it.trip?.copy(
+                                chatSending = false,
+                                chatError = t.message ?: "chat_send_failed",
+                            ),
+                        )
+                    }
+                }
+        }
+    }
+
+    /** SHARE mint (idempotent): the token becomes the public PII-free snapshot link. */
+    fun mintShare() {
+        val trip = _state.value.trip ?: return
+        if (trip.shareBusy) return
+        _state.update { it.copy(trip = it.trip?.copy(shareBusy = true, shareError = null)) }
+        viewModelScope.launch {
+            chat.mintShare(trip.rideId)
+                .onSuccess { minted ->
+                    _state.update {
+                        it.copy(
+                            trip = it.trip?.copy(
+                                shareBusy = false,
+                                shareToken = minted.shareToken,
+                                shareUrl = BookingUiMapper.shareUrl(apiBaseUrl, minted.shareToken),
+                            ),
+                        )
+                    }
+                }
+                .onFailure { t ->
+                    _state.update {
+                        it.copy(
+                            trip = it.trip?.copy(
+                                shareBusy = false,
+                                shareError = t.message ?: "share_failed",
+                            ),
+                        )
+                    }
+                }
+        }
+    }
+
+    /** P8-5: best-effort rider-only PIN fetch (null keeps the PIN row hidden). */
+    private fun loadPickupPin(rideId: String) {
+        viewModelScope.launch {
+            val pin = rides.remoteRide(rideId)?.riderPickupPin
+            if (pin != null) {
+                _state.update { it.copy(trip = it.trip?.copy(pickupPin = pin)) }
+            }
+        }
+    }
+
+    private fun loadTranscript(rideId: String) {
+        viewModelScope.launch {
+            chat.transcript(rideId)
+                .onSuccess { t ->
+                    _state.update { s ->
+                        s.copy(
+                            trip = s.trip?.copy(
+                                chatMessages = BookingUiMapper.mergeChat(
+                                    s.trip?.chatMessages ?: emptyList(),
+                                    t.messages,
+                                ),
+                            ),
+                        )
+                    }
+                }
+        }
+    }
+
+    /**
+     * LIVE read path: the self-hosted WS gateway (after=lastSeq; replay is exact).
+     * One connection per open chat; on a drop the flow completes and this loop
+     * reconnects after a short backoff - persistence is truth, the seq merge keeps
+     * one copy, and the UI shows an honest reconnecting note while offline.
+     */
+    private fun startChatSocket(rideId: String) {
+        chatSocketJob?.cancel()
+        chatSocketJob = viewModelScope.launch {
+            val serverId = chat.resolveServerId(rideId)
+            while (isActive) {
+                chatSocket.frames(serverId, after = lastChatSeq()).collect { frame ->
+                    if (frame is ChatFrame.Message) {
+                        _state.update { s ->
+                            s.copy(
+                                trip = s.trip?.copy(
+                                    chatLive = true,
+                                    chatMessages = BookingUiMapper.mergeChat(
+                                        s.trip?.chatMessages ?: emptyList(),
+                                        listOf(frame.message),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+                _state.update { it.copy(trip = it.trip?.copy(chatLive = false)) }
+                if (!isActive) return@launch
+                delay(3_000)
+            }
+        }
+    }
+
+    private fun lastChatSeq(): Long =
+        _state.value.trip?.chatMessages?.maxOfOrNull { it.seq } ?: 0L
 }

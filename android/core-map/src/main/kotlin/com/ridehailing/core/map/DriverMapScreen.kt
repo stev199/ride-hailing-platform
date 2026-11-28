@@ -39,6 +39,15 @@ fun DriverMapScreen(
             onRateComment = vm::setRatingComment,
             onRateSubmit = vm::submitRating,
             onRateDismiss = vm::dismissRatingStep,
+            // P8-5 live-trip comms
+            onPinInput = vm::setPinInput,
+            onPinConfirm = vm::confirmStartPin,
+            onPinDismiss = vm::dismissPinStep,
+            onChatOpen = vm::openChat,
+            onChatClose = vm::closeChat,
+            onChatInput = vm::setChatInput,
+            onChatSend = vm::sendChat,
+            onShareTapped = vm::mintShare,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }

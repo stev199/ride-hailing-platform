@@ -167,4 +167,37 @@
     <string name="active_status_CANCELLED">Annulé</string>
     <string name="active_trip_open">Ouvrir le trajet</string>
     <string name="trip_screen_close">Retour aux trajets et à la réservation</string>
+    <!-- P8-5 communications du trajet : PIN, chat, partage (passager) -->
+    <string name="trip_pin_display">PIN de prise en charge : %1$s</string>
+    <string name="trip_pin_note">Montrez ce PIN au chauffeur - il le saisit pour démarrer le trajet.</string>
+    <string name="trip_chat_action">Discuter avec le chauffeur</string>
+    <string name="trip_chat_title">Chat du trajet</string>
+    <string name="trip_chat_empty">Aucun message</string>
+    <string name="trip_chat_hint">Message</string>
+    <string name="trip_chat_send">Envoyer</string>
+    <string name="trip_chat_close">Fermer le chat</string>
+    <string name="trip_chat_error">Erreur de chat : %1$s</string>
+    <string name="trip_chat_reconnecting">Reconnexion au chat en direct - l\'envoi fonctionne toujours</string>
+    <string name="trip_chat_me">Vous</string>
+    <string name="trip_chat_driver">Chauffeur</string>
+    <string name="trip_share_action">Partager le statut du trajet</string>
+    <string name="trip_share_busy">Génération du lien...</string>
+    <string name="trip_share_note">Toute personne munie de ce lien voit le statut du trajet sans données personnelles.</string>
+    <string name="trip_share_error">Erreur de partage : %1$s</string>
+    <!-- P8-5 communications du trajet : PIN, chat, écart d\'itinéraire (chauffeur) -->
+    <string name="driver_deviation_notice">Écart d\'itinéraire signalé - les ops voient ce trajet.</string>
+    <string name="driver_pin_title">Saisissez le PIN de prise en charge du passager</string>
+    <string name="driver_pin_hint">PIN à 6 chiffres</string>
+    <string name="driver_pin_confirm">Démarrer le trajet</string>
+    <string name="driver_pin_dismiss">Retour</string>
+    <string name="driver_chat_action">Discuter avec le passager</string>
+    <string name="driver_chat_title">Chat du trajet</string>
+    <string name="driver_chat_empty">Aucun message</string>
+    <string name="driver_chat_hint">Message</string>
+    <string name="driver_chat_send">Envoyer</string>
+    <string name="driver_chat_close">Fermer le chat</string>
+    <string name="driver_chat_error">Erreur de chat : %1$s</string>
+    <string name="driver_chat_reconnecting">Reconnexion au chat en direct - l\'envoi fonctionne toujours</string>
+    <string name="driver_chat_me">Vous</string>
+    <string name="driver_chat_rider">Passager</string>
 </resources>

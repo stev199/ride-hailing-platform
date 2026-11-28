@@ -3,6 +3,7 @@ package com.ridehailing.core.map
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -386,6 +387,12 @@ fun TripCard(
     onReportDescription: (String) -> Unit,
     onReportSubmit: () -> Unit,
     onReportDismiss: () -> Unit,
+    // P8-5 live-trip comms
+    onChatOpen: () -> Unit,
+    onChatClose: () -> Unit,
+    onChatInput: (String) -> Unit,
+    onChatSend: () -> Unit,
+    onShareTapped: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val trip = state.trip ?: return
@@ -509,6 +516,69 @@ fun TripCard(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.semantics { testTag = "trip_cancel_error" },
                 )
+            }
+
+            // ---- P8-5 live-trip comms (pickup PIN + chat + share) ----
+            if (!trip.cancelled) {
+                HorizontalDivider()
+                trip.pickupPin?.let { pin ->
+                    Text(
+                        text = stringResource(R.string.trip_pin_display, pin),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { testTag = "trip_pin" },
+                    )
+                    Text(
+                        text = stringResource(R.string.trip_pin_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_pin_note" },
+                    )
+                }
+                if (trip.chatOpen) {
+                    ChatStep(
+                        trip = trip,
+                        onInput = onChatInput,
+                        onSend = onChatSend,
+                        onClose = onChatClose,
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = onChatOpen,
+                        modifier = Modifier.semantics { testTag = "trip_chat_open" },
+                    ) {
+                        Text(stringResource(R.string.trip_chat_action))
+                    }
+                }
+                if (trip.shareToken == null) {
+                    OutlinedButton(
+                        onClick = onShareTapped,
+                        enabled = !trip.shareBusy,
+                        modifier = Modifier.semantics { testTag = "trip_share_open" },
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (trip.shareBusy) R.string.trip_share_busy else R.string.trip_share_action,
+                            ),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = trip.shareUrl ?: "/v1/share/${trip.shareToken}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_share_url" },
+                    )
+                    Text(
+                        text = stringResource(R.string.trip_share_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_share_note" },
+                    )
+                }
+                if (trip.shareError != null) {
+                    Text(
+                        text = stringResource(R.string.trip_share_error, trip.shareError),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_share_error" },
+                    )
+                }
             }
 
             // ---- P8-2 post-trip support flow (rating + report) ----
@@ -797,4 +867,85 @@ private fun categoryLabelRes(category: ReportCategory): Int = when (category) {
     ReportCategory.LOST_ITEM -> R.string.trip_report_category_lost_item
     ReportCategory.ISSUE -> R.string.trip_report_category_issue
     ReportCategory.OTHER -> R.string.trip_report_category_other
+}
+
+/**
+ * P8-5 rider chat step: the persisted transcript (seq-ascending, honest reconnecting
+ * note while the WS gateway is down - messages still send via REST) + the input with
+ * the 500-code-point cap. The rider's own messages say "You"; the counterparty is the
+ * driver. Errors render VERBATIM (chat_not_allowed / chat_too_long / not_your_ride).
+ */
+@Composable
+private fun ChatStep(
+    trip: TripUiState,
+    onInput: (String) -> Unit,
+    onSend: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.trip_chat_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_chat_title" },
+    )
+    if (!trip.chatLive) {
+        Text(
+            text = stringResource(R.string.trip_chat_reconnecting),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { testTag = "trip_chat_reconnecting" },
+        )
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+            .semantics { testTag = "trip_chat_messages" },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (trip.chatMessages.isEmpty()) {
+            Text(
+                text = stringResource(R.string.trip_chat_empty),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        trip.chatMessages.forEach { msg ->
+            val sender = if (msg.senderRole == "RIDER") {
+                stringResource(R.string.trip_chat_me)
+            } else {
+                stringResource(R.string.trip_chat_driver)
+            }
+            Text(
+                text = "$sender: ${msg.body}",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { testTag = "trip_chat_msg_${msg.seq}" },
+            )
+        }
+    }
+    TextField(
+        value = trip.chatInput,
+        onValueChange = onInput,
+        label = { Text(stringResource(R.string.trip_chat_hint)) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { testTag = "trip_chat_input" },
+    )
+    Button(
+        onClick = onSend,
+        enabled = trip.chatInput.isNotBlank() && !trip.chatSending,
+        modifier = Modifier.semantics { testTag = "trip_chat_send" },
+    ) {
+        Text(stringResource(R.string.trip_chat_send))
+    }
+    Button(
+        onClick = onClose,
+        modifier = Modifier.semantics { testTag = "trip_chat_close" },
+    ) {
+        Text(stringResource(R.string.trip_chat_close))
+    }
+    if (trip.chatError != null) {
+        Text(
+            text = stringResource(R.string.trip_chat_error, trip.chatError),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { testTag = "trip_chat_error" },
+        )
+    }
 }

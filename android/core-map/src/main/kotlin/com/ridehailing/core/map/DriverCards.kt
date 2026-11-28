@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.ridehailing.core.data.rides.DriverAction
 import java.util.Locale
@@ -168,6 +171,15 @@ fun DriverTripCard(
     onRateComment: (String) -> Unit,
     onRateSubmit: () -> Unit,
     onRateDismiss: () -> Unit,
+    // P8-5 live-trip comms
+    onPinInput: (String) -> Unit,
+    onPinConfirm: () -> Unit,
+    onPinDismiss: () -> Unit,
+    onChatOpen: () -> Unit,
+    onChatClose: () -> Unit,
+    onChatInput: (String) -> Unit,
+    onChatSend: () -> Unit,
+    onShareTapped: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ride = state.activeRide ?: return
@@ -211,8 +223,42 @@ fun DriverTripCard(
                 )
             }
             HorizontalDivider()
+            // P8-5: the server's deviation verdict from the mid-trip position ping.
+            if (state.deviationNotice) {
+                Text(
+                    text = stringResource(R.string.driver_deviation_notice),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { testTag = "driver_deviation_notice" },
+                )
+            }
             val cancelable = ride.status == "ACCEPTED" || ride.status == "ARRIVED"
-            if (state.cancelStepOpen && cancelable) {
+            if (state.pinStepOpen && ride.status == "ARRIVED") {
+                // P8-5 pickup-PIN gate: the server refused the plain start (pin_required).
+                Text(
+                    text = stringResource(R.string.driver_pin_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.semantics { testTag = "driver_pin_title" },
+                )
+                TextField(
+                    value = state.pinInput,
+                    onValueChange = onPinInput,
+                    label = { Text(stringResource(R.string.driver_pin_hint)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { testTag = "driver_pin_input" },
+                )
+                Button(
+                    onClick = onPinConfirm,
+                    enabled = !state.acting && state.pinInput.length == 6,
+                    modifier = Modifier.semantics { testTag = "driver_pin_confirm" },
+                ) { Text(stringResource(R.string.driver_pin_confirm)) }
+                Button(
+                    onClick = onPinDismiss,
+                    enabled = !state.acting,
+                    modifier = Modifier.semantics { testTag = "driver_pin_dismiss" },
+                ) { Text(stringResource(R.string.driver_pin_dismiss)) }
+            } else if (state.cancelStepOpen && cancelable) {
                 DriverCancelReasonStep(
                     state = state,
                     onSelectReason = onSelectReason,
@@ -246,6 +292,56 @@ fun DriverTripCard(
                         text = stringResource(R.string.driver_completed),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { testTag = "driver_completed" },
+                    )
+                }
+            }
+            // ---- P8-5 chat + share (every non-terminal state; transcript stays readable) ----
+            if (ride.status != "COMPLETED") {
+                HorizontalDivider()
+                if (state.chatOpen) {
+                    DriverChatStep(
+                        state = state,
+                        onInput = onChatInput,
+                        onSend = onChatSend,
+                        onClose = onChatClose,
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = onChatOpen,
+                        modifier = Modifier.semantics { testTag = "driver_chat_open" },
+                    ) {
+                        Text(stringResource(R.string.driver_chat_action))
+                    }
+                }
+                if (state.shareToken == null) {
+                    OutlinedButton(
+                        onClick = onShareTapped,
+                        enabled = !state.shareBusy,
+                        modifier = Modifier.semantics { testTag = "driver_share_open" },
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (state.shareBusy) R.string.trip_share_busy else R.string.trip_share_action,
+                            ),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = state.shareUrl ?: "/v1/share/${state.shareToken}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "driver_share_url" },
+                    )
+                    Text(
+                        text = stringResource(R.string.trip_share_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "driver_share_note" },
+                    )
+                }
+                if (state.shareError != null) {
+                    Text(
+                        text = stringResource(R.string.trip_share_error, state.shareError),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "driver_share_error" },
                     )
                 }
             }
@@ -438,6 +534,15 @@ fun DriverBottomCard(
     onRateComment: (String) -> Unit,
     onRateSubmit: () -> Unit,
     onRateDismiss: () -> Unit,
+    // P8-5 live-trip comms
+    onPinInput: (String) -> Unit,
+    onPinConfirm: () -> Unit,
+    onPinDismiss: () -> Unit,
+    onChatOpen: () -> Unit,
+    onChatClose: () -> Unit,
+    onChatInput: (String) -> Unit,
+    onChatSend: () -> Unit,
+    onShareTapped: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -454,11 +559,100 @@ fun DriverBottomCard(
                 onRateComment = onRateComment,
                 onRateSubmit = onRateSubmit,
                 onRateDismiss = onRateDismiss,
+                onPinInput = onPinInput,
+                onPinConfirm = onPinConfirm,
+                onPinDismiss = onPinDismiss,
+                onChatOpen = onChatOpen,
+                onChatClose = onChatClose,
+                onChatInput = onChatInput,
+                onChatSend = onChatSend,
+                onShareTapped = onShareTapped,
             )
         } else if (state.online) {
             DriverOffersCard(state = state, onAccept = onAccept)
         } else {
             DriverDutyCard(state = state, onToggle = onToggle)
         }
+    }
+}
+
+/**
+ * P8-5 driver chat step (mirror of the rider's ChatStep): the persisted transcript
+ * (seq-ascending, honest reconnecting note while the WS gateway is down - messages
+ * still send via REST) + the input with the 500-code-point cap. The driver's own
+ * messages say "You"; the counterparty is the rider. Errors render VERBATIM.
+ */
+@Composable
+private fun DriverChatStep(
+    state: DriverUiState,
+    onInput: (String) -> Unit,
+    onSend: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.driver_chat_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "driver_chat_title" },
+    )
+    if (!state.chatLive) {
+        Text(
+            text = stringResource(R.string.driver_chat_reconnecting),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { testTag = "driver_chat_reconnecting" },
+        )
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+            .semantics { testTag = "driver_chat_messages" },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (state.chatMessages.isEmpty()) {
+            Text(
+                text = stringResource(R.string.driver_chat_empty),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        state.chatMessages.forEach { msg ->
+            val sender = if (msg.senderRole == "DRIVER") {
+                stringResource(R.string.driver_chat_me)
+            } else {
+                stringResource(R.string.driver_chat_rider)
+            }
+            Text(
+                text = "$sender: ${msg.body}",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { testTag = "driver_chat_msg_${msg.seq}" },
+            )
+        }
+    }
+    TextField(
+        value = state.chatInput,
+        onValueChange = onInput,
+        label = { Text(stringResource(R.string.driver_chat_hint)) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { testTag = "driver_chat_input" },
+    )
+    Button(
+        onClick = onSend,
+        enabled = state.chatInput.isNotBlank() && !state.chatSending,
+        modifier = Modifier.semantics { testTag = "driver_chat_send" },
+    ) {
+        Text(stringResource(R.string.driver_chat_send))
+    }
+    Button(
+        onClick = onClose,
+        modifier = Modifier.semantics { testTag = "driver_chat_close" },
+    ) {
+        Text(stringResource(R.string.driver_chat_close))
+    }
+    if (state.chatError != null) {
+        Text(
+            text = stringResource(R.string.driver_chat_error, state.chatError),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { testTag = "driver_chat_error" },
+        )
     }
 }

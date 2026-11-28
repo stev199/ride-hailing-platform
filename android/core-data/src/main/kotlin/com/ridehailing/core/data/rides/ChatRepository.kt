@@ -49,6 +49,9 @@ class ChatRepository @Inject constructor(
     private suspend fun serverId(rideId: String): String =
         db.rideDao().byId(rideId)?.serverId ?: rideId
 
+    /** P8-5: public for the WS path - the server id the gateway URL needs. */
+    suspend fun resolveServerId(rideId: String): String = serverId(rideId)
+
     private suspend fun respondOrThrow(response: HttpResponse): HttpResponse =
         if (response.status.isSuccess()) response else throw ApiRequestException(
             com.ridehailing.core.data.network.apiErrorFrom(response),

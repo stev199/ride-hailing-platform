@@ -1,6 +1,7 @@
 package com.ridehailing.core.map
 
 import com.ridehailing.core.data.db.RideStatus
+import com.ridehailing.core.data.network.ChatMessageDto
 import com.ridehailing.core.data.network.DeviceCancellationConfig
 import com.ridehailing.core.data.network.FareBreakdownDto
 import com.ridehailing.core.data.network.RideTypeEstimateDto
@@ -162,5 +163,51 @@ class BookingUiMapperTest {
         assertEquals(null, BookingUiMapper.parseTipMinor("2.50"))
         assertEquals(null, BookingUiMapper.parseTipMinor("abc"))
         assertEquals(null, BookingUiMapper.parseTipMinor(""))
+    }
+
+    // ---- P8-5 live-trip comms ----
+
+    private fun chatMsg(seq: Long, body: String = "m$seq") = ChatMessageDto(
+        id = "id-$seq", rideId = "srv-1", senderId = "u1",
+        senderRole = if (seq % 2 == 0L) "DRIVER" else "RIDER",
+        seq = seq, body = body, createdAtEpochSec = 1_732_540_800,
+    )
+
+    @Test
+    fun mergeChat_dedupesBySeq_andStaysSeqAscending() {
+        // REST history + send ack + WS replay all overlap on the same seq space.
+        val merged = BookingUiMapper.mergeChat(
+            existing = listOf(chatMsg(1), chatMsg(2)),
+            incoming = listOf(chatMsg(2), chatMsg(3), chatMsg(1)),
+        )
+        assertEquals(listOf(1L, 2L, 3L), merged.map { it.seq })
+    }
+
+    @Test
+    fun mergeChat_outOfOrderIncoming_isSortedIntoPlace() {
+        val merged = BookingUiMapper.mergeChat(
+            existing = listOf(chatMsg(5)),
+            incoming = listOf(chatMsg(7), chatMsg(6)),
+        )
+        assertEquals(listOf(5L, 6L, 7L), merged.map { it.seq })
+    }
+
+    @Test
+    fun mergeChat_emptySides_areHarmless() {
+        assertEquals(listOf(1L), BookingUiMapper.mergeChat(emptyList(), listOf(chatMsg(1))).map { it.seq })
+        assertEquals(listOf(1L), BookingUiMapper.mergeChat(listOf(chatMsg(1)), emptyList()).map { it.seq })
+        assertTrue(BookingUiMapper.mergeChat(emptyList(), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun shareUrl_trimsTheTrailingSlash_andAppendsThePublicPath() {
+        assertEquals(
+            "http://10.0.2.2:8080/v1/share/" + "a".repeat(32),
+            BookingUiMapper.shareUrl("http://10.0.2.2:8080/", "a".repeat(32)),
+        )
+        assertEquals(
+            "https://api.example.com/v1/share/tok",
+            BookingUiMapper.shareUrl("https://api.example.com", "tok"),
+        )
     }
 }

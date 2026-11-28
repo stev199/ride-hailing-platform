@@ -4,14 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ridehailing.core.data.network.ApiRequestException
 import com.ridehailing.core.data.network.AuthRepository
+import com.ridehailing.core.data.network.ChatMessageDto
 import com.ridehailing.core.data.network.DeviceCancellationConfig
 import com.ridehailing.core.data.network.DriverRideDto
 import com.ridehailing.core.data.network.MyRatingDto
+import com.ridehailing.core.data.rides.ChatFrame
+import com.ridehailing.core.data.rides.ChatRepository
+import com.ridehailing.core.data.rides.ChatSocket
 import com.ridehailing.core.data.rides.DriverAction
 import com.ridehailing.core.data.rides.DriverRepository
 import com.ridehailing.core.data.rides.RideRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import javax.inject.Named
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +54,25 @@ data class DriverUiState(
     /** The driver's own rating for the completed ride (read-only; keyed by ride id). */
     val ratedRideId: String? = null,
     val myRating: MyRatingDto? = null,
+    // ---- P8-5 live-trip comms (pickup-PIN gate + chat + share) ----
+    /** PIN entry opened by the server's own pin_required refusal on a no-body start. */
+    val pinStepOpen: Boolean = false,
+    val pinInput: String = "",
+    val chatOpen: Boolean = false,
+    /** Persisted messages seq-ascending (REST history + send acks + WS live merged). */
+    val chatMessages: List<ChatMessageDto> = emptyList(),
+    val chatInput: String = "",
+    /** True while the WS gateway is connected (honest live/reconnecting note). */
+    val chatLive: Boolean = false,
+    val chatSending: Boolean = false,
+    val chatError: String? = null,
+    /** Minted share token + the public PII-free link built from the API base URL. */
+    val shareToken: String? = null,
+    val shareUrl: String? = null,
+    val shareBusy: Boolean = false,
+    val shareError: String? = null,
+    /** Last position-ping verdict (the admin timeline already carries the event). */
+    val deviationNotice: Boolean = false,
 )
 
 /**
@@ -63,6 +87,11 @@ class DriverViewModel @Inject constructor(
     private val driver: DriverRepository,
     /** P8-1: the cancellation section (driver reason catalog) lives in the shared bundle. */
     private val rides: RideRepository,
+    /** P8-5: chat send/history/share (REST) + the self-hosted WS gateway client. */
+    private val chat: ChatRepository,
+    private val chatSocket: ChatSocket,
+    /** P8-5: the API base URL the public share link is built from. */
+    @Named("apiBaseUrl") private val apiBaseUrl: String,
     auth: AuthRepository,
 ) : ViewModel() {
 
@@ -78,6 +107,12 @@ class DriverViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private var pollJob: Job? = null
+
+    /** P8-5: chat socket collector for the active ride (started by openChat). */
+    private var chatSocketJob: Job? = null
+
+    /** P8-5: mid-trip position ping loop (runs while the active ride is IN_PROGRESS). */
+    private var pingJob: Job? = null
 
     fun toggleDuty(online: Boolean) {
         if (_state.value.dutySyncing) return
@@ -104,6 +139,7 @@ class DriverViewModel @Inject constructor(
             driver.accept(rideId)
                 .onSuccess { ride ->
                     _state.update { it.copy(acting = false, activeRide = ride, offers = emptyList()) }
+                    syncPingLoop()
                 }
                 .onFailure { t ->
                     _state.update { it.copy(acting = false, actionError = t.message ?: "accept_failed") }
@@ -116,15 +152,67 @@ class DriverViewModel @Inject constructor(
         if (_state.value.acting) return
         _state.update { it.copy(acting = true, actionError = null) }
         viewModelScope.launch {
-            driver.tripAction(ride.id, action)
+            // P8-5: START rides the pickup-PIN gate - the plain no-body start answers
+            // 400 pin_required on a pin-carrying ride and the card opens the entry
+            // (server-driven UX: the server decides when a PIN is needed).
+            val call = if (action == DriverAction.START) {
+                driver.startWithPin(ride.id, null)
+            } else {
+                driver.tripAction(ride.id, action)
+            }
+            call
                 .onSuccess { updated ->
                     _state.update { it.copy(acting = false, activeRide = updated) }
                     // P8-2: once the trip completes, resolve myRating so the rate step
                     // can honestly swap to the read-only view when already rated.
                     if (updated.status == "COMPLETED") loadMyRating(updated.id)
+                    syncPingLoop()
                 }
                 .onFailure { t ->
-                    _state.update { it.copy(acting = false, actionError = t.message ?: "action_failed") }
+                    val isPinGate = action == DriverAction.START &&
+                        (t as? ApiRequestException)?.error?.code == "pin_required"
+                    _state.update {
+                        if (isPinGate) {
+                            // The gate, not an error: open the PIN entry cleanly.
+                            it.copy(acting = false, actionError = null, pinStepOpen = true, pinInput = "")
+                        } else {
+                            it.copy(acting = false, actionError = t.message ?: "action_failed")
+                        }
+                    }
+                }
+        }
+    }
+
+    // ---- P8-5 pickup-PIN gate (server-driven: only a pin_required refusal opens it) ----
+
+    /** PIN entry filtered to the 6 digits the server accepts. */
+    fun setPinInput(raw: String) =
+        _state.update { it.copy(pinInput = raw.filter { c -> c.isDigit() }.take(6)) }
+
+    fun dismissPinStep() =
+        _state.update { it.copy(pinStepOpen = false, pinInput = "") }
+
+    /** CONFIRM the PIN: POST /start {"pin":"..."}; a wrong pin answers 403 pin_invalid VERBATIM. */
+    fun confirmStartPin() {
+        val ride = _state.value.activeRide ?: return
+        val pin = _state.value.pinInput.trim()
+        if (_state.value.acting || pin.isEmpty()) return
+        _state.update { it.copy(acting = true, actionError = null) }
+        viewModelScope.launch {
+            driver.startWithPin(ride.id, pin)
+                .onSuccess { updated ->
+                    _state.update {
+                        it.copy(
+                            acting = false,
+                            activeRide = updated,
+                            pinStepOpen = false,
+                            pinInput = "",
+                        )
+                    }
+                    syncPingLoop()
+                }
+                .onFailure { t ->
+                    _state.update { it.copy(acting = false, actionError = t.message ?: "start_failed") }
                 }
         }
     }
@@ -187,6 +275,7 @@ class DriverViewModel @Inject constructor(
                 .onFailure { t ->
                     _state.update { it.copy(acting = false, actionError = t.message ?: "cancel_failed") }
                 }
+            syncPingLoop()
         }
     }
 
@@ -299,5 +388,146 @@ class DriverViewModel @Inject constructor(
                 }
                 _state.update { it.copy(activeRide = active) }
             }
+        syncPingLoop()
+    }
+
+    /**
+     * P8-5 mid-trip position ping: while the active ride is IN_PROGRESS the app pings
+     * POST /v1/driver/rides/{id}/position every [PING_INTERVAL_MS]; the SERVER owns the
+     * corridor math and appends ride.route_deviation to the admin timeline. HONEST v1:
+     * the position is the duty constant (MapConfig.DEFAULT_CENTER, the same position the
+     * duty toggle already stores) - real GPS fixes land with the location-permission
+     * work. The verdict surfaces as a localized notice on the trip card.
+     */
+    private fun syncPingLoop() {
+        val inProgress = _state.value.activeRide?.status == "IN_PROGRESS"
+        if (inProgress && pingJob?.isActive != true) {
+            pingJob = viewModelScope.launch {
+                while (isActive) {
+                    val ride = _state.value.activeRide ?: break
+                    if (ride.status != "IN_PROGRESS") break
+                    driver.sendPosition(ride.id, MapConfig.DEFAULT_CENTER_LAT, MapConfig.DEFAULT_CENTER_LNG)
+                        .onSuccess { verdict ->
+                            _state.update { it.copy(deviationNotice = verdict.deviation) }
+                        }
+                    delay(PING_INTERVAL_MS)
+                }
+            }
+        } else if (!inProgress && pingJob != null) {
+            pingJob?.cancel()
+            pingJob = null
+            _state.update { it.copy(deviationNotice = false) }
+        }
+    }
+
+    // ---- P8-5 chat + share on the active trip ----
+
+    /** Chat section opened: seed history, start the live socket on the SERVER ride id. */
+    fun openChat() {
+        val ride = _state.value.activeRide ?: return
+        if (_state.value.chatOpen) return
+        _state.update { it.copy(chatOpen = true, chatError = null) }
+        loadTranscript(ride.id)
+        startChatSocket(ride.id)
+    }
+
+    fun closeChat() {
+        chatSocketJob?.cancel()
+        chatSocketJob = null
+        _state.update { it.copy(chatOpen = false, chatLive = false) }
+    }
+
+    /** Input capped at 500 CODE POINTS as the driver types (server round-42 bound). */
+    fun setChatInput(raw: String) =
+        _state.update { it.copy(chatInput = BookingUiMapper.truncateCodePoints(raw, 500)) }
+
+    /** SEND via REST; the WS push of the same seq is absorbed by the merge. */
+    fun sendChat() {
+        val ride = _state.value.activeRide ?: return
+        val body = _state.value.chatInput.trim()
+        if (body.isEmpty() || _state.value.chatSending) return
+        _state.update { it.copy(chatSending = true, chatError = null) }
+        viewModelScope.launch {
+            chat.send(ride.id, body)
+                .onSuccess { msg ->
+                    _state.update {
+                        it.copy(
+                            chatSending = false,
+                            chatInput = "",
+                            chatMessages = BookingUiMapper.mergeChat(it.chatMessages, listOf(msg)),
+                        )
+                    }
+                }
+                .onFailure { t ->
+                    _state.update {
+                        it.copy(chatSending = false, chatError = t.message ?: "chat_send_failed")
+                    }
+                }
+        }
+    }
+
+    /** SHARE mint (idempotent): the public PII-free snapshot link (rider AND driver). */
+    fun mintShare() {
+        val ride = _state.value.activeRide ?: return
+        if (_state.value.shareBusy) return
+        _state.update { it.copy(shareBusy = true, shareError = null) }
+        viewModelScope.launch {
+            chat.mintShare(ride.id)
+                .onSuccess { minted ->
+                    _state.update {
+                        it.copy(
+                            shareBusy = false,
+                            shareToken = minted.shareToken,
+                            shareUrl = BookingUiMapper.shareUrl(apiBaseUrl, minted.shareToken),
+                        )
+                    }
+                }
+                .onFailure { t ->
+                    _state.update { it.copy(shareBusy = false, shareError = t.message ?: "share_failed") }
+                }
+        }
+    }
+
+    private fun loadTranscript(serverRideId: String) {
+        viewModelScope.launch {
+            chat.transcript(serverRideId)
+                .onSuccess { t ->
+                    _state.update {
+                        it.copy(chatMessages = BookingUiMapper.mergeChat(it.chatMessages, t.messages))
+                    }
+                }
+        }
+    }
+
+    /** Live read path (reconnect + exact after=lastSeq replay; same loop as the rider). */
+    private fun startChatSocket(serverRideId: String) {
+        chatSocketJob?.cancel()
+        chatSocketJob = viewModelScope.launch {
+            while (isActive) {
+                chatSocket.frames(serverRideId, after = lastChatSeq()).collect { frame ->
+                    if (frame is ChatFrame.Message) {
+                        _state.update {
+                            it.copy(
+                                chatLive = true,
+                                chatMessages = BookingUiMapper.mergeChat(
+                                    it.chatMessages,
+                                    listOf(frame.message),
+                                ),
+                            )
+                        }
+                    }
+                }
+                _state.update { it.copy(chatLive = false) }
+                if (!isActive) return@launch
+                delay(3_000)
+            }
+        }
+    }
+
+    private fun lastChatSeq(): Long = _state.value.chatMessages.maxOfOrNull { it.seq } ?: 0L
+
+    companion object {
+        /** Mid-trip ping cadence (30s) - well inside the server's poll window. */
+        const val PING_INTERVAL_MS = 30_000L
     }
 }

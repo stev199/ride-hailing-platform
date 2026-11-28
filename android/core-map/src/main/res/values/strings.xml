@@ -167,4 +167,37 @@
     <string name="active_status_CANCELLED">Cancelled</string>
     <string name="active_trip_open">Open trip</string>
     <string name="trip_screen_close">Back to trips and booking</string>
+    <!-- P8-5 live-trip comms: pickup PIN, chat, share (rider) -->
+    <string name="trip_pin_display">Pickup PIN: %1$s</string>
+    <string name="trip_pin_note">Show this PIN to the driver - they enter it to start the trip.</string>
+    <string name="trip_chat_action">Chat with the driver</string>
+    <string name="trip_chat_title">Trip chat</string>
+    <string name="trip_chat_empty">No messages yet</string>
+    <string name="trip_chat_hint">Message</string>
+    <string name="trip_chat_send">Send</string>
+    <string name="trip_chat_close">Close chat</string>
+    <string name="trip_chat_error">Chat error: %1$s</string>
+    <string name="trip_chat_reconnecting">Reconnecting to live chat - sending still works</string>
+    <string name="trip_chat_me">You</string>
+    <string name="trip_chat_driver">Driver</string>
+    <string name="trip_share_action">Share trip status</string>
+    <string name="trip_share_busy">Minting link...</string>
+    <string name="trip_share_note">Anyone with this link sees the PII-free trip status.</string>
+    <string name="trip_share_error">Share error: %1$s</string>
+    <!-- P8-5 live-trip comms: PIN gate, chat, deviation (driver) -->
+    <string name="driver_deviation_notice">Route deviation flagged - ops can see this trip.</string>
+    <string name="driver_pin_title">Enter the rider\'s pickup PIN to start</string>
+    <string name="driver_pin_hint">6-digit PIN</string>
+    <string name="driver_pin_confirm">Start trip</string>
+    <string name="driver_pin_dismiss">Back</string>
+    <string name="driver_chat_action">Chat with the rider</string>
+    <string name="driver_chat_title">Trip chat</string>
+    <string name="driver_chat_empty">No messages yet</string>
+    <string name="driver_chat_hint">Message</string>
+    <string name="driver_chat_send">Send</string>
+    <string name="driver_chat_close">Close chat</string>
+    <string name="driver_chat_error">Chat error: %1$s</string>
+    <string name="driver_chat_reconnecting">Reconnecting to live chat - sending still works</string>
+    <string name="driver_chat_me">You</string>
+    <string name="driver_chat_rider">Rider</string>
 </resources>

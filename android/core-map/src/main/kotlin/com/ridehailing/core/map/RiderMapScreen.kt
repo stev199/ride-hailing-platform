@@ -101,6 +101,12 @@ fun RiderMapScreen(
                             onReportDescription = bookingVm::setReportDescription,
                             onReportSubmit = bookingVm::submitReport,
                             onReportDismiss = bookingVm::dismissReportStep,
+                            // P8-5 live-trip comms
+                            onChatOpen = bookingVm::openChat,
+                            onChatClose = bookingVm::closeChat,
+                            onChatInput = bookingVm::setChatInput,
+                            onChatSend = bookingVm::sendChat,
+                            onShareTapped = bookingVm::mintShare,
                         )
                         // P8-4: back to the trips list + booking (one trip screen at a time).
                         OutlinedButton(

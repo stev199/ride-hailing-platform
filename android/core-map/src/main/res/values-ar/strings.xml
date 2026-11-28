@@ -167,4 +167,37 @@
     <string name="active_status_CANCELLED">ملغاة</string>
     <string name="active_trip_open">فتح الرحلة</string>
     <string name="trip_screen_close">العودة إلى الرحلات والحجز</string>
+    <!-- P8-5 تواصل الرحلة: رمز الدخول والدردشة والمشاركة (الراكب) -->
+    <string name="trip_pin_display">رمز الالتقاط: %1$s</string>
+    <string name="trip_pin_note">أظهر هذا الرمز للسائق - يدخله لبدء الرحلة.</string>
+    <string name="trip_chat_action">الدردشة مع السائق</string>
+    <string name="trip_chat_title">دردشة الرحلة</string>
+    <string name="trip_chat_empty">لا رسائل بعد</string>
+    <string name="trip_chat_hint">رسالة</string>
+    <string name="trip_chat_send">إرسال</string>
+    <string name="trip_chat_close">إغلاق الدردشة</string>
+    <string name="trip_chat_error">خطأ في الدردشة: %1$s</string>
+    <string name="trip_chat_reconnecting">إعادة الاتصال بالدردشة المباشرة - الإرسال يعمل</string>
+    <string name="trip_chat_me">أنت</string>
+    <string name="trip_chat_driver">السائق</string>
+    <string name="trip_share_action">مشاركة حالة الرحلة</string>
+    <string name="trip_share_busy">جارٍ إنشاء الرابط...</string>
+    <string name="trip_share_note">أي شخص لديه هذا الرابط يرى حالة الرحلة دون بيانات شخصية.</string>
+    <string name="trip_share_error">خطأ في المشاركة: %1$s</string>
+    <!-- P8-5 تواصل الرحلة: رمز الدخول والدردشة والانحراف (السائق) -->
+    <string name="driver_deviation_notice">تم الإبلاغ عن انحراف المسار - العمليات ترى هذه الرحلة.</string>
+    <string name="driver_pin_title">أدخل رمز الالتقاط الخاص بالراكب للبدء</string>
+    <string name="driver_pin_hint">رمز من 6 أرقام</string>
+    <string name="driver_pin_confirm">بدء الرحلة</string>
+    <string name="driver_pin_dismiss">رجوع</string>
+    <string name="driver_chat_action">الدردشة مع الراكب</string>
+    <string name="driver_chat_title">دردشة الرحلة</string>
+    <string name="driver_chat_empty">لا رسائل بعد</string>
+    <string name="driver_chat_hint">رسالة</string>
+    <string name="driver_chat_send">إرسال</string>
+    <string name="driver_chat_close">إغلاق الدردشة</string>
+    <string name="driver_chat_error">خطأ في الدردشة: %1$s</string>
+    <string name="driver_chat_reconnecting">إعادة الاتصال بالدردشة المباشرة - الإرسال يعمل</string>
+    <string name="driver_chat_me">أنت</string>
+    <string name="driver_chat_rider">الراكب</string>
 </resources>
