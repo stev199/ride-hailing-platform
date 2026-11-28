@@ -260,4 +260,53 @@ fun Route.driverRoutes(service: AuthService, rides: RideService) {
             actionResult(call, rides.driverAction(driver, call.parameters["id"] ?: "", RideStatus.COMPLETED))
         }
     }
+    // P8-5c: driver position ping mid-trip -> server-side route-deviation check.
+    post("/v1/driver/rides/{id}/position") {
+        call.withUser(service) { driver ->
+            val id = call.parameters["id"] ?: ""
+            when (val body = call.decodePositionBody()) {
+                is DriverPositionBody.Bad ->
+                    call.respond(HttpStatusCode.BadRequest, err("invalid_body", body.message))
+                is DriverPositionBody.Ok -> when (val r = rides.checkDeviation(driver, id, body.lat, body.lon)) {
+                    is RideService.DeviationResult.Error ->
+                        call.respond(HttpStatusCode.fromValue(r.status), err(r.code, "Position refused: ${r.code}"))
+                    is RideService.DeviationResult.Checked -> call.respond(
+                        HttpStatusCode.OK,
+                        DriverPositionDto(deviation = r.deviating, distanceKm = r.distanceKm, thresholdKm = r.thresholdKm),
+                    )
+                }
+            }
+        }
+    }
 }
+
+/** P8-5c position-ping body shapes. */
+private sealed class DriverPositionBody {
+    data class Ok(val lat: Double, val lon: Double) : DriverPositionBody()
+    data class Bad(val message: String) : DriverPositionBody()
+}
+
+private suspend fun io.ktor.server.application.ApplicationCall.decodePositionBody(): DriverPositionBody {
+    val raw = receiveText()
+    if (raw.isBlank()) return DriverPositionBody.Bad("position body must be a JSON object with lat and lon")
+    val obj = try {
+        Json.parseToJsonElement(raw)
+    } catch (_: Exception) {
+        return DriverPositionBody.Bad("position body must be a JSON object with lat and lon")
+    }
+    if (obj !is JsonObject) return DriverPositionBody.Bad("position body must be a JSON object with lat and lon")
+    val lat = (obj["lat"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()
+        ?: return DriverPositionBody.Bad("lat is required and must be a number")
+    val lon = (obj["lon"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()
+        ?: return DriverPositionBody.Bad("lon is required and must be a number")
+    return DriverPositionBody.Ok(lat, lon)
+}
+
+@Serializable
+data class DriverPositionDto(
+    /** True when the reported position is beyond the corridor threshold (alert state). */
+    val deviation: Boolean,
+    /** Perpendicular distance from the pickup->dropoff corridor line, km (2-decimal). */
+    val distanceKm: Double,
+    val thresholdKm: Double,
+)

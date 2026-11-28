@@ -670,8 +670,86 @@ class RideService(
         return (1..6).map { rng.nextInt(10) }.joinToString("")
     }
 
+    /**
+     * P8-5c server-side route-deviation check (spec "route-deviation alerts"):
+     * the assigned driver posts a position mid-trip; the server measures the
+     * PERPENDICULAR distance from the pickup->dropoff corridor (great-circle
+     * haversine point-to-line via the local planar approximation - exact enough
+     * for a km-scale threshold, documented) and, beyond [DEVIATION_KM], appends
+     * the ride.route_deviation event (the admin trip timeline shows the trail;
+     * the rider-facing surface lands with the location work - honest scope).
+     *
+     * Stateless by design: every deviating post is audited (a trail, not a toggle)
+     * and the answer is truthful per post; no server state to seed or lose.
+     */
+    fun checkDeviation(driver: User, rideId: String, lat: Double, lon: Double): DeviationResult {
+        if (driver.role != Role.DRIVER) return DeviationResult.Error(403, "driver_role_required")
+        val ride = store.byId(rideId) ?: return DeviationResult.Error(404, "ride_not_found")
+        if (ride.driverId != driver.id) {
+            return if (ride.driverId == null) {
+                DeviationResult.Error(404, "ride_not_found")
+            } else {
+                DeviationResult.Error(403, "not_your_ride")
+            }
+        }
+        if (ride.status != RideStatus.IN_PROGRESS) {
+            return DeviationResult.Error(409, "deviation_not_allowed")
+        }
+        val distanceKm = corridorDistanceKm(ride, lat, lon)
+        val deviating = distanceKm > DEVIATION_KM
+        if (deviating) {
+            eventRecorder?.append(
+                "ride.route_deviation",
+                mapOf(
+                    "rideId" to rideId,
+                    "driverId" to driver.id,
+                    "distanceKm" to "%.2f".format(distanceKm),
+                ),
+            )
+        }
+        return DeviationResult.Checked(deviating = deviating, distanceKm = "%.2f".format(distanceKm).toDouble(), thresholdKm = DEVIATION_KM)
+    }
+
+    /**
+     * Perpendicular distance (km) from the pickup->dropoff corridor line to
+     * (lat, lon): planar approximation around the pickup point (equirectangular -
+     * lon scaled by cos(pickupLat)); exact enough for a 2 km threshold at city
+     * scale, which is all this v1 alert needs.
+     */
+    private fun corridorDistanceKm(ride: Ride, lat: Double, lon: Double): Double {
+        // Corridor endpoints in km relative to the pickup (x = lon * cos(lat), y = lat).
+        val latRad = Math.toRadians(ride.pickupLat)
+        val ax = 0.0
+        val ay = 0.0
+        val bx = Math.toRadians(ride.dropoffLon - ride.pickupLon) * kotlin.math.cos(latRad) * EARTH_KM
+        val by = Math.toRadians(ride.dropoffLat - ride.pickupLat) * EARTH_KM
+        val px = Math.toRadians(lon - ride.pickupLon) * kotlin.math.cos(latRad) * EARTH_KM
+        val py = Math.toRadians(lat - ride.pickupLat) * EARTH_KM
+        val abx = bx - ax
+        val aby = by - ay
+        val abLenSq = abx * abx + aby * aby
+        // Degenerate corridor (pickup == dropoff): the distance is the point's norm.
+        val t = if (abLenSq == 0.0) 0.0 else (((px - ax) * abx + (py - ay) * aby) / abLenSq).coerceIn(0.0, 1.0)
+        val cx = ax + t * abx
+        val cy = ay + t * aby
+        val dx = px - cx
+        val dy = py - cy
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
+
+    sealed class DeviationResult {
+        data class Checked(val deviating: Boolean, val distanceKm: Double, val thresholdKm: Double) : DeviationResult()
+        data class Error(val status: Int, val code: String) : DeviationResult()
+    }
+
     companion object {
         /** Platform cash account in the ledger (fees converge here; payout flow Phase 7). */
         const val PLATFORM_ACCOUNT = "platform"
+
+        /** P8-5c: corridor half-width beyond which a mid-trip position is a deviation (km). */
+        const val DEVIATION_KM = 2.0
+
+        /** Mean Earth radius (km) for the local planar approximation. */
+        private const val EARTH_KM = 6371.0088
     }
 }

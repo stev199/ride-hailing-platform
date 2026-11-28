@@ -1947,6 +1947,47 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /v1/driver/rides/{id}/position:
+    post:
+      operationId: driverPosition
+      description: >-
+        P8-5c server-side route-deviation check (spec "route-deviation alerts"):
+        the assigned driver posts a position MID-TRIP (IN_PROGRESS only, 409
+        deviation_not_allowed otherwise; 403 not_your_ride / role guards). The
+        server measures the perpendicular distance from the pickup->dropoff
+        corridor (local planar approximation - exact enough for a km threshold,
+        documented) and answers {deviation, distanceKm, thresholdKm}. Beyond the
+        2.0 km threshold the ride.route_deviation event is appended (the admin
+        trip timeline shows the trail). HONEST SCOPE: the rider-facing alert
+        surface lands with the location work; the event chain is the v1 record.
+      summary: Post a mid-trip position, get the deviation verdict
+      tags: [driver]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DriverPosition"
+      responses:
+        "200":
+          description: The deviation verdict (deviation true ALSO appends the audited event)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverPositionVerdict"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: deviation_not_allowed (the ride is not IN_PROGRESS)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/verification:
     post:
       operationId: submitVerification
@@ -3719,6 +3760,27 @@ components:
         dropoffName: { type: [string, "null"] }
         createdAtEpochSec: { type: integer, format: int64 }
         updatedAtEpochSec: { type: integer, format: int64 }
+    DriverPosition:
+      type: object
+      required: [lat, lon]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+    DriverPositionVerdict:
+      type: object
+      required: [deviation, distanceKm, thresholdKm]
+      properties:
+        deviation:
+          type: boolean
+          description: True beyond the corridor threshold (the audited ride.route_deviation event also fires).
+        distanceKm:
+          type: number
+          minimum: 0
+          description: Perpendicular distance from the pickup->dropoff corridor, 2-decimal km.
+        thresholdKm:
+          type: number
+          minimum: 0
+          description: The corridor half-width (2.0 km in v1, code-pinned).
     RideListDto:
       type: object
       required: [rides, limit, offset]

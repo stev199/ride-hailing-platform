@@ -267,6 +267,50 @@ class DriverDispatchTest {
     }
 
     @Test
+    fun `route-deviation check - corridor inside is silent, beyond threshold appends the event (P8-5c)`() {
+        val events = mutableListOf<String>()
+        val store = InMemoryRideStore()
+        val svc = service(events = events, store = store)
+        val ride = book(svc)
+        val driver = user(role = Role.DRIVER)
+        goOnline(svc, driver)
+        acceptOk(svc, driver, ride)
+        svc.driverAction(driver, ride.id, RideStatus.ARRIVED)
+        svc.driverAction(driver, ride.id, RideStatus.IN_PROGRESS, store.byId(ride.id)!!.pickupPin!!)
+
+        // Monaco booking: pickup (43.7384, 7.4246) -> dropoff (43.7543, 7.4312).
+        // Midpoint of the corridor: silent (no event, deviation false).
+        val midLat = (43.7384 + 43.7543) / 2
+        val midLon = (7.4246 + 7.4312) / 2
+        val inside = svc.checkDeviation(driver, ride.id, midLat, midLon) as RideService.DeviationResult.Checked
+        assertEquals(false, inside.deviating, "the corridor midpoint is not a deviation")
+        assertTrue("ride.route_deviation" !in events, "inside the corridor nothing is audited")
+
+        // 5 km east of the midpoint (~3.4 deg lon at this latitude... computed: 5km / (111.32*cos(lat)) deg).
+        val lonOffsetDeg = 5.0 / (111.32 * Math.cos(Math.toRadians(43.74)))
+        val far = svc.checkDeviation(driver, ride.id, midLat, midLon + lonOffsetDeg) as RideService.DeviationResult.Checked
+        assertEquals(true, far.deviating, "5 km off the corridor is a deviation")
+        assertTrue(far.distanceKm > 4.5 && far.distanceKm < 5.5, "the distance is honest, got ${far.distanceKm}")
+        assertEquals(RideService.DEVIATION_KM, far.thresholdKm)
+        assertTrue("ride.route_deviation" in events, "the deviation lands in the event chain (admin timeline)")
+
+        // Guards: wrong role 403, unassigned 404, non-IN_PROGRESS 409.
+        assertEquals(
+            RideService.DeviationResult.Error(403, "driver_role_required"),
+            svc.checkDeviation(user(role = Role.RIDER), ride.id, midLat, midLon),
+        )
+        assertEquals(
+            RideService.DeviationResult.Error(404, "ride_not_found"),
+            svc.checkDeviation(driver, "no-such-ride", midLat, midLon),
+        )
+        svc.driverAction(driver, ride.id, RideStatus.COMPLETED)
+        assertEquals(
+            RideService.DeviationResult.Error(409, "deviation_not_allowed"),
+            svc.checkDeviation(driver, ride.id, midLat, midLon),
+        )
+    }
+
+    @Test
     fun `driver cancel reason is required against a non-empty catalog, free text when empty (P8-1)`() {
         val svc = service()
         val ride = book(svc)
