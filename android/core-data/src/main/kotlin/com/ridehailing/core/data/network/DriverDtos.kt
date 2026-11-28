@@ -57,3 +57,7 @@ data class DriverRideListDto(
     val limit: Int,
     val offset: Int,
 )
+
+/** P8-5 body of POST /v1/driver/rides/{id}/position (mid-trip driver ping). */
+@Serializable
+data class DriverPositionRequestDto(val lat: Double, val lon: Double)

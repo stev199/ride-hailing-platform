@@ -85,6 +85,12 @@ data class RideDto(
      * rated yet). Only the ride DETAIL resolves it - the list keeps myRating null.
      */
     val myRating: MyRatingDto? = null,
+    /**
+     * P8-5 (additive nullable): the 6-digit pickup PIN, RIDER-ONLY and only on the
+     * ride DETAIL (the rider shows it to the driver; driver/admin DTOs never carry
+     * it). null when the ride predates V13 or the caller is not the rider.
+     */
+    val riderPickupPin: String? = null,
 )
 
 @Serializable

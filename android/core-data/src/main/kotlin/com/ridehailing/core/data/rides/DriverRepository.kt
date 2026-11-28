@@ -98,4 +98,35 @@ class DriverRepository @Inject constructor(
         }
         respondOrThrow(response).body<DriverRideDto>()
     }
+
+    /**
+     * P8-5 START with the pickup PIN: the {"pin":"..."} body is sent ONLY when a pin
+     * was collected - the legacy no-body start stays byte-identical. The flow is
+     * server-driven: a plain start on a pin-carrying ride answers 400 pin_required
+     * (the UI then shows the field); a wrong pin answers 403 pin_invalid. Errors
+     * surface VERBATIM (B-04).
+     */
+    suspend fun startWithPin(rideId: String, pin: String?): Result<DriverRideDto> = runCatching {
+        val response = http.post("/v1/rides/$rideId/start") {
+            header("Authorization", "Bearer ${bearer()}")
+            contentType(ContentType.Application.Json)
+            if (pin != null) setBody(com.ridehailing.core.data.network.StartPinRequestDto(pin))
+        }
+        respondOrThrow(response).body<DriverRideDto>()
+    }
+
+    /**
+     * P8-5 mid-trip position ping (IN_PROGRESS only; 409 deviation_not_allowed
+     * otherwise). The verdict is the server's own corridor math - a true [deviation]
+     * already appended the ride.route_deviation event to the admin timeline.
+     */
+    suspend fun sendPosition(rideId: String, lat: Double, lon: Double): Result<com.ridehailing.core.data.network.DriverPositionDto> =
+        runCatching {
+            val response = http.post("/v1/driver/rides/$rideId/position") {
+                header("Authorization", "Bearer ${bearer()}")
+                contentType(ContentType.Application.Json)
+                setBody(com.ridehailing.core.data.network.DriverPositionRequestDto(lat, lon))
+            }
+            respondOrThrow(response).body<com.ridehailing.core.data.network.DriverPositionDto>()
+        }
 }

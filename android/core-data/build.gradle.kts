@@ -62,6 +62,10 @@ dependencies {
     implementation("io.ktor:ktor-client-cio:2.3.12")
     implementation("io.ktor:ktor-client-logging:2.3.12")
     implementation("io.ktor:ktor-client-content-negotiation:2.3.12")
+    // P8-5: the self-hosted chat gateway is the app's first WebSocket consumer.
+    // Ktor 2.x: the client WS plugin ships in ktor-client-core (package
+    // io.ktor.client.plugins.websocket - SINGULAR); io.ktor:ktor-client-websockets
+    // is an EMPTY artifact in 2.x (only an Empty.class placeholder) - do not add it.
     implementation("io.ktor:ktor-serialization-kotlinx-json:2.3.12")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 

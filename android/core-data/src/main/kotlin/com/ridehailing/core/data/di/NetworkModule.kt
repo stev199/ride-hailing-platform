@@ -9,6 +9,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.ktor.client.HttpClient
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Module
@@ -27,14 +28,20 @@ object NetworkModule {
     @Provides
     @Singleton
     @ApiClient
-    fun httpClient(@ApplicationContext context: Context): HttpClient {
-        val baseUrl = try {
-            val field = Class.forName(context.packageName + ".BuildConfig")
-                .getDeclaredField("API_BASE_URL")
-            field.get(null) as? String
-        } catch (_: Exception) {
-            null
-        } ?: "http://10.0.2.2:8080"
-        return ApiClientFactory.create(baseUrl = baseUrl)
-    }
+    fun httpClient(@ApplicationContext context: Context): HttpClient =
+        ApiClientFactory.create(baseUrl = resolveBaseUrl(context))
+
+    /** P8-5: the same base URL, shared with the chat WS client (ws(s) upgrade + token). */
+    @Provides
+    @Singleton
+    @Named("apiBaseUrl")
+    fun apiBaseUrl(@ApplicationContext context: Context): String = resolveBaseUrl(context)
+
+    private fun resolveBaseUrl(context: Context): String = try {
+        val field = Class.forName(context.packageName + ".BuildConfig")
+            .getDeclaredField("API_BASE_URL")
+        field.get(null) as? String
+    } catch (_: Exception) {
+        null
+    } ?: "http://10.0.2.2:8080"
 }

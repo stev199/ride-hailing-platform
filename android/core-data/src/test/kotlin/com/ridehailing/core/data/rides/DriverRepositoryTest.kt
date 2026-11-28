@@ -207,4 +207,67 @@ class DriverRepositoryTest {
         assertEquals("cancel_reason_required", e.error.code)
         assertEquals("reason is required", e.error.message)
     }
+
+    @Test
+    fun p8_5_startWithPin_sendsTheBody_andParsesTheAck() = runBlocking {
+        signIn()
+        var sentBody: String? = null
+        responder = { _, _, body ->
+            sentBody = body
+            FakeResponse(200, rideDto("srv-9", "IN_PROGRESS"))
+        }
+        val r = repo(client()).startWithPin("srv-9", "123456")
+        assertTrue("got $r", r.isSuccess)
+        assertEquals("IN_PROGRESS", r.getOrThrow().status)
+        assertEquals("""{"pin":"123456"}""", sentBody)
+    }
+
+    @Test
+    fun p8_5_startWithoutPin_sendsNoBody_legacyBytePath() = runBlocking {
+        signIn()
+        var sentBody: String? = null
+        responder = { _, _, body ->
+            sentBody = body
+            FakeResponse(200, rideDto("srv-9", "IN_PROGRESS"))
+        }
+        val r = repo(client()).startWithPin("srv-9", null)
+        assertTrue("got $r", r.isSuccess)
+        assertEquals("", sentBody)
+    }
+
+    @Test
+    fun p8_5_start_pinGate_surfacesVerbatimServerErrors() = runBlocking {
+        signIn()
+        val d = repo(client())
+        responder = { _, _, _ ->
+            FakeResponse(400, """{"code":"pin_required","message":"pin is required"}""")
+        }
+        val first = d.startWithPin("srv-9", null)
+        assertTrue(first.isFailure)
+        assertEquals("pin_required", (first.exceptionOrNull() as ApiRequestException).error.code)
+        responder = { _, _, _ ->
+            FakeResponse(403, """{"code":"pin_invalid","message":"wrong pin"}""")
+        }
+        val second = d.startWithPin("srv-9", "000000")
+        assertTrue(second.isFailure)
+        assertEquals("pin_invalid", (second.exceptionOrNull() as ApiRequestException).error.code)
+    }
+
+    @Test
+    fun p8_5_positionPing_sendsCoordinates_andParsesTheVerdict() = runBlocking {
+        signIn()
+        var sentBody: String? = null
+        responder = { _, path, body ->
+            assertEquals("/v1/driver/rides/srv-9/position", path)
+            sentBody = body
+            FakeResponse(200, """{"deviation":true,"distanceKm":2.41,"thresholdKm":2.0}""")
+        }
+        val r = repo(client()).sendPosition("srv-9", lat = 43.75, lon = 7.43)
+        assertTrue("got $r", r.isSuccess)
+        val verdict = r.getOrThrow()
+        assertEquals(true, verdict.deviation)
+        assertEquals(2.41, verdict.distanceKm, 0.0)
+        assertEquals(2.0, verdict.thresholdKm, 0.0)
+        assertEquals("""{"lat":43.75,"lon":7.43}""", sentBody)
+    }
 }
