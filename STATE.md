@@ -454,3 +454,9 @@ Phase 6 remainder: P6-4 admin live map (todo).
 - WEB-VIEW directive (user): local smoke GREEN (round-34) + live-view CI run 46133144425 @ 71bebdc SUCCESS (round-36) = web-view verified at both tiers.
 - Nightly 46136563906 @ 97ad117: ALL android-nightly + screenshot cells FAILED on DriverLaunchInstrumentedTest "Settings tab never showed the login card after 3 taps" - the SAME test is GREEN in the forced run on the same sha (android-ui-driver) => nightly-cell-specific timing suspected; TRIAGE NEXT (P8 window).
 - Phase 8 STARTED: P8-1 cancellations backend DONE (c90ab4a; BACKLOG row updated, doing); android cancel-reason UI is the next task.
+
+## P8-1/P8-2 complete (2026-11-28): cancellations + ratings/tips/reports end-to-end
+
+- P8-1 DONE: backend c90ab4a (237 tests, gate-verified) + android e899da9 (99 tests, batch CI green); BACKLOG row done with honest scope (event-only reason persistence; instrumented reason-step cell = follow-up).
+- P8-2 DONE end-to-end: backend 3a8f063 (261 tests, api-contract green on the new paths) + clients 02dba6f (110 android + 62 admin-web tests, batch CI 46152212384 GREEN); rbac-fixture re-pinned 16->18 perms.
+- NEXT: P8-3 scheduled trips (backend scheduled-ride records + rider schedule card) per BACKLOG Phase 8; then P8-4 concurrent trips, P8-5 chat/share/PIN, P8-6 SOS, P8-7 support inbox. Nightly android cells red (driver launch taps race, cell-specific) still an open triage follow-up.
