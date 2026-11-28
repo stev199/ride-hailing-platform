@@ -37,6 +37,7 @@ covered by backend unit tests + the compose Playwright project, P0-C/D68).
 
 import os
 import threading
+import time
 
 import requests
 import schemathesis
@@ -534,6 +535,31 @@ def before_call(ctx, case, **kwargs):
         mode = getattr(getattr(getattr(case, "meta", None), "generation", None), "mode", None)
         if getattr(mode, "name", "") != "NEGATIVE":
             case.body = {**body, "city": "monaco", "rideType": "standard", "paymentMethod": "CASH"}
+    elif path == "/v1/scheduled-rides" and "pickupLat" in body:
+        # P8-3 (D49 parity, round-39 ST202): city/rideType are DATA (configured in
+        # the live bundle), not static schema enums - a pattern-valid unconfigured
+        # key ("a") is a designed 400 unknown_city/unknown_ride_type that the
+        # positive-acceptance phase cannot know about. Positive/coverage modes
+        # schedule the bootstrap city/rideType with CASH and a pickup inside the
+        # dispatch window (min lead 60s .. horizon 30d -> +1h is always valid);
+        # negative mode keeps the generated body so the designed 400s stay covered.
+        mode = getattr(getattr(getattr(case, "meta", None), "generation", None), "mode", None)
+        if getattr(mode, "name", "") != "NEGATIVE":
+            case.body = {
+                **body,
+                "city": "monaco",
+                "rideType": "standard",
+                "paymentMethod": "CASH",
+                "scheduledForEpochSec": int(time.time()) + 3600,
+            }
+    elif path == "/v1/scheduled-rides/{id}" and "scheduledForEpochSec" in body:
+        # P8-3 reschedule parity: the epoch is window-checked (min lead .. horizon),
+        # so a schema-valid 0 answers 400 scheduled_too_soon in positive mode.
+        # Positive/coverage cases get a pickup inside the window: a junk path id
+        # still answers the documented 404, a real stateful row stays editable.
+        mode = getattr(getattr(getattr(case, "meta", None), "generation", None), "mode", None)
+        if getattr(mode, "name", "") != "NEGATIVE":
+            case.body = {**body, "scheduledForEpochSec": int(time.time()) + 3600}
 
 
 
