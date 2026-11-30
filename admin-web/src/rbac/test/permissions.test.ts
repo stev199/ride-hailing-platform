@@ -9,9 +9,9 @@ const ROLES: Role[] = [
 ];
 
 describe('RBAC client mirror parity (Rbac.kt)', () => {
-  it('covers exactly the 8 roles x 20 perms of the backend matrix (P8-6 added SAFETY_READ/SAFETY_WRITE)', () => {
+  it('covers exactly the 8 roles x 22 perms of the backend matrix (P8-7 added SUPPORT_READ/SUPPORT_WRITE)', () => {
     expect(Object.keys(PERMISSIONS_BY_ROLE).sort()).toEqual([...ROLES].sort());
-    expect(ALL_PERMS).toHaveLength(20);
+    expect(ALL_PERMS).toHaveLength(22);
   });
 
   it('matches the pinned Rbac.kt fixture byte-for-byte (drift test)', () => {
@@ -45,6 +45,17 @@ describe('RBAC client mirror parity (Rbac.kt)', () => {
     for (const role of ['ADMIN_FINANCE', 'ADMIN_VERIFIER', 'ADMIN_READONLY'] as Role[]) {
       expect(can(role, Perm.SAFETY_READ), `${role} is blind to the safety queue`).toBe(false);
       expect(can(role, Perm.SAFETY_WRITE), `${role} is blind to the safety queue`).toBe(false);
+    }
+  });
+
+  it('support is an ops+support surface (P8-7, spec A-16 support center)', () => {
+    for (const role of ['ADMIN_SUPER', 'ADMIN_OPS', 'ADMIN_SUPPORT'] as Role[]) {
+      expect(can(role, Perm.SUPPORT_READ), `${role} reads the support inbox`).toBe(true);
+      expect(can(role, Perm.SUPPORT_WRITE), `${role} acts on the support inbox`).toBe(true);
+    }
+    for (const role of ['ADMIN_FINANCE', 'ADMIN_VERIFIER', 'ADMIN_READONLY'] as Role[]) {
+      expect(can(role, Perm.SUPPORT_READ), `${role} is blind to the support inbox`).toBe(false);
+      expect(can(role, Perm.SUPPORT_WRITE), `${role} is blind to the support inbox`).toBe(false);
     }
   });
 });

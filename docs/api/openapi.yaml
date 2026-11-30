@@ -21,6 +21,8 @@ tags:
     description: RBAC-gated admin operations (P1-3); every mutation is audited in the hash-chained event store.
   - name: config
     description: Signed config bundles (P1-5a) - public device serving + RBAC-gated admin read/patch.
+  - name: support
+    description: Support tickets with chat threads (P8-7) - participant self-service + RBAC-gated admin inbox with computed SLA timers.
 paths:
   /health:
     get:
@@ -2268,6 +2270,272 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/support/tickets:
+    get:
+      operationId: listMySupportTickets
+      description: >-
+        P8-7 support surface (spec: rider/driver support tickets w/ chat thread).
+        The caller's OWN tickets, newest first. D49 offset pagination (limit
+        1..500 default 25; 400 invalid_pagination otherwise).
+      summary: Own support tickets
+      tags: [support]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Own tickets, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createSupportTicket
+      description: >-
+        P8-7: open a support ticket. Any authenticated user (RIDER/DRIVER/ADMIN);
+        the first thread message (body) is REQUIRED - a ticket without a message
+        is an empty conversation. rideId is an OPTIONAL link; when set and unknown
+        the answer is 404 ride_not_found. Emits support.ticket_created. Value
+        rules: 400 invalid_category / invalid_subject (empty subject) /
+        subject_too_long (>200 code points) / message_required / message_too_long
+        (>500 code points).
+      summary: Open a support ticket
+      tags: [support]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportTicketCreateRequest"
+      responses:
+        "201":
+          description: Ticket created (OPEN) with the first message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketDetail"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: ride_not_found (the optional rideId links to no ride)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/support/tickets/{id}:
+    get:
+      operationId: getMySupportTicket
+      description: >-
+        One ticket with the full thread (oldest first). Creator-guarded: another
+        user's ticket is 403 not_your_ticket; unknown 404 ticket_not_found.
+        Admins reach the same shape via /v1/admin/support-tickets/{id}.
+      summary: Own support ticket thread
+      tags: [support]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Ticket + thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketDetail"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: not_your_ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: ticket_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/support/tickets/{id}/messages:
+    post:
+      operationId: replySupportTicket
+      description: >-
+        P8-7: post a thread message (creator or admin; 403 not_your_ticket
+        otherwise). A reply on a RESOLVED ticket is 409 ticket_resolved
+        (terminal). Inbox semantics: a participant reply on an ANSWERED ticket
+        re-opens it (status OPEN in the response); a value-refused body is 400
+        message_required / message_too_long. Emits support.ticket_message.
+      summary: Reply to a support ticket
+      tags: [support]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportMessageRequest"
+      responses:
+        "200":
+          description: Message posted; returns the ticket (possibly re-opened) + thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketDetail"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: not_your_ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: ticket_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: ticket_resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/admin/support-tickets:
+    get:
+      operationId: listSupportTickets
+      description: >-
+        P8-7 admin support inbox (spec admin §support). RBAC SUPPORT_READ
+        (ops+support+super, Rbac.kt). Optional status filter OPEN|ANSWERED|RESOLVED
+        (400 invalid_status) + D49 offset pagination.
+      summary: The support-ticket inbox
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [OPEN, ANSWERED, RESOLVED] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/admin/support-tickets/{id}:
+    get:
+      operationId: getSupportTicket
+      description: One ticket in full with its thread (SUPPORT_READ); 404 ticket_not_found.
+      summary: One support ticket (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Ticket + thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketDetail"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: ticket_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/support-tickets/{id}/messages:
+    post:
+      operationId: replySupportTicketAsAdmin
+      description: >-
+        Admin reply (SUPPORT_WRITE). The FIRST admin reply anchors the 24h
+        first-response SLA (OPEN -> ANSWERED, computed timer stops); further
+        replies keep the state. 400 message_required / message_too_long; 404
+        ticket_not_found; 409 ticket_resolved.
+      summary: Admin reply to a support ticket
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportMessageRequest"
+      responses:
+        "200":
+          description: Message posted (ANSWERED after the first admin reply)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketDetail"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: ticket_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: ticket_resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/admin/support-tickets/{id}/resolve:
+    post:
+      operationId: resolveSupportTicket
+      description: >-
+        (OPEN|ANSWERED) -> RESOLVED with a REQUIRED resolution (SUPPORT_WRITE;
+        audited support.ticket_resolved). 400 resolution_required /
+        resolution_too_long (1..500 code points); 409 ticket_resolved
+        (single-winner store guard); unknown 404 ticket_not_found.
+      summary: Resolve a support ticket
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportResolveRequest"
+      responses:
+        "200":
+          description: RESOLVED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportTicketDetail"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: ticket_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: ticket_resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /v1/verification:
     post:
       operationId: submitVerification
@@ -4152,6 +4420,94 @@ components:
             $ref: "#/components/schemas/SafetyIncident"
         limit: { type: integer, minimum: 1, maximum: 500 }
         offset: { type: integer, minimum: 0 }
+    SupportTicket:
+      type: object
+      description: >-
+        P8-7 support ticket. The SLA timer is COMPUTED, never stored:
+        firstResponseDueAtEpochSec = createdAt + 24h; firstResponseBreached is
+        true only while the ticket is unanswered (OPEN) past due.
+      required: [id, rideId, creatorId, creatorRole, category, subject, status, resolution, firstResponseAtEpochSec, firstResponseDueAtEpochSec, firstResponseBreached, resolvedAtEpochSec, createdAtEpochSec, updatedAtEpochSec]
+      properties:
+        id: { type: string, format: uuid }
+        rideId:
+          type: [string, 'null']
+          format: uuid
+          description: Optional link to the ride the ticket is about (null for account/billing issues)
+        creatorId: { type: string, format: uuid }
+        creatorRole: { type: string, enum: [RIDER, DRIVER, ADMIN_SUPER, ADMIN_OPS, ADMIN_SUPPORT, ADMIN_FINANCE, ADMIN_VERIFIER, ADMIN_READONLY] }
+        category: { type: string, enum: [ISSUE, LOST_ITEM, BILLING, SAFETY, OTHER] }
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 1..200 code points (surrogate pairs count once)
+        status: { type: string, enum: [OPEN, ANSWERED, RESOLVED] }
+        resolution: { type: [string, 'null'], maxLength: 500 }
+        firstResponseAtEpochSec:
+          type: [integer, 'null']
+          format: int64
+          description: First ADMIN reply time - the SLA anchor; null while unanswered
+        firstResponseDueAtEpochSec: { type: integer, format: int64 }
+        firstResponseBreached: { type: boolean }
+        resolvedAtEpochSec: { type: [integer, 'null'], format: int64 }
+        createdAtEpochSec: { type: integer, format: int64 }
+        updatedAtEpochSec: { type: integer, format: int64 }
+    SupportMessage:
+      type: object
+      required: [id, ticketId, senderId, senderRole, body, createdAtEpochSec]
+      properties:
+        id: { type: string, format: uuid }
+        ticketId: { type: string, format: uuid }
+        senderId: { type: string, format: uuid }
+        senderRole: { type: string, enum: [RIDER, DRIVER, ADMIN_SUPER, ADMIN_OPS, ADMIN_SUPPORT, ADMIN_FINANCE, ADMIN_VERIFIER, ADMIN_READONLY] }
+        body:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 1..500 code points (surrogate pairs count once)
+        createdAtEpochSec: { type: integer, format: int64 }
+    SupportTicketDetail:
+      type: object
+      description: Ticket + full thread (oldest first).
+      required: [ticket, messages]
+      properties:
+        ticket:
+          $ref: "#/components/schemas/SupportTicket"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupportMessage"
+    SupportTicketList:
+      type: object
+      required: [tickets, limit, offset]
+      properties:
+        tickets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupportTicket"
+        limit: { type: integer, minimum: 1, maximum: 500 }
+        offset: { type: integer, minimum: 0 }
+    SupportTicketCreateRequest:
+      type: object
+      required: [category, subject, body]
+      properties:
+        category: { type: string, enum: [ISSUE, LOST_ITEM, BILLING, SAFETY, OTHER] }
+        subject: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, minLength: 1, maxLength: 500 }
+        rideId:
+          type: string
+          format: uuid
+          description: Optional ride link; unknown ride -> 404 ride_not_found
+    SupportMessageRequest:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 500 }
+    SupportResolveRequest:
+      type: object
+      required: [resolution]
+      properties:
+        resolution: { type: string, minLength: 1, maxLength: 500 }
   responses:
     NotFound:
       description: Resource not found

@@ -29,6 +29,13 @@ import com.ridehailing.backend.auth.Role
  * so SAFETY_READ/SAFETY_WRITE go to ADMIN_OPS, ADMIN_SUPPORT and ADMIN_SUPER.
  * Finance/Verifier/Read-only do NOT see the safety queue. rbac-fixture pins the
  * matrix (18->20 perms) and must be re-pinned with the admin SafetyPage work.
+ *
+ * P8-7 RBAC choice (same decision style): the support inbox IS the SUPPORT
+ * center's home surface (spec A-16), and LOST_ITEM/operational tickets need ops
+ * triage too, so SUPPORT_READ/SUPPORT_WRITE go to ADMIN_SUPPORT, ADMIN_OPS and
+ * ADMIN_SUPER. Finance/Verifier/Read-only do NOT see the inbox. rbac-fixture
+ * pins the matrix (20->22 perms) and must be re-pinned with the admin
+ * SupportPage work.
  */
 enum class Perm {
     /** List/search/view any user. */
@@ -71,6 +78,10 @@ enum class Perm {
     SAFETY_READ,
     /** P8-6: acknowledge/resolve a safety incident (audited). */
     SAFETY_WRITE,
+    /** P8-7: read the support inbox (tickets + threads + SLA timers). */
+    SUPPORT_READ,
+    /** P8-7: reply to/resolve a support ticket (audited). */
+    SUPPORT_WRITE,
 }
 
 object Rbac {
@@ -90,12 +101,12 @@ object Rbac {
             Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.CONFIG_WRITE,
             Perm.MESH_READ, Perm.MESH_ADMIN, Perm.MONEY_READ, Perm.TRIPS_READ, Perm.TRIPS_WRITE,
             Perm.VERIFICATION_READ, Perm.VERIFICATION_WRITE, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
-            Perm.SAFETY_READ, Perm.SAFETY_WRITE,
+            Perm.SAFETY_READ, Perm.SAFETY_WRITE, Perm.SUPPORT_READ, Perm.SUPPORT_WRITE,
         ),
         Role.ADMIN_SUPPORT to setOf(
             Perm.USERS_READ, Perm.USERS_RESET_PASSWORD, Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ,
             Perm.TRIPS_READ, Perm.VERIFICATION_READ, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
-            Perm.SAFETY_READ, Perm.SAFETY_WRITE,
+            Perm.SAFETY_READ, Perm.SAFETY_WRITE, Perm.SUPPORT_READ, Perm.SUPPORT_WRITE,
         ),
         Role.ADMIN_FINANCE to setOf(
             Perm.USERS_READ, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.MONEY_READ, Perm.MONEY_WRITE,

@@ -40,6 +40,8 @@ import com.ridehailing.backend.rides.ratingRoutes
 import com.ridehailing.backend.rides.chatRoutes
 import com.ridehailing.backend.rides.safetyRoutes
 import com.ridehailing.backend.rides.adminSafetyRoutes
+import com.ridehailing.backend.support.supportRoutes
+import com.ridehailing.backend.support.adminSupportRoutes
 import com.ridehailing.backend.rides.chatWsRoutes
 import com.ridehailing.backend.rides.shareRoutes
 import com.ridehailing.backend.rides.adminReportRoutes
@@ -142,6 +144,15 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/admin/users/{id}/reset-password" to "POST",
     "/v1/admin/users/{id}/force-logout" to "POST",
     "/v1/admin/audit" to "GET",
+    // P8-7 support (templates documented for the registered-map contract; live paths
+    // answer via the allowFor/isKnownRoutePath parameterized rules below).
+    "/v1/support/tickets" to "GET, POST",
+    "/v1/support/tickets/{id}" to "GET",
+    "/v1/support/tickets/{id}/messages" to "POST",
+    "/v1/admin/support-tickets" to "GET",
+    "/v1/admin/support-tickets/{id}" to "GET",
+    "/v1/admin/support-tickets/{id}/messages" to "POST",
+    "/v1/admin/support-tickets/{id}/resolve" to "POST",
 )
 
 private fun allowFor(path: String): String = when {
@@ -194,6 +205,13 @@ private fun allowFor(path: String): String = when {
     // Exact resources (ST205 wants exactly the documented methods per resource).
     path == "/v1/verification" -> "POST"
     path == "/v1/verification/me" -> "GET"
+    // P8-7 support paths (endsWith actions must precede the generic resource rule).
+    path.startsWith("/v1/support/tickets/") && path.endsWith("/messages") -> "POST"
+    path.startsWith("/v1/support/tickets/") -> "GET"
+    path == "/v1/support/tickets" -> "GET, POST"
+    path.startsWith("/v1/admin/support-tickets/") && path.endsWith("/resolve") -> "POST"
+    path.startsWith("/v1/admin/support-tickets/") && path.endsWith("/messages") -> "POST"
+    path.startsWith("/v1/admin/support-tickets/") -> "GET"
     path.startsWith("/v1/admin/audit") -> "GET"
     else -> "GET, POST"
 }
@@ -218,6 +236,7 @@ private fun isKnownRoutePath(path: String): Boolean = when {
     path.startsWith("/v1/share/") -> true
     path.startsWith("/v1/scheduled-rides/") -> true
     path.startsWith("/v1/me/contacts") -> true
+    path.startsWith("/v1/support/") -> true
     path.startsWith("/v1/users/") -> true
     path.startsWith("/v1/driver/") -> true
     else -> false
@@ -249,6 +268,9 @@ class AuthGraph(
         com.ridehailing.backend.rides.InMemoryEmergencyContactStore(),
     val safetyStore: com.ridehailing.backend.rides.SafetyStore =
         com.ridehailing.backend.rides.InMemorySafetyStore(),
+    // P8-7 support tickets + threads (in-memory default, PG in defaultGraph).
+    val supportStore: com.ridehailing.backend.support.SupportStore =
+        com.ridehailing.backend.support.InMemorySupportStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
 ) {
     private val recorder = AuthService.EventChainRecorder { type, payload -> eventChain.append(type, payload) }
@@ -340,6 +362,13 @@ class AuthGraph(
         incidents = safetyStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
+
+    /** P8-7 support: tickets + chat threads + the admin inbox (computed SLA timers). */
+    val supportService = com.ridehailing.backend.support.SupportService(
+        tickets = supportStore,
+        rides = rideStore,
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
+    )
     val verification = com.ridehailing.backend.verification.VerificationService(
         store = verificationStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
@@ -429,6 +458,7 @@ fun defaultGraph(): AuthGraph {
         chatStore = com.ridehailing.backend.db.PgChatStore(connect),
         contactsStore = com.ridehailing.backend.db.PgEmergencyContactStore(connect),
         safetyStore = com.ridehailing.backend.db.PgSafetyStore(connect),
+        supportStore = com.ridehailing.backend.db.PgSupportStore(connect),
     )
 }
 
@@ -536,6 +566,9 @@ fun Application.module(
         schedulingConfigRoutes(auth.service, auth.config)
         riderLimitsConfigRoutes(auth.service, auth.config)
         scheduledRideRoutes(auth.service, auth.scheduledRideService)
+        // P8-7 support: participant tickets/threads + the admin inbox (SUPPORT_READ/WRITE).
+        supportRoutes(auth.service, auth.supportService)
+        adminSupportRoutes(auth.service, auth.supportService)
         if (testProfile) testRoutes(eventChain, configBundle, auth.devInbox)
         // Catch-all (registered LAST - earlier routes win at equal resolution quality):
         // Ktor answers 404 for a KNOWN path hit with an undeclared method, but the
