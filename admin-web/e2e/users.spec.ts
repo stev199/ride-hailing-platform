@@ -35,13 +35,22 @@ test.describe('users mutations (seeded ADMIN_SUPER/ADMIN_OPS session)', () => {
     await expect(page.getByTestId('user-action-panel')).toBeVisible();
   });
 
-  test('ban presets BANNED_TEMP and the edit round-trips the row', async ({ page }) => {
+  test('ban presets BANNED_TEMP, the reason gate blocks a reason-less ban, and the round-trip lands the row', async ({ page }) => {
     await mockApi(page, 'ADMIN_SUPER');
     await seedSession(page);
     await page.goto('/users');
     await page.getByTestId('user-ban-u3').click();
     await expect(page.getByTestId('user-action-panel')).toContainText('Edit user — Dan Driver');
     await expect(page.getByTestId('ua-status')).toHaveValue('BANNED_TEMP');
+    // P9-2 (r48a): the ban reason is REQUIRED - the client mirrors the server gate
+    // BEFORE the wire, so a reason-less submit never PATCHes and the panel shows the
+    // verbatim code instead of a success notice (this test originally submitted
+    // reason-less and went red in CI run 46431861092 for exactly that).
+    await page.getByTestId('user-action-submit').click();
+    await expect(page.getByTestId('user-action-error')).toContainText('ban_reason_required');
+    // With the reason filled the ban goes through and the row round-trips.
+    await page.getByTestId('ua-ban-reason').fill('Chargeback investigation');
+    await page.getByTestId('ua-ban-duration').fill('120');
     await page.getByTestId('user-action-submit').click();
     await expect(page.getByTestId('user-action-notice')).toContainText('User "Dan Driver" updated');
     const row = page.getByTestId('user-row').filter({ hasText: 'Dan Driver' });
