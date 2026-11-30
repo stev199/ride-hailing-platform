@@ -1,0 +1,284 @@
+package com.ridehailing.rider
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.room.Room
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ridehailing.core.data.db.AppDatabase
+import com.ridehailing.core.data.db.PlaceEntity
+import com.ridehailing.core.data.db.PLACE_SOURCE_RECENT
+import com.ridehailing.core.ui.R
+import com.ridehailing.rider.BuildConfig
+import com.ridehailing.test.storyboard.StoryboardRule
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * P8-6 safety e2e (rider side): register -> login -> CONTACTS manager on the settings
+ * tab (add a contact, the client mirror refuses a garbage phone locally, add a second
+ * one, cap surfaced) -> book -> SAFETY step on the trip card -> SOS arm->CONFIRM
+ * double-tap (the armed state must spell out what happens before the second tap) ->
+ * the honest sos_opened notice -> check-in I-am-OK (200, all-well notice) -> check-in
+ * I-need-help (201 CHECKIN_ALERT notice). B-04 honesty: the no-dispatch note is a
+ * first-class assertion - the UI MUST say no SMS/voice goes out. HONEST SCOPE: the
+ * admin-side ack/resolve of the created incidents is covered by the backend
+ * SafetyRoutes tests + the admin-web SafetyPage vitest; the contacts SNAPSHOT
+ * visibility for admins is the SAFETY_READ detail read (T-06) - backend-tested.
+ * Runs ONLY where the compose test stack (backend :8080) is reachable at
+ * 10.0.2.2:8080 - everywhere else it skips.
+ */
+@RunWith(AndroidJUnit4::class)
+class SafetyInstrumentedTest {
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule(order = 2)
+    val storyboard = StoryboardRule(app = "rider")
+
+    private fun backendReachable(): Boolean = runBlocking {
+        try {
+            val conn = URL(BuildConfig.API_BASE_URL.removeSuffix("/") + "/health")
+                .openConnection() as HttpURLConnection
+            conn.connectTimeout = 3_000
+            conn.readTimeout = 3_000
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Register (201) or reuse (409) - either way the login below then works. */
+    private fun registerRider(phone: String, password: String): Int = try {
+        val conn = URL(BuildConfig.API_BASE_URL.removeSuffix("/") + "/v1/auth/register")
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use {
+            it.write(
+                ("""{"displayName":"Safety Rider","password":"$password","phone":"$phone"}""")
+                    .toByteArray(),
+            )
+        }
+        conn.responseCode
+    } catch (_: Exception) {
+        -1
+    }
+
+    private fun seedPlaces() {
+        val context = composeRule.activity.applicationContext
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val now = System.currentTimeMillis()
+            runBlocking {
+                db.placeDao().upsert(
+                    PlaceEntity(
+                        placeId = "e2e-safety-harbor", name = "Harbor", lat = 43.7384, lng = 7.4246,
+                        source = PLACE_SOURCE_RECENT, lastUsedMs = now,
+                    ),
+                )
+                db.placeDao().upsert(
+                    PlaceEntity(
+                        placeId = "e2e-safety-airport", name = "Airport", lat = 43.7543, lng = 7.4312,
+                        source = PLACE_SOURCE_RECENT, lastUsedMs = now - 1,
+                    ),
+                )
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun nodeExists(tag: String): Boolean =
+        composeRule.onAllNodesWithTag(tag, useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+
+    private fun firstNodeText(tag: String): String =
+        composeRule.onAllNodesWithTag(tag, useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .firstOrNull()
+            ?.config
+            ?.getOrNull(SemanticsProperties.Text)
+            ?.joinToString("")
+            ?: ""
+
+    private fun instrumentedArg(key: String): String? =
+        androidx.test.platform.app.InstrumentationRegistry.getArguments().getString(key)
+
+    @Test
+    fun contactsSosAndCheckinOnABookedRide() {
+        storyboard.step("Precondition: backend compose stack reachable") {
+            org.junit.Assume.assumeTrue(
+                "backend 10.0.2.2:8080 not reachable - skip (no test stack)",
+                backendReachable(),
+            )
+        }
+
+        val phone = instrumentedArg("e2ePhone") ?: "+37760000012"
+        val password = instrumentedArg("e2ePassword") ?: "safety-e2e-pass-42"
+
+        storyboard.step("Seed local places + register rider") {
+            seedPlaces()
+            val code = registerRider(phone, password)
+            org.junit.Assert.assertTrue(
+                "register refused (code=$code, 201/409 expected)",
+                code == 201 || code == 409,
+            )
+        }
+
+        storyboard.step("Login via the settings card") {
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+                .performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("login_identifier").performTextReplacement(phone)
+            composeRule.onNodeWithTag("login_password").performTextReplacement(password)
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("login_submit", useUnmergedTree = true)
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            val deadline = System.currentTimeMillis() + 20_000
+            while (System.currentTimeMillis() < deadline) {
+                if (nodeExists("session_info")) break
+                if (nodeExists("login_error")) {
+                    org.junit.Assert.fail("login failed on-screen: '${firstNodeText("login_error")}'")
+                }
+                Thread.sleep(500)
+            }
+            if (!nodeExists("session_info")) {
+                org.junit.Assert.fail("no session card 20s after login; " +
+                    "login_error='${firstNodeText("login_error")}'")
+            }
+        }
+
+        storyboard.step("Contacts manager: add, mirror-refuse, add again") {
+            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("contacts_title") }
+            composeRule.onNodeWithTag("contacts_name", useUnmergedTree = true)
+                .performTextReplacement("E2E Mama")
+            composeRule.onNodeWithTag("contacts_phone", useUnmergedTree = true)
+                .performTextReplacement("+37760000442")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("contacts_add", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                firstNodeText("contacts_row_name_0").contains("E2E Mama")
+            }
+            // Client mirror: a garbage phone is refused LOCALLY (server never sees it).
+            composeRule.onNodeWithTag("contacts_name", useUnmergedTree = true)
+                .performTextReplacement("E2E Bro")
+            composeRule.onNodeWithTag("contacts_phone", useUnmergedTree = true)
+                .performTextReplacement("12ab")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("contacts_add", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                firstNodeText("contacts_error")
+                    .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.contacts_invalid_phone))
+            }
+            org.junit.Assert.assertTrue(
+                "mirror-refused contact must NOT reach the server",
+                !nodeExists("contacts_row_name_1"),
+            )
+            composeRule.onNodeWithTag("contacts_phone", useUnmergedTree = true)
+                .performTextReplacement("+37760000443")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("contacts_add", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                firstNodeText("contacts_row_name_1").contains("E2E Bro")
+            }
+            // The cap (5) is surfaced honestly next to the live count.
+            composeRule.onNodeWithTag("contacts_count", useUnmergedTree = true).assertIsDisplayed()
+        }
+
+        storyboard.step("Book Harbor -> Airport") {
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_home))
+                .performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("map_search").performTextReplacement("Harbor")
+            composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("map_result_e2e-safety-harbor") }
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("map_result_e2e-safety-harbor").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                firstNodeText("booking_pickup").contains("Harbor")
+            }
+            composeRule.onNodeWithTag("map_search").performTextReplacement("Airport")
+            composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("map_result_e2e-safety-airport") }
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("map_result_e2e-safety-airport").performClick()
+            composeRule.waitUntil(timeoutMillis = 30_000) { nodeExists("booking_book") }
+            composeRule.onNodeWithTag("booking_book").performScrollTo()
+            composeRule.onNodeWithTag("booking_book").performClick()
+            val bookDeadline = System.currentTimeMillis() + 30_000
+            var booked = false
+            while (System.currentTimeMillis() < bookDeadline) {
+                if (nodeExists("trip_status")) {
+                    booked = true
+                    break
+                }
+                if (nodeExists("booking_error")) {
+                    org.junit.Assert.fail("book failed on-screen: '${firstNodeText("booking_error")}'")
+                }
+                Thread.sleep(500)
+            }
+            if (!booked) org.junit.Assert.fail("no trip screen after book")
+        }
+
+        storyboard.step("Safety step opens with the B-04 no-dispatch disclosure") {
+            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_safety_open") }
+            composeRule.onNodeWithTag("trip_safety_open", useUnmergedTree = true).performScrollTo()
+            composeRule.onNodeWithTag("trip_safety_open", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("trip_safety_title") }
+            org.junit.Assert.assertTrue(
+                "the B-04 no-dispatch note must be visible when the safety step opens",
+                nodeExists("trip_safety_b04_note"),
+            )
+        }
+
+        storyboard.step("SOS: arm -> confirm (double-tap) -> honest opened notice") {
+            composeRule.onNodeWithTag("trip_sos_arm", useUnmergedTree = true).performScrollTo()
+            composeRule.onNodeWithTag("trip_sos_arm", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("trip_sos_confirm_note") }
+            composeRule.onNodeWithTag("trip_sos_confirm", useUnmergedTree = true).performScrollTo()
+            composeRule.onNodeWithTag("trip_sos_confirm", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                firstNodeText("trip_safety_notice")
+                    .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_sos_opened))
+            }
+        }
+
+        storyboard.step("Check-in OK: 200 all-well, no incident") {
+            composeRule.onNodeWithTag("trip_checkin_note", useUnmergedTree = true).performScrollTo()
+            composeRule.onNodeWithTag("trip_checkin_note", useUnmergedTree = true)
+                .performTextReplacement("All good here")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("trip_checkin_ok", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                firstNodeText("trip_safety_notice")
+                    .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_checkin_ok_notice))
+            }
+        }
+
+        storyboard.step("Check-in alert: 201 CHECKIN_ALERT opened") {
+            composeRule.onNodeWithTag("trip_checkin_alert", useUnmergedTree = true).performScrollTo()
+            composeRule.onNodeWithTag("trip_checkin_alert", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                firstNodeText("trip_safety_notice")
+                    .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_checkin_alert_notice))
+            }
+        }
+    }
+}

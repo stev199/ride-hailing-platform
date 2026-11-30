@@ -23,12 +23,16 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ridehailing.core.data.network.EmergencyContactDto
+import com.ridehailing.core.data.network.AuthRepository
 import com.ridehailing.core.data.safety.SafetyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -42,6 +46,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class ContactsViewModel @Inject constructor(
     private val safety: SafetyRepository,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     data class UiState(
@@ -63,6 +68,16 @@ class ContactsViewModel @Inject constructor(
 
     init {
         refresh()
+        // The card composes on the settings tab BEFORE login (auth_required error +
+        // retry is honest); when a session appears, reload automatically so the
+        // rider never has to tap retry right after signing in.
+        viewModelScope.launch {
+            auth.sessionFlow
+                .map { it.accessToken?.takeIf { token -> token.isNotEmpty() } }
+                .distinctUntilChanged()
+                .filter { it != null }
+                .collect { refresh() }
+        }
     }
 
     fun refresh() {
