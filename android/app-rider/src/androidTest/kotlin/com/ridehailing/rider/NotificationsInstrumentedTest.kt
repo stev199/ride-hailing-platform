@@ -351,8 +351,12 @@ class NotificationsInstrumentedTest {
             composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
                 .performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("notif_reload", useUnmergedTree = true).performScrollTo()
-            composeRule.onNodeWithTag("notif_reload", useUnmergedTree = true).performClick()
+            // The settings pane has NO scrollable ancestor (run 46491544699: performScrollTo
+            // died "no parent layout with a Scroll SemanticsAction") - the plain Column
+            // composes every card even off-screen, so dispatch the OnClick semantics
+            // action directly: no hit-testing, no scroll needed.
+            composeRule.onNodeWithTag("notif_reload", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.OnClick)
             val deadline = System.currentTimeMillis() + 15_000
             var title: String? = null
             var body: String? = null
