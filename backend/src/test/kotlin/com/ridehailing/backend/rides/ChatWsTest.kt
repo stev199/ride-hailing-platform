@@ -141,6 +141,47 @@ class ChatWsTest {
         }
     }
 
+    @Test
+    fun `banned rider's still-valid token closes the WS upgrade 4401 - the P9-2 refusal pin`() {
+        // P9-2 remainder ("WS-connect refusal"): the r48a currentUser contract already
+        // answers null for every banned status, so BOTH live surfaces (chat + the
+        // notifications WS, same guard shape) refuse the upgrade with 4401 - no kill
+        // frame needed in the honest v1. This pin makes that refusal a tested promise:
+        // a token minted BEFORE the ban is still cryptographically valid, and the
+        // upgrade must still close 4401.
+        val graph = AuthGraph()
+        val rider = createUserIn(graph, "33640000207", Role.RIDER)
+        val ride = seedRide(graph, rider, createUserIn(graph, "33640000208", Role.DRIVER))
+        runBlocking {
+            testApplication {
+                application { module(testProfile = false, auth = graph) }
+                val client = createClient { install(WebSockets) }
+                val riderToken = client.getToken("33640000207")
+                // Ban the rider mid-session (r48a shape: reason + future until).
+                graph.users.update(
+                    rider.copy(
+                        status = UserStatus.BANNED_TEMP,
+                        bannedReason = "fraud",
+                        bannedUntilEpochSec = 4_102_444_800L,
+                    ),
+                )
+                var code = 0
+                try {
+                    client.webSocket(
+                        method = HttpMethod.Get,
+                        host = "localhost",
+                        path = "/v1/ws/chat/${ride.id}?token=$riderToken",
+                    ) {
+                        code = (closeReason.await()?.code ?: 0).toInt()
+                    }
+                } catch (_: Exception) {
+                    // Engines may surface the close as an exception - the assertion below decides.
+                }
+                assertTrue(code == 4401, "banned rider's valid token must close 4401, got $code")
+            }
+        }
+    }
+
     /** Password login for the seeded user (same graph-backed server). */
     private suspend fun HttpClient.getToken(identifier: String): String {
         val res: HttpResponse = post("/v1/auth/login/password") {
