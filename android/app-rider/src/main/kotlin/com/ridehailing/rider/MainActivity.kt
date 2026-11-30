@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import com.ridehailing.core.map.ContactsCard
 import com.ridehailing.core.map.FaqCard
 import com.ridehailing.core.map.LegalCard
+import com.ridehailing.core.map.NotificationsCard
 import com.ridehailing.core.map.OfflineMapCard
 import com.ridehailing.core.map.PlacesCard
 import com.ridehailing.core.map.SupportCard
@@ -85,6 +86,8 @@ class MainActivity : ComponentActivity() {
                                     SupportCard()
                                     FaqCard()
                                     LegalCard()
+                                    // P9-1: notification inbox + preference center.
+                                    NotificationsCard()
                                 }
                             },
                         )

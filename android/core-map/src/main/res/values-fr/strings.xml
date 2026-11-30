@@ -276,4 +276,26 @@
     <string name="legal_title">Résumé juridique</string>
     <string name="legal_body">Ce service de VTC auto-hébergé conserve votre compte (numéro de téléphone), l\'historique des courses, le registre du portefeuille, les tickets de support et - uniquement si vous déclenchez un SOS - l\'instantané de vos contacts d\'urgence. Les traces de localisation des courses sont conservées pour l\'exploitation du service et la sécurité. Pour toute demande d\'accès ou de suppression, contactez l\'opérateur via les tickets de support.</string>
     <string name="legal_parked_note">Les documents juridiques pilotés par le serveur ne sont pas construits - ce résumé statique v1 est la seule surface juridique de l\'application.</string>
+    <!-- P9-1 boîte de réception des notifications + centre de préférences -->
+    <string name="notif_title">Notifications</string>
+    <string name="notif_unread">%1$d non lues</string>
+    <string name="notif_empty">Rien pour le moment - les mises à jour de course, le chat, les réponses du support et les suivis sécurité arriveront ici.</string>
+    <string name="notif_cat_rides">Courses</string>
+    <string name="notif_cat_chat">Chat</string>
+    <string name="notif_cat_support">Support</string>
+    <string name="notif_cat_safety">Sécurité</string>
+    <string name="notif_read_one">Marquer comme lue</string>
+    <string name="notif_read_done">Marquée comme lue.</string>
+    <string name="notif_mark_all">Tout marquer comme lu</string>
+    <string name="notif_marked">%1$d notifications marquées comme lues.</string>
+    <string name="notif_reload">Recharger</string>
+    <string name="notif_prefs_title">Préférences de notification</string>
+    <string name="notif_quiet_hint">Les heures creuses coupent seulement la poussée en direct - chaque notification reste enregistrée et apparaît dans cette boîte.</string>
+    <string name="notif_quiet_start">Début des heures creuses (0-23)</string>
+    <string name="notif_quiet_end">Fin des heures creuses (0-23)</string>
+    <string name="notif_prefs_save">Enregistrer les préférences</string>
+    <string name="notif_prefs_saved">Préférences enregistrées.</string>
+    <string name="notif_invalid_categories">Choisissez au moins une catégorie de notification.</string>
+    <string name="notif_invalid_quiet_hours">Les heures creuses doivent être des entiers entre 0 et 23.</string>
+    <string name="notif_error">Erreur de notifications : %1$s</string>
 </resources>

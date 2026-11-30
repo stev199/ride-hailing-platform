@@ -11,6 +11,7 @@ import com.ridehailing.core.data.outbox.OutboxRepository
 import com.ridehailing.core.data.prefs.ThemeStore
 import com.ridehailing.core.map.DriverMapScreen
 import com.ridehailing.core.map.MapConfig
+import com.ridehailing.core.map.NotificationsCard
 import androidx.compose.foundation.layout.Column
 import com.ridehailing.core.map.OfflineMapCard
 import com.ridehailing.core.map.PlacesCard
@@ -79,6 +80,8 @@ class MainActivity : ComponentActivity() {
                                     // P8-7: support tickets are creator-scoped server-side -
                                     // the same role-agnostic card serves the driver app.
                                     SupportCard()
+                                    // P9-1: notification inbox + preference center.
+                                    NotificationsCard()
                                 }
                             },
                         )

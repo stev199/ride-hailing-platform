@@ -276,4 +276,26 @@
     <string name="legal_title">الملخص القانوني</string>
     <string name="legal_body">تحفظ خدمة النقل هذه المستضافة ذاتيًا حسابك (رقم الهاتف)، وسجل الرحلات، وسجل المحفظة، وتذاكر الدعم، وعند إطلاق الاستغاثة فقط - لقطة جهات اتصالك الطارئة. تُحفظ مسارات موقع الرحلات لتشغيل الخدمة والسلامة. لطلبات الوصول أو الحذف تواصل مع المشغّل عبر تذاكر الدعم.</string>
     <string name="legal_parked_note">المستندات القانونية المُدارة من الخادم غير متوفرة بعد - هذا الملخص الثابت v1 هو السطح القانوني الوحيد في التطبيق.</string>
+    <!-- P9-1 صندوق الإشعارات ومركز التفضيلات -->
+    <string name="notif_title">الإشعارات</string>
+    <string name="notif_unread">%1$d غير مقروءة</string>
+    <string name="notif_empty">لا شيء هنا بعد - ستصل تحديثات الرحلات والدردشة وردود الدعم ومتابعات السلامة هنا.</string>
+    <string name="notif_cat_rides">الرحلات</string>
+    <string name="notif_cat_chat">الدردشة</string>
+    <string name="notif_cat_support">الدعم</string>
+    <string name="notif_cat_safety">السلامة</string>
+    <string name="notif_read_one">وضع علامة مقروء</string>
+    <string name="notif_read_done">تم وضع علامة مقروء.</string>
+    <string name="notif_mark_all">وضع علامة مقروء على الكل</string>
+    <string name="notif_marked">تم وضع علامة مقروء على %1$d إشعاراً.</string>
+    <string name="notif_reload">إعادة التحميل</string>
+    <string name="notif_prefs_title">تفضيلات الإشعارات</string>
+    <string name="notif_quiet_hint">ساعات الهدوء تقطع الدفع المباشر فقط - يبقى كل إشعار محفوظاً ويظهر في هذا الصندوق.</string>
+    <string name="notif_quiet_start">بداية ساعات الهدوء (0-23)</string>
+    <string name="notif_quiet_end">نهاية ساعات الهدوء (0-23)</string>
+    <string name="notif_prefs_save">حفظ التفضيلات</string>
+    <string name="notif_prefs_saved">تم حفظ التفضيلات.</string>
+    <string name="notif_invalid_categories">اختر فئة إشعارات واحدة على الأقل.</string>
+    <string name="notif_invalid_quiet_hours">يجب أن تكون ساعات الهدوء أعداداً صحيحة بين 0 و 23.</string>
+    <string name="notif_error">خطأ في الإشعارات: %1$s</string>
 </resources>

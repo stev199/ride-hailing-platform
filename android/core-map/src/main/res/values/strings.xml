@@ -276,4 +276,26 @@
     <string name="legal_title">Legal summary</string>
     <string name="legal_body">This self-hosted ride-hailing service stores your account (phone number), ride history, wallet ledger, support tickets and - only when you trigger SOS - the snapshot of your emergency contacts. Ride location traces are kept for service operation and safety. Contact the operator through support tickets for access or deletion requests.</string>
     <string name="legal_parked_note">Server-driven legal documents are not built yet - this static v1 summary is the only legal surface in the app.</string>
+    <!-- P9-1 notification inbox + preference center (settings card) -->
+    <string name="notif_title">Notifications</string>
+    <string name="notif_unread">%1$d unread</string>
+    <string name="notif_empty">Nothing here yet - ride updates, chat, support answers and safety follow-ups will land here.</string>
+    <string name="notif_cat_rides">Rides</string>
+    <string name="notif_cat_chat">Chat</string>
+    <string name="notif_cat_support">Support</string>
+    <string name="notif_cat_safety">Safety</string>
+    <string name="notif_read_one">Mark read</string>
+    <string name="notif_read_done">Marked as read.</string>
+    <string name="notif_mark_all">Mark all read</string>
+    <string name="notif_marked">%1$d notifications marked read.</string>
+    <string name="notif_reload">Reload</string>
+    <string name="notif_prefs_title">Notification preferences</string>
+    <string name="notif_quiet_hint">Quiet hours mute the live push only - every notification is still stored and shows in this inbox.</string>
+    <string name="notif_quiet_start">Quiet hours start (0-23)</string>
+    <string name="notif_quiet_end">Quiet hours end (0-23)</string>
+    <string name="notif_prefs_save">Save preferences</string>
+    <string name="notif_prefs_saved">Preferences saved.</string>
+    <string name="notif_invalid_categories">Pick at least one notification category.</string>
+    <string name="notif_invalid_quiet_hours">Quiet hours must be whole numbers between 0 and 23.</string>
+    <string name="notif_error">Notifications error: %1$s</string>
 </resources>
