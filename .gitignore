@@ -53,3 +53,8 @@ admin-web/dist/
 test-results/
 playwright-report/
 *.tsbuildinfo
+
+# --- secrets never land in the repo (belt-and-braces; live token lives OUTSIDE in tools/env.sh) ---
+scripts/.gh_token
+*.token
+.env.local
