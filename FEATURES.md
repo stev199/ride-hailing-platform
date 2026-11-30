@@ -23,7 +23,7 @@ Phase mapping follows the Part B delivery plan (0-11).
 | R-10 | P0 | Booking: pickup/dropoff, multi-stop, route preview, admin-configurable ride types, estimate with disclaimer, promo, payment method, notes | U,I,UI,E2E,S | 4 | todo | |
 | R-11 | P0 | Dispatch: specific-driver request or auto-dispatch (strategy/timeout/radius from config) | I,E2E | 4 | todo | |
 | R-12 | P0 | Live trip: driver tracking, ETA, in-app chat, trip share link, SOS, safety check-ins, pickup PIN, route-deviation alerts | U,I,UI,E2E,S | 8 | todo | |
-| R-13 | P0 | Call masking / VoIP between rider and driver | I,UI | 8 | todo | |
+| R-13 | P0 | Call masking / VoIP between rider and driver | I,UI | 8 | deferred | D76: documented skip for the self-hosted v1 stack (no carrier proxying, no coturn/WebRTC deployed - B-04 honesty); contact = in-app chat (P8-5) + support tickets (P8-7); may revisit via S-06 (P1, phase 11) only if coturn infra lands |
 | R-14 | P0 | Cancel with reasons + admin fee rules + free window; rating, tip, report issue, lost item, PDF receipt | U,I,UI,E2E | 8 | todo | |
 | R-15 | P0 | Trip history (filterable) + rebook | U,UI,S | 8 | todo | |
 | R-16 | P0 | Wallet: balance, top-up (voucher/cash agent/admin credit), send points/money by phone/username/QR, request money, history, PIN confirmation | U,I,UI,E2E | 7 | todo | |
