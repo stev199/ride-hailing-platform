@@ -275,4 +275,47 @@ class BanModerationTest {
         )
         assertEquals(HttpStatusCode.Created, plain.status)
     }
+
+    @Test
+    fun `float-encoded integer duration parses - ST202 B54GPm class (1_0 coerces, 1_5 stays 400)`() = withApp { client, graph ->
+        createAdminIn(graph, "33610000005", Role.ADMIN_SUPER)
+        val adminToken = client.getToken("33610000005", "admin-password-1")
+        client.registerRider("33620000005", "rider-pass-42")
+        val targetId = graph.users.findByPhone("33620000005")!!.id
+
+        // The EXACT wire body CI caught (api-contract run 46431861092 on e35b133, Test
+        // Case B54GPm): JSON Schema counts 1.0 as an integer instance, so this is
+        // schema-valid and must NOT 400 - the duration is silently ignored on a
+        // non-banning patch (r48e semantics: only BANNED_TEMP consumes a duration).
+        val ciCase = client.patchJson(
+            "/v1/admin/users/$targetId",
+            """{"banDurationMinutes":1.0,"status":"ACTIVE"}""",
+            adminToken,
+        )
+        assertEquals(HttpStatusCode.OK, ciCase.status, ciCase.bodyAsText())
+        assertEquals("ACTIVE", ciCase.json()["status"]!!.jsonPrimitive.content)
+        val until = ciCase.json()["bannedUntilEpochSec"]
+        assertTrue(until == null || until.toString() == "null", "no ban window on a non-banning patch, got $until")
+
+        // Coercion on the banning path: 2.0 minutes -> a REAL temp-ban window.
+        val ban = client.patchJson(
+            "/v1/admin/users/$targetId",
+            """{"status":"BANNED_TEMP","banReason":"fraud","banDurationMinutes":2.0}""",
+            adminToken,
+        )
+        assertEquals(HttpStatusCode.OK, ban.status, ban.bodyAsText())
+        assertEquals("BANNED_TEMP", ban.json()["status"]!!.jsonPrimitive.content)
+        val banUntil = ban.json()["bannedUntilEpochSec"]
+        assertTrue(banUntil != null && banUntil.toString() != "null", "2.0 coerced to a real window")
+
+        // A true fraction violates `type: integer` (schema-invalid) - the parse layer
+        // keeps refusing it, the 400 invalid_body mapping is the honest answer.
+        val frac = client.patchJson(
+            "/v1/admin/users/$targetId",
+            """{"banDurationMinutes":1.5,"status":"ACTIVE"}""",
+            adminToken,
+        )
+        assertEquals(HttpStatusCode.BadRequest, frac.status)
+        assertEquals("invalid_body", frac.errCode())
+    }
 }

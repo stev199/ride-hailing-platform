@@ -1,6 +1,7 @@
 package com.ridehailing.backend.rbac
 
 import com.ridehailing.backend.ErrorDto
+import com.ridehailing.backend.FloatCoercingLongSerializer
 import com.ridehailing.backend.auth.AuthService
 import com.ridehailing.backend.auth.Role
 import com.ridehailing.backend.auth.User
@@ -41,6 +42,10 @@ data class AdminPatchUserRequest(
     // P9-2 ban moderation (reason REQUIRED when the new status bans; duration
     // minutes for BANNED_TEMP only - the backend validates 1..525600).
     val banReason: String? = null,
+    // Float-coercing: JSON Schema counts 1.0 as an integer instance, so the fuzz can
+    // legally generate a float-encoded duration (ST202 B54GPm, run 46431861092) -
+    // a schema-valid request must never 400 in the parser (D77).
+    @Serializable(with = FloatCoercingLongSerializer::class)
     val banDurationMinutes: Long? = null,
 )
 
