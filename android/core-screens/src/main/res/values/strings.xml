@@ -6,6 +6,8 @@
     <string name="auth_password">Password</string>
     <string name="auth_signIn">Sign in</string>
     <string name="auth_signingIn">Signing in…</string>
+    <string name="auth_banned_title">Account banned</string>
+    <string name="auth_banned_appeal">You can contest this decision: sign in is refused, but you can file a support ticket with the category BAN_APPEAL (Settings → Support) once access is restored, or ask someone to file it on your behalf.</string>
     <string name="auth_session_title">Session</string>
     <string name="auth_signedInAs">Signed in as %1$s</string>
     <string name="auth_logOut">Log out</string>

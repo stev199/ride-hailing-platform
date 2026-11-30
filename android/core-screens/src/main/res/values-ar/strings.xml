@@ -6,6 +6,8 @@
     <string name="auth_password">كلمة المرور</string>
     <string name="auth_signIn">تسجيل الدخول</string>
     <string name="auth_signingIn">جارٍ تسجيل الدخول…</string>
+    <string name="auth_banned_title">تم حظر الحساب</string>
+    <string name="auth_banned_appeal">يمكنك الاعتراض على هذا القرار: تم رفض تسجيل الدخول، لكن يمكنك إنشاء تذكرة دعم من فئة BAN_APPEAL (الإعدادات ← الدعم) بعد استعادة الوصول، أو أن تطلب من شخص آخر ذلك نيابةً عنك.</string>
     <string name="auth_session_title">الجلسة</string>
     <string name="auth_signedInAs">تم تسجيل الدخول باسم %1$s</string>
     <string name="auth_logOut">تسجيل الخروج</string>

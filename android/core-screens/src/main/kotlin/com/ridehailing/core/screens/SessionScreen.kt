@@ -99,6 +99,24 @@ private fun LoginCard(vm: SessionViewModel, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.semantics { testTag = "login_error" },
                 )
+                // P9-2 banned-state surfacing: a 403 account_banned carries the reason
+                // verbatim in the message (r48a); the generic verbatim line stays above,
+                // and the dedicated card names the ban + the honest appeal path (the
+                // BAN_APPEAL support-ticket category; filing needs SOME session, so the
+                // hint says exactly that instead of promising an in-ban form).
+                if (e.error.code == "account_banned") {
+                    Text(
+                        text = stringResource(R.string.auth_banned_title),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { testTag = "login_banned" },
+                    )
+                    Text(
+                        text = stringResource(R.string.auth_banned_appeal),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "login_banned_appeal" },
+                    )
+                }
             }
             Button(
                 onClick = {

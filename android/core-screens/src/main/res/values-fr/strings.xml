@@ -6,6 +6,8 @@
     <string name="auth_password">Mot de passe</string>
     <string name="auth_signIn">Se connecter</string>
     <string name="auth_signingIn">Connexion…</string>
+    <string name="auth_banned_title">Compte banni</string>
+    <string name="auth_banned_appeal">Vous pouvez contester cette décision : la connexion est refusée, mais vous pouvez déposer un ticket de support de catégorie BAN_APPEAL (Réglages → Support) une fois l’accès rétabli, ou demander à quelqu’un de le faire pour vous.</string>
     <string name="auth_session_title">Session</string>
     <string name="auth_signedInAs">Connecté en tant que %1$s</string>
     <string name="auth_logOut">Se déconnecter</string>
