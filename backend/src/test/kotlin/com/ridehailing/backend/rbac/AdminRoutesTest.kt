@@ -136,10 +136,11 @@ class AdminRoutesTest {
         assertEquals(HttpStatusCode.OK, list.status)
         assertEquals(1, list.json()["users"]!!.jsonArray.size)
 
-        // PATCH: rename + ban.
+        // PATCH: rename + ban (P9-2: banning REQUIRES a reason - 400 ban_reason_required
+        // otherwise, pinned in BanModerationTest).
         val banned = client.patchJson(
             "/v1/admin/users/$userId",
-            """{"status":"BANNED_TEMP","displayName":"New Rider Jr"}""",
+            """{"status":"BANNED_TEMP","displayName":"New Rider Jr","banReason":"chargeback hold"}""",
             superToken,
         )
         assertEquals(HttpStatusCode.OK, banned.status, banned.bodyAsText())

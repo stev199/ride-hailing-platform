@@ -134,8 +134,29 @@ fun Route.authRoutes(service: AuthService) {
                     call.respond(HttpStatusCode.Unauthorized, err("invalid_credentials", "Unknown identifier or wrong password"))
                 AuthService.PasswordLoginResult.Disabled ->
                     call.respond(HttpStatusCode.Forbidden, err("login_method_disabled", "Password login is disabled"))
-                AuthService.PasswordLoginResult.Banned ->
-                    call.respond(HttpStatusCode.Forbidden, err("account_banned", "Account is banned"))
+                is AuthService.PasswordLoginResult.Banned -> {
+                    // P9-2: the banned user sees the REASON verbatim (B-04 honesty) and
+                    // the temp-ban end of window when one exists; the appeal path is a
+                    // BAN_APPEAL support ticket.
+                    val u = r.user
+                    val whenTxt = u.bannedUntilEpochSec?.let { java.time.Instant.ofEpochSecond(it).toString() }
+                    call.respond(
+                        HttpStatusCode.Forbidden,
+                        err(
+                            "account_banned",
+                            buildString {
+                                append("Account is banned")
+                                if (u.status == UserStatus.BANNED_TEMP) {
+                                    append(whenTxt?.let { " until $it" } ?: " temporarily")
+                                } else {
+                                    append(" permanently")
+                                }
+                                u.bannedReason?.let { append(": $it") }
+                                append(" - appeal via a BAN_APPEAL support ticket")
+                            },
+                        ),
+                    )
+                }
             }
         }
         post("/otp/request") {

@@ -39,6 +39,8 @@ class PgUserStore(private val connect: () -> Connection) : UserStore {
         status = UserStatus.entries.firstOrNull { it.name == getString("status") } ?: UserStatus.ACTIVE,
         locale = getString("locale"),
         createdAtEpochSec = getTimestamp("created_at").toInstant().epochSecond,
+        bannedReason = getString("banned_reason"),
+        bannedUntilEpochSec = getTimestamp("banned_until")?.toInstant()?.epochSecond,
     )
 
     override fun findById(id: String): User? = withConn { c ->
@@ -64,8 +66,8 @@ class PgUserStore(private val connect: () -> Connection) : UserStore {
 
     override fun insert(user: User): User = withConn { c ->
         c.prepareStatement(
-            "INSERT INTO app_user (id, phone, email, password_hash, display_name, role, status, locale, created_at) " +
-                "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO app_user (id, phone, email, password_hash, display_name, role, status, locale, created_at, " +
+                "banned_reason, banned_until) VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).use { ps ->
             ps.setString(1, user.id)
             ps.setString(2, user.phone)
@@ -76,6 +78,9 @@ class PgUserStore(private val connect: () -> Connection) : UserStore {
             ps.setString(7, user.status.name)
             ps.setString(8, user.locale)
             ps.setTimestamp(9, Timestamp.from(Instant.ofEpochSecond(user.createdAtEpochSec)))
+            if (user.bannedReason == null) ps.setNull(10, java.sql.Types.VARCHAR) else ps.setString(10, user.bannedReason)
+            if (user.bannedUntilEpochSec == null) ps.setNull(11, java.sql.Types.TIMESTAMP)
+            else ps.setTimestamp(11, Timestamp.from(Instant.ofEpochSecond(user.bannedUntilEpochSec)))
             ps.executeUpdate()
         }
         user
@@ -83,8 +88,8 @@ class PgUserStore(private val connect: () -> Connection) : UserStore {
 
     override fun update(user: User): User = withConn { c ->
         c.prepareStatement(
-            "UPDATE app_user SET phone = ?, email = ?, password_hash = ?, display_name = ?, role = ?, status = ?, locale = ? " +
-                "WHERE id = ?::uuid",
+            "UPDATE app_user SET phone = ?, email = ?, password_hash = ?, display_name = ?, role = ?, status = ?, locale = ?, " +
+                "banned_reason = ?, banned_until = ? WHERE id = ?::uuid",
         ).use { ps ->
             ps.setString(1, user.phone)
             ps.setString(2, user.email)
@@ -93,7 +98,10 @@ class PgUserStore(private val connect: () -> Connection) : UserStore {
             ps.setString(5, user.role.name)
             ps.setString(6, user.status.name)
             ps.setString(7, user.locale)
-            ps.setString(8, user.id)
+            if (user.bannedReason == null) ps.setNull(8, java.sql.Types.VARCHAR) else ps.setString(8, user.bannedReason)
+            if (user.bannedUntilEpochSec == null) ps.setNull(9, java.sql.Types.TIMESTAMP)
+            else ps.setTimestamp(9, Timestamp.from(Instant.ofEpochSecond(user.bannedUntilEpochSec)))
+            ps.setString(10, user.id)
             ps.executeUpdate()
         }
         user

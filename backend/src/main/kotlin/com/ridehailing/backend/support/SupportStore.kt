@@ -42,7 +42,9 @@ data class SupportTicket(
         const val CATEGORY_BILLING = "BILLING"
         const val CATEGORY_SAFETY = "SAFETY"
         const val CATEGORY_OTHER = "OTHER"
-        val CATEGORIES = listOf(CATEGORY_ISSUE, CATEGORY_LOST_ITEM, CATEGORY_BILLING, CATEGORY_SAFETY, CATEGORY_OTHER)
+        // P9-2: the ban-appeal path rides the P8-7 ticket surface.
+        const val CATEGORY_BAN_APPEAL = "BAN_APPEAL"
+        val CATEGORIES = listOf(CATEGORY_ISSUE, CATEGORY_LOST_ITEM, CATEGORY_BILLING, CATEGORY_SAFETY, CATEGORY_OTHER, CATEGORY_BAN_APPEAL)
     }
 }
 

@@ -3778,6 +3778,12 @@ components:
           type: string
         createdAtEpochSec:
           type: integer
+        bannedReason:
+          type: [string, "null"]
+          description: P9-2 ban reason verbatim; null unless the user is banned.
+        bannedUntilEpochSec:
+          type: [integer, "null"]
+          description: P9-2 end of window for BANNED_TEMP (auto-lifts after it passes); null for BANNED_PERM and unbanned users.
     AdminUserList:
       type: object
       required: [users, limit, offset]
@@ -3843,6 +3849,16 @@ components:
         role:
           type: [string, "null"]
           enum: [RIDER, DRIVER, ADMIN_SUPER, ADMIN_OPS, ADMIN_SUPPORT, ADMIN_FINANCE, ADMIN_VERIFIER, ADMIN_READONLY]
+        banReason:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 500
+          description: P9-2 REQUIRED when the new status bans (400 ban_reason_required); stored verbatim, shown to the banned user at login; cleared when the status lifts.
+        banDurationMinutes:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 525600
+          description: P9-2 BANNED_TEMP only (400 invalid_ban_duration otherwise) - the ban lifts automatically once bannedUntil passes; BANNED_PERM ignores it. The ban revokes every live session of the target (fresh access tokens die on their next use).
     AdminResetPassword:
       type: object
       required: [newPassword]
@@ -4559,7 +4575,7 @@ components:
           description: Optional link to the ride the ticket is about (null for account/billing issues)
         creatorId: { type: string, format: uuid }
         creatorRole: { type: string, enum: [RIDER, DRIVER, ADMIN_SUPER, ADMIN_OPS, ADMIN_SUPPORT, ADMIN_FINANCE, ADMIN_VERIFIER, ADMIN_READONLY] }
-        category: { type: string, enum: [ISSUE, LOST_ITEM, BILLING, SAFETY, OTHER] }
+        category: { type: string, enum: [ISSUE, LOST_ITEM, BILLING, SAFETY, OTHER, BAN_APPEAL] }
         subject:
           type: string
           minLength: 1
@@ -4615,7 +4631,7 @@ components:
       type: object
       required: [category, subject, body]
       properties:
-        category: { type: string, enum: [ISSUE, LOST_ITEM, BILLING, SAFETY, OTHER] }
+        category: { type: string, enum: [ISSUE, LOST_ITEM, BILLING, SAFETY, OTHER, BAN_APPEAL] }
         subject: { type: string, minLength: 1, maxLength: 200 }
         body: { type: string, minLength: 1, maxLength: 500 }
         rideId:

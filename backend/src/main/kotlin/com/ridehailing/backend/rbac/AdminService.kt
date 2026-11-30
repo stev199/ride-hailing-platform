@@ -36,6 +36,10 @@ class AdminService(
         val locale: String? = null,
         val status: UserStatus? = null,
         val role: Role? = null,
+        // P9-2 ban moderation: reason REQUIRED when the new status bans; duration
+        // applies to BANNED_TEMP only (1..525600 minutes = max 365 days).
+        val banReason: String? = null,
+        val banDurationMinutes: Long? = null,
     )
 
     sealed class CreateResult {
@@ -115,14 +119,46 @@ class AdminService(
         if (fields.locale != null && fields.locale !in setOf("en", "fr", "ar")) {
             return UpdateResult.Invalid("locale", "invalid_locale")
         }
+        // P9-2 ban rules: banning requires a reason (1..500cp); BANNED_TEMP also
+        // requires a duration in 1..525600 minutes; a lift (ACTIVE) clears both fields.
+        val newStatus = fields.status ?: target.status
+        val banning = newStatus == UserStatus.BANNED_TEMP || newStatus == UserStatus.BANNED_PERM
+        val reason = fields.banReason?.trim()
+        if (banning && (reason == null || reason.isEmpty())) {
+            return UpdateResult.Invalid("banReason", "ban_reason_required")
+        }
+        if (reason != null && reason.lengthInCodePoints() !in 1..500) {
+            return UpdateResult.Invalid("banReason", "invalid_ban_reason")
+        }
+        if (fields.banDurationMinutes != null && newStatus != UserStatus.BANNED_TEMP) {
+            return UpdateResult.Invalid("banDurationMinutes", "invalid_ban_duration")
+        }
+        if (fields.banDurationMinutes != null && fields.banDurationMinutes !in 1..525_600L) {
+            return UpdateResult.Invalid("banDurationMinutes", "invalid_ban_duration")
+        }
         val before = target
+        val bannedUntilEpochSec: Long? = when {
+            newStatus == UserStatus.BANNED_PERM -> null
+            newStatus == UserStatus.BANNED_TEMP && fields.banDurationMinutes != null ->
+                clock().epochSecond + fields.banDurationMinutes * 60
+            newStatus == UserStatus.BANNED_TEMP -> before.bannedUntilEpochSec
+            else -> null
+        }
         val updated = target.copy(
             displayName = name ?: target.displayName,
             locale = fields.locale ?: target.locale,
-            status = fields.status ?: target.status,
+            status = newStatus,
             role = fields.role ?: target.role,
+            bannedReason = if (banning) reason else null,
+            bannedUntilEpochSec = bannedUntilEpochSec,
         )
         users.update(updated)
+        // P9-2 live session cut: a fresh ban revokes EVERY session of the target
+        // (refresh dies too; the access token dies on its next currentUser check -
+        // banned statuses answer null there since this round).
+        if (banning && before.status == UserStatus.ACTIVE) {
+            tokens.revokeAllSessionsOf(target.id)
+        }
         val changes = buildMap<String, String?> {
             put("actorId", actor.id)
             put("userId", target.id)
@@ -135,6 +171,13 @@ class AdminService(
             if (before.role != updated.role) {
                 put("roleBefore", before.role.name)
                 put("roleAfter", updated.role.name)
+            }
+            if (banning) {
+                put("banReason", updated.bannedReason)
+                updated.bannedUntilEpochSec?.let {
+                    put("bannedUntil", java.time.Instant.ofEpochSecond(it).toString())
+                }
+                if (before.status == UserStatus.ACTIVE) put("sessionsRevoked", "all")
             }
         }
         eventRecorder.append("admin.user.updated", changes)

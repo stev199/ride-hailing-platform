@@ -199,7 +199,7 @@ class NotificationsViewModelTest {
             }
         }
         val vm = viewModel()
-        awaitState(vm) { it.rows.isNotEmpty() }
+        awaitState(vm) { it.rows.isNotEmpty() && it.prefs != null }
         vm.markRead("n-1")
         val s = awaitState(vm) { it.notice == "read" }
         assertEquals(0, s.unread)
@@ -223,7 +223,7 @@ class NotificationsViewModelTest {
             }
         }
         val vm = viewModel()
-        awaitState(vm) { it.rows.isNotEmpty() }
+        awaitState(vm) { it.rows.isNotEmpty() && it.prefs != null }
         vm.markRead("n-1")
         val s = awaitState(vm) { it.error != null }
         assertTrue("error=${s.error}", s.error!!.contains("already_read"))
@@ -246,7 +246,7 @@ class NotificationsViewModelTest {
             }
         }
         val vm = viewModel()
-        awaitState(vm) { it.rows.isNotEmpty() }
+        awaitState(vm) { it.rows.isNotEmpty() && it.prefs != null }
         vm.markAllRead()
         val s = awaitState(vm) { it.notice == "marked" }
         assertEquals(0, s.unread)
@@ -270,7 +270,7 @@ class NotificationsViewModelTest {
             }
         }
         val vm = viewModel()
-        awaitState(vm) { it.loadedOnce }
+        awaitState(vm) { it.loadedOnce && it.prefs != null } // both refresh legs settled - a late prefs response must not overwrite the edits below
         vm.toggleCategory("RIDES")
         vm.toggleCategory("SUPPORT") // now empty selection
         vm.savePrefs()
@@ -311,7 +311,7 @@ class NotificationsViewModelTest {
             }
         }
         val vm = viewModel()
-        awaitState(vm) { it.loadedOnce }
+        awaitState(vm) { it.loadedOnce && it.prefs != null } // both refresh legs settled - a late prefs response must not overwrite the edits below
         vm.toggleCategory("RIDES") // drop
         vm.toggleCategory("SAFETY") // add
         vm.setQuietStart("22")
@@ -329,7 +329,7 @@ class NotificationsViewModelTest {
     @Test
     fun `session-appears auto-reload populates the inbox`() = runBlocking {
         val vm = viewModel() // signed OUT at construction: auth_required, no rows
-        awaitState(vm) { it.loadedOnce }
+        awaitState(vm) { it.loadedOnce && it.prefs != null } // both refresh legs settled - a late prefs response must not overwrite the edits below
         responder = inboxResponder()
         signIn() // session appears -> the VM must reload on its own
         val s = awaitState(vm) { it.rows.isNotEmpty() }

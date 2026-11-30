@@ -38,6 +38,10 @@ data class AdminPatchUserRequest(
     val locale: String? = null,
     val status: String? = null,
     val role: String? = null,
+    // P9-2 ban moderation (reason REQUIRED when the new status bans; duration
+    // minutes for BANNED_TEMP only - the backend validates 1..525600).
+    val banReason: String? = null,
+    val banDurationMinutes: Long? = null,
 )
 
 @Serializable
@@ -53,6 +57,9 @@ data class AdminUserDto(
     val status: String,
     val locale: String,
     val createdAtEpochSec: Long,
+    // P9-2: the admin inbox renders the ban reason + end of window.
+    val bannedReason: String? = null,
+    val bannedUntilEpochSec: Long? = null,
 )
 
 @Serializable
@@ -78,6 +85,7 @@ data class AuditTailDto(val verifyOk: Boolean, val events: List<AuditEventDto>)
 private fun User.toDto() = AdminUserDto(
     id = id, phone = phone, email = email, displayName = displayName,
     role = role.name, status = status.name, locale = locale, createdAtEpochSec = createdAtEpochSec,
+    bannedReason = bannedReason, bannedUntilEpochSec = bannedUntilEpochSec,
 )
 
 private fun err(code: String, message: String) = ErrorDto(code = code, message = message)
@@ -175,7 +183,12 @@ fun Route.adminRoutes(service: AuthService, admin: AdminService, eventChain: Eve
                         HttpStatusCode.BadRequest, err("invalid_role", "Unknown role"),
                     )
                 }
-                when (val r = admin.updateUser(actor, call.parameters["id"] ?: "", AdminService.UpdateFields(req.displayName, req.locale, status, role))) {
+                when (
+                    val r = admin.updateUser(
+                        actor, call.parameters["id"] ?: "",
+                        AdminService.UpdateFields(req.displayName, req.locale, status, role, req.banReason, req.banDurationMinutes),
+                    )
+                ) {
                     is AdminService.UpdateResult.Updated -> call.respond(HttpStatusCode.OK, r.user.toDto())
                     AdminService.UpdateResult.NotFound ->
                         call.respond(HttpStatusCode.NotFound, err("not_found", "User not found"))

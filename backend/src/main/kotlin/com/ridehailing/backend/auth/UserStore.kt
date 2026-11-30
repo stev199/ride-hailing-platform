@@ -33,6 +33,11 @@ data class User(
     val status: UserStatus = UserStatus.ACTIVE,
     val locale: String = "en",
     val createdAtEpochSec: Long,
+    // P9-2 ban moderation: reason is REQUIRED when an admin bans (audit + the banned
+    // user sees it verbatim at login); banned_until carries the BANNED_TEMP duration
+    // (null for BANNED_PERM). A passed banned_until auto-lifts the ban on access.
+    val bannedReason: String? = null,
+    val bannedUntilEpochSec: Long? = null,
 )
 
 /**

@@ -100,7 +100,7 @@ class AuthService(
         data class Success(val user: User, val pair: JwtService.TokenPair) : PasswordLoginResult()
         data object InvalidCredentials : PasswordLoginResult()
         data object Disabled : PasswordLoginResult()
-        data object Banned : PasswordLoginResult()
+        data class Banned(val user: User) : PasswordLoginResult()
     }
 
     /**
@@ -118,10 +118,15 @@ class AuthService(
             false
         }
         if (!ok) return PasswordLoginResult.InvalidCredentials
-        val u = user!!
+        var u = user!!
         when (u.status) {
-            UserStatus.BANNED_TEMP, UserStatus.BANNED_PERM -> return PasswordLoginResult.Banned
+            UserStatus.BANNED_PERM -> return PasswordLoginResult.Banned(u)
             UserStatus.DELETED -> return PasswordLoginResult.InvalidCredentials
+            // P9-2: an expired temp ban lifts right here - the login itself proceeds
+            // (the read path is the unban ticker); the refreshed user drives the session.
+            UserStatus.BANNED_TEMP ->
+                if (isBanExpired(u)) u = liftExpiredBan(u)
+                else return PasswordLoginResult.Banned(u)
             UserStatus.ACTIVE -> Unit
         }
         eventRecorder.append("auth.login.password", mapOf("userId" to u.id))
@@ -202,7 +207,27 @@ class AuthService(
         } catch (_: Exception) {
             return null
         }
-        return users.findById(userId)?.takeIf { it.status != UserStatus.DELETED && it.status != UserStatus.BANNED_PERM }
+        // P9-2 banned-mid-session enforcement: EVERY banned status answers null (401
+        // on token use) - the pre-P9-2 rule let BANNED_TEMP tokens ride until expiry.
+        // A passed banned_until auto-lifts on access: the read path is the unban
+        // ticker (no background job; the lift is NOT an admin action so no audit).
+        val user = users.findById(userId) ?: return null
+        return when (user.status) {
+            UserStatus.DELETED, UserStatus.BANNED_PERM -> null
+            UserStatus.BANNED_TEMP -> if (isBanExpired(user)) liftExpiredBan(user) else null
+            UserStatus.ACTIVE -> user
+        }
+    }
+
+    private fun isBanExpired(user: User): Boolean =
+        user.bannedUntilEpochSec != null && clock().epochSecond >= user.bannedUntilEpochSec
+
+    private fun liftExpiredBan(user: User): User {
+        val lifted = user.copy(
+            status = UserStatus.ACTIVE, bannedReason = null, bannedUntilEpochSec = null,
+        )
+        users.update(lifted)
+        return lifted
     }
 
     private fun String.toUser(): User? {
