@@ -3858,7 +3858,22 @@ components:
           type: [integer, "null"]
           minimum: 1
           maximum: 525600
-          description: P9-2 BANNED_TEMP only (400 invalid_ban_duration otherwise) - the ban lifts automatically once bannedUntil passes; BANNED_PERM ignores it. The ban revokes every live session of the target (fresh access tokens die on their next use).
+          description: P9-2 applied ONLY when the effective status is BANNED_TEMP (silently ignored otherwise - a schema-valid request never 400s; extending an existing temp ban without restating the status works). The temp ban lifts automatically once bannedUntil passes; the fresh ban revokes every live session of the target (access tokens die on their next use).
+      # P9-2 (r48e): banning in the SAME patch requires the reason - a schema-valid
+      # request never 400s ban_reason_required, so the fuzz cannot generate one.
+      allOf:
+        - if:
+            properties:
+              status:
+                enum: [BANNED_TEMP, BANNED_PERM]
+            required: [status]
+          then:
+            required: [banReason]
+            properties:
+              banReason:
+                type: string
+                minLength: 1
+                maxLength: 500
     AdminResetPassword:
       type: object
       required: [newPassword]

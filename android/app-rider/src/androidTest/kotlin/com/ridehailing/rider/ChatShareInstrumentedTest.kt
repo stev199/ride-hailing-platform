@@ -115,6 +115,34 @@ class ChatShareInstrumentedTest {
      * never logs out, so a later class opening the settings tab finds SignedInCard and
      * login_identifier simply does not exist. Log out first when a session survived.
      */
+    /**
+     * Round-15g pattern (re-applied in r48e): coordinate tap first, then the OnClick
+     * SEMANTICS ACTION as the fallback when the screen does not react - the exact
+     * no-op class that killed the logout tap (run 46412830036) and now the place
+     * result taps after a logout->login cycle (run 46424776571, ChatShare line 207 /
+     * Safety pickup verify). Booking proves the tap mechanics work on a fresh
+     * process; the fallback covers the post-logout recomposition window.
+     */
+    private fun tapWithFallback(tag: String, timeoutMs: Long = 8_000, verify: () -> Boolean) {
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true).performClick()
+        var deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (verify()) return
+            Thread.sleep(200)
+        }
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (verify()) return
+            Thread.sleep(200)
+        }
+        org.junit.Assert.fail(
+            "tap on $tag never took effect in 2 attempts; " +
+                "booking_pickup='${firstNodeText("booking_pickup")}'",
+        )
+    }
+
     private fun ensureSignedOut() {
         if (!nodeExists("session_info")) return
         // Round-15g lesson (PINNED): coordinate taps no-op in this environment - the
@@ -203,15 +231,11 @@ class ChatShareInstrumentedTest {
             composeRule.onNodeWithTag("map_search").performTextReplacement("Harbor")
             composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("map_result_e2e-chat-harbor") }
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithTag("map_result_e2e-chat-harbor").performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) {
-                firstNodeText("booking_pickup").contains("Harbor")
-            }
+            tapWithFallback("map_result_e2e-chat-harbor") { firstNodeText("booking_pickup").contains("Harbor") }
             composeRule.onNodeWithTag("map_search").performTextReplacement("Airport")
             composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("map_result_e2e-chat-airport") }
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithTag("map_result_e2e-chat-airport").performClick()
-            composeRule.waitUntil(timeoutMillis = 30_000) { nodeExists("booking_book") }
+            tapWithFallback("map_result_e2e-chat-airport") { nodeExists("booking_book") }
             composeRule.onNodeWithTag("booking_book").performScrollTo()
             composeRule.onNodeWithTag("booking_book").performClick()
             val bookDeadline = System.currentTimeMillis() + 30_000

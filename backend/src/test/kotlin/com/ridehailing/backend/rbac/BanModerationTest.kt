@@ -206,14 +206,20 @@ class BanModerationTest {
         assertEquals(HttpStatusCode.BadRequest, longReason.status)
         assertEquals("invalid_ban_reason", longReason.errCode())
 
-        // Duration with BANNED_PERM -> 400 invalid_ban_duration (perm is forever).
+        // Duration with BANNED_PERM: IGNORED silently (r48e ST202 contract - forever
+        // has no window; a schema-valid request never 400s). The response shows the
+        // PERM ban with no until.
         val permWithDuration = client.patchJson(
             "/v1/admin/users/$riderId",
             """{"status":"BANNED_PERM","banReason":"serious","banDurationMinutes":60}""",
             adminToken,
         )
-        assertEquals(HttpStatusCode.BadRequest, permWithDuration.status)
-        assertEquals("invalid_ban_duration", permWithDuration.errCode())
+        assertEquals(HttpStatusCode.OK, permWithDuration.status, permWithDuration.bodyAsText())
+        assertEquals("BANNED_PERM", permWithDuration.json()["status"]!!.jsonPrimitive.content)
+        assertTrue(permWithDuration.json()["bannedUntilEpochSec"]!!.toString() == "null", "perm ban has no until")
+        // Lift for the rest of the test.
+        val liftAgain = client.patchJson("/v1/admin/users/$riderId", """{"status":"ACTIVE"}""", adminToken)
+        assertEquals(HttpStatusCode.OK, liftAgain.status)
 
         // Duration outside 1..525600 -> 400 invalid_ban_duration.
         val zero = client.patchJson(

@@ -130,9 +130,11 @@ class AdminService(
         if (reason != null && reason.lengthInCodePoints() !in 1..500) {
             return UpdateResult.Invalid("banReason", "invalid_ban_reason")
         }
-        if (fields.banDurationMinutes != null && newStatus != UserStatus.BANNED_TEMP) {
-            return UpdateResult.Invalid("banDurationMinutes", "invalid_ban_duration")
-        }
+        // Duration is IGNORED unless the effective status is BANNED_TEMP (r48e ST202
+        // lesson: the openapi schema allows banDurationMinutes on ANY patch, so a
+        // schema-valid request must never 400 - PERM carries no window; extending an
+        // existing temp ban without restating the status still works). Out-of-range
+        // values still 400 (schema-invalid, reachable only by hand-rolled callers).
         if (fields.banDurationMinutes != null && fields.banDurationMinutes !in 1..525_600L) {
             return UpdateResult.Invalid("banDurationMinutes", "invalid_ban_duration")
         }
