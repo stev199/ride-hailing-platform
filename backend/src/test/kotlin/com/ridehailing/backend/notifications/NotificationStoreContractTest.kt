@@ -36,16 +36,27 @@ class NotificationStoreContractTest {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate()
+            // Per-test cleanup (r47b lesson): the suite asserts ABSOLUTE counts
+            // (unreadCount(USER_1) == 1, list == [b, a]) - leftovers from a sibling
+            // test ordered earlier (or a previous run) would break it, exactly like
+            // the support suite's cross-test leak on the r47 CI runs.
+            DriverManager.getConnection(pgUrl, pgUser, pgPassword).use { c ->
+                c.createStatement().use { st ->
+                    st.executeUpdate("DELETE FROM notifications")
+                    st.executeUpdate("DELETE FROM notification_prefs")
+                }
+            }
             list.add("postgres" to com.ridehailing.backend.db.PgNotificationStore { DriverManager.getConnection(pgUrl, pgUser, pgPassword) })
         }
         return list
     }
 
     companion object {
-        // PG casts user_id/id with ?::uuid - literal strings (USER_1) would fail the
-        // cast (the r46 dispatch run proved the same shape in SupportStoreContractTest).
-        const val USER_1 = "b0000000-0000-0000-0000-0000000000u1"
-        const val USER_2 = "b0000000-0000-0000-0000-0000000000u2"
+        // PG casts user_id/id with ?::uuid - literal strings would fail the cast, AND
+        // the id must be VALID-UUID hex ('u' in "...u1" is not a hex digit - the r47
+        // CI dispatch run proved that exact shape: invalid input syntax for type uuid).
+        const val USER_1 = "b0000000-0000-0000-0000-0000000000b1"
+        const val USER_2 = "b0000000-0000-0000-0000-0000000000b2"
         const val MISSING = "00000000-0000-0000-0000-00000000dead"
     }
 

@@ -57,7 +57,18 @@ class SafetyServiceTest {
             quoteValidUntilEpochSec = 90, cancelFeeMinor = 0, createdAtEpochSec = 0, updatedAtEpochSec = 0,
         )
 
-    private fun graphWithRide(riderId: String, rideId: String = "ride-sos-1", status: com.ridehailing.backend.rides.RideStatus = com.ridehailing.backend.rides.RideStatus.REQUESTED): AuthGraph {
+    companion object {
+        // VALID-UUID fixture id (PG casts ride_id with ?::uuid - a literal string like
+        // "ride-sos-1" fails the cast: the r46/r47 CI dispatch runs proved it). Hex
+        // letters only - 's' is not a hex digit (the same trap as SupportStore's SENDER).
+        const val RIDE_SOS = "e0000000-0000-0000-0000-0000000000e1"
+        // acked_by/resolved_by are uuid columns too - "admin-1" fails the cast (r47b).
+        const val ADMIN_1 = "a0000000-0000-0000-0000-0000000000ad"
+        // unknown-id probes need a VALID uuid (PG casts the probe itself): never-found.
+        const val UNKNOWN_INCIDENT = "00000000-0000-0000-0000-00000000dead"
+    }
+
+    private fun graphWithRide(riderId: String, rideId: String = RIDE_SOS, status: com.ridehailing.backend.rides.RideStatus = com.ridehailing.backend.rides.RideStatus.REQUESTED): AuthGraph {
         val graph = AuthGraph()
         graph.rideStore.insert(ride(riderId, rideId, status))
         return graph
@@ -103,10 +114,10 @@ class SafetyServiceTest {
         safety.addContact(rider, "Bro", "+33622222222")
 
         // Non-participant + unknown ride gates.
-        assertEquals("not_your_ride", (safety.sos(user(Role.RIDER), "ride-sos-1") as SafetyService.IncidentResult.Error).code)
+        assertEquals("not_your_ride", (safety.sos(user(Role.RIDER), RIDE_SOS) as SafetyService.IncidentResult.Error).code)
         assertEquals("ride_not_found", (safety.sos(rider, "nope") as SafetyService.IncidentResult.Error).code)
 
-        val created = safety.sos(rider, "ride-sos-1")
+        val created = safety.sos(rider, RIDE_SOS)
         assertTrue(created is SafetyService.IncidentResult.Created)
         val incident = (created as SafetyService.IncidentResult.Created).incident
         assertEquals(SafetyIncident.TYPE_SOS, incident.type)
@@ -135,11 +146,11 @@ class SafetyServiceTest {
             rides = graph.rideStore, contacts = graph.contactsStore, incidents = graph.safetyStore,
             eventRecorder = { t, p -> events.add(t to p) },
         )
-        val ok = safety.checkin(rider, "ride-sos-1", ok = true)
+        val ok = safety.checkin(rider, RIDE_SOS, ok = true)
         assertTrue(ok is SafetyService.IncidentResult.CheckinOk)
         assertTrue(events.any { it.first == "ride.checkin_ok" })
 
-        val alert = safety.checkin(rider, "ride-sos-1", ok = false, note = "driver went off route")
+        val alert = safety.checkin(rider, RIDE_SOS, ok = false, note = "driver went off route")
         assertTrue(alert is SafetyService.IncidentResult.Created)
         val incident = (alert as SafetyService.IncidentResult.Created).incident
         assertEquals(SafetyIncident.TYPE_CHECKIN_ALERT, incident.type)
@@ -149,7 +160,7 @@ class SafetyServiceTest {
         // Note bound: > 500 code points refused.
         assertEquals(
             "checkin_note_too_long",
-            (safety.checkin(rider, "ride-sos-1", ok = false, note = "x".repeat(501)) as SafetyService.IncidentResult.Error).code,
+            (safety.checkin(rider, RIDE_SOS, ok = false, note = "x".repeat(501)) as SafetyService.IncidentResult.Error).code,
         )
     }
 
@@ -162,7 +173,7 @@ class SafetyServiceTest {
             rides = graph.rideStore, contacts = graph.contactsStore, incidents = graph.safetyStore,
             eventRecorder = { t, p -> events.add(t to p) },
         )
-        val incident = (safety.sos(rider, "ride-sos-1") as SafetyService.IncidentResult.Created).incident
+        val incident = (safety.sos(rider, RIDE_SOS) as SafetyService.IncidentResult.Created).incident
         val admin = user(Role.ADMIN_SUPER)
 
         // Resolve requires a resolution.
@@ -202,7 +213,7 @@ class SafetyServiceTest {
             if (tag == "postgres") seedIncidentRide(rider.id)
             val a = incidents.insert(
                 SafetyIncident(
-                    id = Ids.newId(), rideId = "ride-sos-1", reporterId = rider.id, reporterRole = "RIDER",
+                    id = Ids.newId(), rideId = RIDE_SOS, reporterId = rider.id, reporterRole = "RIDER",
                     type = SafetyIncident.TYPE_SOS, status = SafetyIncident.STATUS_OPEN,
                     contactsJson = """[{"name":"Mom","phone":"+33611111111"}]""", note = null,
                     ackedBy = null, ackedAtEpochSec = null, resolution = null, resolvedBy = null,
@@ -215,21 +226,21 @@ class SafetyServiceTest {
             assertEquals(2, incidents.list(null, 10, 0).size, "[$tag] no filter")
             // Both are OPEN at this point; newest first = b (created 300) then a (200).
             assertEquals(listOf(b.id, a.id), incidents.list(SafetyIncident.STATUS_OPEN, 10, 0).map { it.id }, "[$tag] status filter, newest first")
-            assertEquals(2, incidents.byRide("ride-sos-1").size, "[$tag] byRide oldest first")
-            assertEquals(a.id, incidents.byRide("ride-sos-1").first().id, "[$tag] byRide oldest first")
+            assertEquals(2, incidents.byRide(RIDE_SOS).size, "[$tag] byRide oldest first")
+            assertEquals(a.id, incidents.byRide(RIDE_SOS).first().id, "[$tag] byRide oldest first")
 
             // Guarded ack: second ack loses.
-            val acked = incidents.ack(a.id, "admin-1", 400)
+            val acked = incidents.ack(a.id, ADMIN_1, 400)
             assertTrue(acked != null && acked.status == SafetyIncident.STATUS_ACK, "[$tag] ack OPEN")
-            assertNull(incidents.ack(a.id, "admin-1", 401), "[$tag] re-ack refused")
+            assertNull(incidents.ack(a.id, ADMIN_1, 401), "[$tag] re-ack refused")
 
             // Resolve from ACK; re-resolve loses; unknown 404-shaped null.
-            val resolved = incidents.resolve(a.id, "admin-1", "closed", 500)
+            val resolved = incidents.resolve(a.id, ADMIN_1, "closed", 500)
             assertTrue(resolved != null && resolved.status == SafetyIncident.STATUS_RESOLVED, "[$tag] resolve from ACK")
-            assertNull(incidents.resolve(a.id, "admin-1", "again", 501), "[$tag] re-resolve refused")
-            assertNull(incidents.resolve("nope-$tag", "admin-1", "x", 502), "[$tag] unknown id")
+            assertNull(incidents.resolve(a.id, ADMIN_1, "again", 501), "[$tag] re-resolve refused")
+            assertNull(incidents.resolve(UNKNOWN_INCIDENT, ADMIN_1, "x", 502), "[$tag] unknown id")
             // Direct OPEN -> RESOLVED is allowed (ack is a courtesy, not a gate).
-            assertTrue(incidents.resolve(b.id, "admin-1", "straight", 600) != null, "[$tag] OPEN -> RESOLVED")
+            assertTrue(incidents.resolve(b.id, ADMIN_1, "straight", 600) != null, "[$tag] OPEN -> RESOLVED")
         }
     }
 
@@ -246,6 +257,15 @@ class SafetyServiceTest {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate()
+            // Per-test cleanup (r47b lesson): the PG tables persist across tests/runs and
+            // the contract asserts ABSOLUTE list sizes (list(null,10,0).size == 2) -
+            // leftovers from a sibling test (or a previous run) would break it.
+            DriverManager.getConnection(pgUrl, pgUser, pgPassword).use { c ->
+                c.createStatement().use { st ->
+                    st.executeUpdate("DELETE FROM safety_incidents")
+                    st.executeUpdate("DELETE FROM emergency_contacts")
+                }
+            }
             list.add(
                 "postgres" to Pair(
                     com.ridehailing.backend.db.PgEmergencyContactStore { DriverManager.getConnection(pgUrl, pgUser, pgPassword) },
@@ -283,7 +303,7 @@ class SafetyServiceTest {
                     "VALUES (?::uuid, ?::uuid, 'REQUESTED', 'monaco', 'standard', 'CASH', 0, 0, 0, 0, '{}', '', 1000, 'EUR', " +
                     "to_timestamp(0), to_timestamp(0), 'upfront_locked') ON CONFLICT (id) DO NOTHING",
             ).use { ps ->
-                ps.setString(1, "ride-sos-1")
+                ps.setString(1, RIDE_SOS)
                 ps.setString(2, riderId)
                 ps.executeUpdate()
             }

@@ -108,6 +108,23 @@ class ChatShareInstrumentedTest {
             .fetchSemanticsNodes()
             .isNotEmpty()
 
+    /**
+     * r47b lesson (CI android-ui-rider runs 46395749171/46400892296): sibling classes
+     * on the same emulator share persisted state - BookingInstrumentedTest logs in and
+     * never logs out, so a later class opening the settings tab finds SignedInCard and
+     * login_identifier simply does not exist. Log out first when a session survived.
+     */
+    private fun ensureSignedOut() {
+        if (!nodeExists("session_info")) return
+        composeRule.onNodeWithTag("session_logout", useUnmergedTree = true).performClick()
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            if (nodeExists("login_identifier")) return
+            Thread.sleep(300)
+        }
+        org.junit.Assert.fail("logout did not reveal the login card within 10s")
+    }
+
     private fun firstNodeText(tag: String): String =
         composeRule.onAllNodesWithTag(tag, useUnmergedTree = true)
             .fetchSemanticsNodes()
@@ -146,6 +163,7 @@ class ChatShareInstrumentedTest {
             composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
                 .performClick()
             composeRule.waitForIdle()
+            ensureSignedOut()
             // Round-15g4: SetText semantics (no IME pan trap), belt-and-braces keyboard close.
             composeRule.onNodeWithTag("login_identifier").performTextReplacement(phone)
             composeRule.onNodeWithTag("login_password").performTextReplacement(password)

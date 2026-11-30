@@ -134,8 +134,11 @@ class PgSupportStore(private val connect: () -> Connection) : SupportStore {
             if (resolvedBy == null) ps.setNull(i++, java.sql.Types.VARCHAR) else ps.setString(i++, resolvedBy)
             if (resolvedAtEpochSec == null) ps.setNull(i++, java.sql.Types.TIMESTAMP)
             else ps.setTimestamp(i++, java.sql.Timestamp(resolvedAtEpochSec * 1000))
-            if (bumpUpdatedAtEpochSec == null) ps.setNull(i++, java.sql.Types.TIMESTAMP)
-            else ps.setTimestamp(i++, java.sql.Timestamp(bumpUpdatedAtEpochSec * 1000))
+            if (bumpUpdatedAtEpochSec == null) ps.setNull(i++, java.sql.Types.DOUBLE)
+            // to_timestamp(?) takes DOUBLE PRECISION epoch-sec - a Timestamp here makes
+            // PG cast its text form ("1970-01-01 00:33:20+00") to double and fail
+            // (invalid input syntax, the r47 CI dispatch run proved it).
+            else ps.setLong(i++, bumpUpdatedAtEpochSec)
             ps.setString(i++, id)
             from.forEach { expected -> ps.setString(i++, expected) }
             ps.executeQuery().use { rs -> if (rs.next()) rs.toTicket() else null }

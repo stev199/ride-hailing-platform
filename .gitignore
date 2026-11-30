@@ -54,7 +54,13 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 
-# --- secrets never land in the repo (belt-and-braces; live token lives OUTSIDE in tools/env.sh) ---
+# --- secrets never land in the repo (belt-and-braces; the live token lives in
+# scripts/.gh_token outside git; credential store + env.sh must never be committed
+# either - r47b restore round re-pinned the trio) ---
 scripts/.gh_token
+scripts/.gh-credentials
+.gh-credentials
+tools/env.sh
+env.sh
 *.token
 .env.local

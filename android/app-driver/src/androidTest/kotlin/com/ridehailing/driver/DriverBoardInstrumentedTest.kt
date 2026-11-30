@@ -324,8 +324,28 @@ class DriverBoardInstrumentedTest {
             awaitTripStatus("ARRIVED", 20_000)
         }
 
-        storyboard.step("start -> IN_PROGRESS") {
+        storyboard.step("start -> IN_PROGRESS through the P8-5 pickup-PIN gate") {
             composeRule.onNodeWithTag("trip_start", useUnmergedTree = true).performClick()
+            // P8-5c: the server refuses the plain start (400 pin_required) and the trip
+            // card opens the PIN step. The PIN is the RIDER's secret; the test holds both
+            // actors' credentials so it reads it rider-side - the honest path (a real
+            // driver hears/reads it from the rider). r47b: the P5-era step used to click
+            // start and wait for IN_PROGRESS directly, which the pin gate broke (CI runs
+            // 46395749171/46400892296: dialog open, status never IN_PROGRESS).
+            val (pinCode, pinBody) = http("GET", "/v1/rides/$rideId", token = riderToken)
+            assertTrue("rider detail read failed (code=$pinCode)", pinCode == 200)
+            val pin = JSONObject(pinBody).getString("riderPickupPin")
+            assertTrue("rider detail carries no pickupPin", pin.isNotEmpty())
+            val pinDeadline = System.currentTimeMillis() + 10_000
+            while (!nodeExists("driver_pin_input") && System.currentTimeMillis() < pinDeadline) {
+                Thread.sleep(300)
+            }
+            assertTrue("PIN step never opened after the pin_required refusal; " +
+                dumpTags("pin-step-timeout"), nodeExists("driver_pin_input"))
+            composeRule.onNodeWithTag("driver_pin_input").performTextReplacement(pin)
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("driver_pin_confirm", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.OnClick)
             awaitTripStatus("IN_PROGRESS", 20_000)
         }
 

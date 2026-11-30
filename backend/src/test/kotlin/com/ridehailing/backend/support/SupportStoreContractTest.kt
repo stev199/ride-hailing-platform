@@ -37,6 +37,16 @@ class SupportStoreContractTest {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate()
+            // Per-test cleanup (r47b lesson): PG rows persist across tests AND across
+            // method-orderings - the list test asserts ABSOLUTE contents, and the r47
+            // CI runs proved the messages test's tickets (t1/t2) leak into it when the
+            // JVM orders the methods differently than the local run did.
+            DriverManager.getConnection(pgUrl, pgUser, pgPassword).use { c ->
+                c.createStatement().use { st ->
+                    st.executeUpdate("DELETE FROM support_tickets") // messages cascade
+                    st.executeUpdate("DELETE FROM support_messages")
+                }
+            }
             list.add("postgres" to com.ridehailing.backend.db.PgSupportStore { DriverManager.getConnection(pgUrl, pgUser, pgPassword) })
         }
         return list
@@ -67,10 +77,12 @@ class SupportStoreContractTest {
     companion object {
         // PG casts every id/uuid column with ?::uuid - literal strings ("c-a",
         // "creator-1") would fail the cast (the r46 dispatch run proved it). The
-        // contract suite therefore uses FIXED VALID-UUID ids everywhere.
+        // contract suite therefore uses FIXED VALID-UUID ids everywhere. HEX LETTERS
+        // ONLY - 's' in "...s3" is NOT a hex digit (r47 CI dispatch run proved that
+        // shape too: invalid input syntax for type uuid).
         const val CREATOR_A = "a0000000-0000-0000-0000-0000000000a1"
         const val CREATOR_B = "a0000000-0000-0000-0000-0000000000b2"
-        const val SENDER = "a0000000-0000-0000-0000-0000000000s3"
+        const val SENDER = "a0000000-0000-0000-0000-0000000000e3"
         const val ADMIN = "a0000000-0000-0000-0000-0000000000ad"
         const val MISSING = "00000000-0000-0000-0000-00000000dead"
     }
