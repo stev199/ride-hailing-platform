@@ -42,6 +42,8 @@ import com.ridehailing.backend.rides.safetyRoutes
 import com.ridehailing.backend.rides.adminSafetyRoutes
 import com.ridehailing.backend.support.supportRoutes
 import com.ridehailing.backend.support.adminSupportRoutes
+import com.ridehailing.backend.notifications.notificationRoutes
+import com.ridehailing.backend.notifications.notificationWsRoutes
 import com.ridehailing.backend.rides.chatWsRoutes
 import com.ridehailing.backend.rides.shareRoutes
 import com.ridehailing.backend.rides.adminReportRoutes
@@ -153,6 +155,11 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/admin/support-tickets/{id}" to "GET",
     "/v1/admin/support-tickets/{id}/messages" to "POST",
     "/v1/admin/support-tickets/{id}/resolve" to "POST",
+    // P9-1 notifications (inbox + read receipts + preference center).
+    "/v1/notifications" to "GET",
+    "/v1/notifications/read-all" to "POST",
+    "/v1/notifications/{id}/read" to "POST",
+    "/v1/notifications/preferences" to "GET, PUT",
 )
 
 private fun allowFor(path: String): String = when {
@@ -213,6 +220,11 @@ private fun allowFor(path: String): String = when {
     path.startsWith("/v1/admin/support-tickets/") && path.endsWith("/messages") -> "POST"
     path.startsWith("/v1/admin/support-tickets/") -> "GET"
     path.startsWith("/v1/admin/audit") -> "GET"
+    // P9-1 notification paths (read-all must precede the generic /{id}/read rule).
+    path == "/v1/notifications/read-all" -> "POST"
+    path == "/v1/notifications/preferences" -> "GET, PUT"
+    path == "/v1/notifications" -> "GET"
+    path.startsWith("/v1/notifications/") && path.endsWith("/read") -> "POST"
     else -> "GET, POST"
 }
 
@@ -237,6 +249,8 @@ private fun isKnownRoutePath(path: String): Boolean = when {
     path.startsWith("/v1/scheduled-rides/") -> true
     path.startsWith("/v1/me/contacts") -> true
     path.startsWith("/v1/support/") -> true
+    path.startsWith("/v1/notifications/") -> true
+    path == "/v1/notifications" -> true
     path.startsWith("/v1/users/") -> true
     path.startsWith("/v1/driver/") -> true
     else -> false
@@ -271,6 +285,9 @@ class AuthGraph(
     // P8-7 support tickets + threads (in-memory default, PG in defaultGraph).
     val supportStore: com.ridehailing.backend.support.SupportStore =
         com.ridehailing.backend.support.InMemorySupportStore(),
+    // P9-1 notifications + prefs (in-memory default, PG in defaultGraph).
+    val notificationStore: com.ridehailing.backend.notifications.NotificationStore =
+        com.ridehailing.backend.notifications.InMemoryNotificationStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
 ) {
     private val recorder = AuthService.EventChainRecorder { type, payload -> eventChain.append(type, payload) }
@@ -369,6 +386,26 @@ class AuthGraph(
         rides = rideStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
+
+    /** P9-1 notifications: the user-facing projection of the event chain + preference center. */
+    val notificationService = com.ridehailing.backend.notifications.NotificationService(
+        store = notificationStore,
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
+    )
+
+    init {
+        // P9-1: ride the event chain - every audited event (ride transitions, ticket
+        // answers/resolves, safety ack/resolve) gets its user-facing notification with
+        // ZERO edits to the emitting services. Listeners never break the audit chain.
+        eventChain.onAppend(
+            com.ridehailing.backend.notifications.NotificationEventTap(
+                service = notificationService,
+                rides = rideStore,
+                tickets = supportStore,
+                incidents = safetyStore,
+            ),
+        )
+    }
     val verification = com.ridehailing.backend.verification.VerificationService(
         store = verificationStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
@@ -459,6 +496,7 @@ fun defaultGraph(): AuthGraph {
         contactsStore = com.ridehailing.backend.db.PgEmergencyContactStore(connect),
         safetyStore = com.ridehailing.backend.db.PgSafetyStore(connect),
         supportStore = com.ridehailing.backend.db.PgSupportStore(connect),
+        notificationStore = com.ridehailing.backend.db.PgNotificationStore(connect),
     )
 }
 
@@ -569,6 +607,9 @@ fun Application.module(
         // P8-7 support: participant tickets/threads + the admin inbox (SUPPORT_READ/WRITE).
         supportRoutes(auth.service, auth.supportService)
         adminSupportRoutes(auth.service, auth.supportService)
+        // P9-1 notifications: inbox + read receipts + preference center + live WS.
+        notificationRoutes(auth.service, auth.notificationService)
+        notificationWsRoutes(auth.service, auth.notificationService, java.time.Clock.systemUTC())
         if (testProfile) testRoutes(eventChain, configBundle, auth.devInbox)
         // Catch-all (registered LAST - earlier routes win at equal resolution quality):
         // Ktor answers 404 for a KNOWN path hit with an undeclared method, but the

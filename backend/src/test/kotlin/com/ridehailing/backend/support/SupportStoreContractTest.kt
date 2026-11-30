@@ -45,7 +45,7 @@ class SupportStoreContractTest {
     private fun ticket(
         id: String = Ids.newId(),
         rideId: String? = null,
-        creatorId: String = "creator-1",
+        creatorId: String = CREATOR_A,
         category: String = SupportTicket.CATEGORY_ISSUE,
         status: String = SupportTicket.STATUS_OPEN,
         firstResponseAt: Long? = null,
@@ -60,9 +60,20 @@ class SupportStoreContractTest {
     )
 
     private fun message(ticketId: String, body: String, at: Long = 1_000) = SupportMessage(
-        id = Ids.newId(), ticketId = ticketId, senderId = "sender-1",
+        id = Ids.newId(), ticketId = ticketId, senderId = SENDER,
         senderRole = "RIDER", body = body, createdAtEpochSec = at,
     )
+
+    companion object {
+        // PG casts every id/uuid column with ?::uuid - literal strings ("c-a",
+        // "creator-1") would fail the cast (the r46 dispatch run proved it). The
+        // contract suite therefore uses FIXED VALID-UUID ids everywhere.
+        const val CREATOR_A = "a0000000-0000-0000-0000-0000000000a1"
+        const val CREATOR_B = "a0000000-0000-0000-0000-0000000000b2"
+        const val SENDER = "a0000000-0000-0000-0000-0000000000s3"
+        const val ADMIN = "a0000000-0000-0000-0000-0000000000ad"
+        const val MISSING = "00000000-0000-0000-0000-00000000dead"
+    }
 
     @Test
     fun `insert + byId round-trip preserves every field`() {
@@ -73,7 +84,7 @@ class SupportStoreContractTest {
             assertEquals(t.id, got.id, name)
             assertEquals(t.status, got.status, name)
             assertEquals(t.firstResponseAtEpochSec, got.firstResponseAtEpochSec, name)
-            assertNull(store.ticketById("nope"), name)
+            assertNull(store.ticketById(MISSING), name)
         }
     }
 
@@ -85,11 +96,11 @@ class SupportStoreContractTest {
         val new = "33333333-3333-3333-3333-333333333333"
         val ans = "44444444-4444-4444-4444-444444444444"
         for ((name, store) in stores()) {
-            store.insertTicket(ticket(id = old, creatorId = "c-a", createdAt = 100))
-            store.insertTicket(ticket(id = mid, creatorId = "c-b", category = SupportTicket.CATEGORY_BILLING, createdAt = 200))
-            store.insertTicket(ticket(id = new, creatorId = "c-a", createdAt = 300))
+            store.insertTicket(ticket(id = old, creatorId = CREATOR_A, createdAt = 100))
+            store.insertTicket(ticket(id = mid, creatorId = CREATOR_B, category = SupportTicket.CATEGORY_BILLING, createdAt = 200))
+            store.insertTicket(ticket(id = new, creatorId = CREATOR_A, createdAt = 300))
             store.insertTicket(
-                ticket(id = ans, creatorId = "c-a", status = SupportTicket.STATUS_ANSWERED, firstResponseAt = 400, createdAt = 400),
+                ticket(id = ans, creatorId = CREATOR_A, status = SupportTicket.STATUS_ANSWERED, firstResponseAt = 400, createdAt = 400),
             )
 
             assertEquals(listOf(ans, new, mid, old), store.listTickets(null, 50, 0).map { it.id }, name)
@@ -97,8 +108,8 @@ class SupportStoreContractTest {
             assertEquals(listOf(new, mid, old), store.listTickets(SupportTicket.STATUS_OPEN, 50, 0).map { it.id }, name)
             assertEquals(listOf(mid, old), store.listTickets(null, 50, 2).map { it.id }, name)
             assertEquals(1, store.listTickets(null, 1, 0).size, name)
-            assertEquals(listOf(ans, new, old), store.ticketsOf("c-a", 50, 0).map { it.id }, name)
-            assertEquals(emptyList(), store.ticketsOf("nobody", 50, 0), name)
+            assertEquals(listOf(ans, new, old), store.ticketsOf(CREATOR_A, 50, 0).map { it.id }, name)
+            assertEquals(emptyList(), store.ticketsOf(MISSING, 50, 0), name)
         }
     }
 
@@ -111,7 +122,7 @@ class SupportStoreContractTest {
             assertNull(store.transition(tid, from = setOf(SupportTicket.STATUS_RESOLVED), to = SupportTicket.STATUS_ANSWERED), name)
             assertEquals(SupportTicket.STATUS_OPEN, store.ticketById(tid)!!.status, name)
             // Unknown id -> null.
-            assertNull(store.transition("00000000-0000-0000-0000-00000000dead", from = setOf(SupportTicket.STATUS_OPEN), to = SupportTicket.STATUS_ANSWERED), name)
+            assertNull(store.transition(MISSING, from = setOf(SupportTicket.STATUS_OPEN), to = SupportTicket.STATUS_ANSWERED), name)
             // Correct predecessor: OPEN -> ANSWERED carries the first-response anchor + bump.
             val answered = store.transition(
                 tid, from = setOf(SupportTicket.STATUS_OPEN), to = SupportTicket.STATUS_ANSWERED,
@@ -123,11 +134,11 @@ class SupportStoreContractTest {
             // ANSWERED -> RESOLVED carries resolution + closer.
             val resolved = store.transition(
                 tid, from = setOf(SupportTicket.STATUS_OPEN, SupportTicket.STATUS_ANSWERED), to = SupportTicket.STATUS_RESOLVED,
-                resolution = "done", resolvedBy = "admin-1", resolvedAtEpochSec = 3_000, bumpUpdatedAtEpochSec = 3_000,
+                resolution = "done", resolvedBy = ADMIN, resolvedAtEpochSec = 3_000, bumpUpdatedAtEpochSec = 3_000,
             ) ?: throw AssertionError("$name: resolve lost")
             assertEquals(SupportTicket.STATUS_RESOLVED, resolved.status, name)
             assertEquals("done", resolved.resolution, name)
-            assertEquals("admin-1", resolved.resolvedBy, name)
+            assertEquals(ADMIN, resolved.resolvedBy, name)
             assertEquals(3_000, resolved.resolvedAtEpochSec, name)
             // first_response_at is preserved through the resolve (COALESCE semantics).
             assertEquals(2_000, resolved.firstResponseAtEpochSec, name)
@@ -149,7 +160,7 @@ class SupportStoreContractTest {
             val thread = store.messages(t1)
             assertEquals(listOf("first", "second"), thread.map { it.body }, name)
             assertEquals(listOf("other thread"), store.messages(t2).map { it.body }, name)
-            assertEquals(emptyList(), store.messages("00000000-0000-0000-0000-00000000dead"), name)
+            assertEquals(emptyList(), store.messages(MISSING), name)
         }
     }
 

@@ -23,6 +23,19 @@ open class EventChain(
     private val events = startingEvents.toMutableList()
     val tailHash: String get() = events.lastOrNull()?.hash ?: GENESIS
 
+    /**
+     * P9-1: post-append listeners (the NotificationEventTap rides here). Called
+     * AFTER the record is committed to the list and hash - a listener that appends
+     * further events (the tap pushes notification.created) still links correctly
+     * (the inner append assigns seq+1, the outer record is already in place).
+     * Listeners must never throw - a broken projection must not break the audit.
+     */
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(EventRecord) -> Unit>()
+
+    fun onAppend(listener: (EventRecord) -> Unit) {
+        listeners.add(listener)
+    }
+
     open fun append(type: String, payload: Map<String, Any?>, occurredAt: Instant = clock.instant()): EventRecord {
         val seq = (events.lastOrNull()?.seq ?: 0L) + 1L
         val canonical = canonicalJson(payload)
@@ -36,6 +49,13 @@ open class EventChain(
             hash = hashOf(prevHash, seq, type, canonical, occurredAt.toString()),
         )
         events.add(record)
+        for (listener in listeners) {
+            try {
+                listener(record)
+            } catch (_: Exception) {
+                // The audit chain is the truth; a broken projection never breaks it.
+            }
+        }
         return record
     }
 

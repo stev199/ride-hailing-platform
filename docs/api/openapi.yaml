@@ -23,6 +23,8 @@ tags:
     description: Signed config bundles (P1-5a) - public device serving + RBAC-gated admin read/patch.
   - name: support
     description: Support tickets with chat threads (P8-7) - participant self-service + RBAC-gated admin inbox with computed SLA timers.
+  - name: notifications
+    description: Notification inbox + preference center (P9-1) - the user-facing projection of the audited event chain; quiet hours mute the LIVE push only.
 paths:
   /health:
     get:
@@ -2536,6 +2538,128 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/notifications:
+    get:
+      operationId: listMyNotifications
+      description: >-
+        P9-1 notification inbox (spec delivery plan 9). The caller's OWN rows,
+        newest first. only=UNREAD filters to read_at IS NULL. D49 offset pagination
+        (limit 1..500 default 25; 400 invalid_pagination otherwise); 400
+        invalid_filter for any only value other than UNREAD. Notifications are
+        DERIVED from the event chain (ride transitions, ticket answers/resolves,
+        safety ack/resolve) - never user-writable; quiet hours mute the LIVE WS
+        push only, rows are always stored.
+      summary: Own notifications (+ unread count)
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: only, in: query, required: false, schema: { type: string, enum: [UNREAD] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Own notifications, newest first, with the unread count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      description: >-
+        Marks EVERY unread notification of the caller read; answers the number of
+        rows flipped (0 when the inbox was already clean).
+      summary: Mark all notifications read
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Number of rows flipped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarkAllRead"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/notifications/{id}/read:
+    post:
+      operationId: markNotificationRead
+      description: >-
+        Creator-guarded read receipt (foreign ids answer 404 notification_not_found
+        - no enumeration; a second read answers 409 already_read). 200 carries the
+        refreshed row + the caller's remaining unread count.
+      summary: Mark one notification read
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The refreshed row + remaining unread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationRead"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: notification_not_found (unknown id or not the caller's row)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: already_read
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/notifications/preferences:
+    get:
+      operationId: getMyNotificationPreferences
+      description: >-
+        The caller's EFFECTIVE preferences: stored or the defaults (every category
+        enabled, no quiet window).
+      summary: Effective notification preferences
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Effective preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPrefs"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      operationId: putMyNotificationPreferences
+      description: >-
+        D75 FULL-REPLACE save: every key required. categories is a non-empty subset
+        of the platform category set (400 invalid_categories otherwise); quiet
+        hours are 0..23 (400 invalid_quiet_hours); start == end DISABLES the
+        window. The window mutes the LIVE WS push only - rows are always stored.
+      summary: Replace notification preferences
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationPrefsRequest"
+      responses:
+        "200":
+          description: The saved preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPrefs"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /v1/verification:
     post:
       operationId: submitVerification
@@ -4508,6 +4632,64 @@ components:
       required: [resolution]
       properties:
         resolution: { type: string, minLength: 1, maxLength: 500 }
+    Notification:
+      type: object
+      description: One inbox row (P9-1). Derived from the event chain; readAt is null while unread.
+      required: [id, category, title, body, readAtEpochSec, createdAtEpochSec]
+      properties:
+        id: { type: string, format: uuid }
+        category: { type: string, enum: [RIDES, CHAT, SUPPORT, SAFETY] }
+        title: { type: string }
+        body: { type: string }
+        rideId: { type: string, format: uuid, nullable: true }
+        ticketId: { type: string, format: uuid, nullable: true }
+        readAtEpochSec: { type: integer, format: int64, nullable: true }
+        createdAtEpochSec: { type: integer, format: int64 }
+    NotificationList:
+      type: object
+      required: [notifications, unread, limit, offset]
+      properties:
+        notifications:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+        unread: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 500 }
+        offset: { type: integer, minimum: 0 }
+    NotificationRead:
+      type: object
+      required: [notification, unread]
+      properties:
+        notification:
+          $ref: "#/components/schemas/Notification"
+        unread: { type: integer, minimum: 0 }
+    MarkAllRead:
+      type: object
+      required: [marked]
+      properties:
+        marked: { type: integer, minimum: 0 }
+    NotificationPrefsRequest:
+      type: object
+      description: D75 full-replace body - every key required.
+      required: [categories, quietStartHour, quietEndHour]
+      properties:
+        categories:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [RIDES, CHAT, SUPPORT, SAFETY] }
+        quietStartHour: { type: integer, minimum: 0, maximum: 23 }
+        quietEndHour: { type: integer, minimum: 0, maximum: 23 }
+    NotificationPrefs:
+      type: object
+      required: [categories, quietStartHour, quietEndHour, updatedAtEpochSec]
+      properties:
+        categories:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [RIDES, CHAT, SUPPORT, SAFETY] }
+        quietStartHour: { type: integer, minimum: 0, maximum: 23 }
+        quietEndHour: { type: integer, minimum: 0, maximum: 23 }
+        updatedAtEpochSec: { type: integer, format: int64 }
   responses:
     NotFound:
       description: Resource not found
