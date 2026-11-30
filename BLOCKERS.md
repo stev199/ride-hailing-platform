@@ -24,3 +24,8 @@ Blocked meanwhile: push + CI dispatch of the round-43 batch; live CI evidence fo
 Workaround used meanwhile: NON-STOP local execution continued (all suites green locally; STATE.md records the exact unblock sequence).
 RESOLUTION (round-43, minutes later): the session-local env file tools/env.sh (D43 pattern, sandbox-only, never committed) DOES hold a valid PAT - the unlock_check only probed shell env vars and missed it. Validation via the file (values never printed): /user 200, /repo 200, collaborators/permission=admin. Unblock executed: all 5 round-43 commits + docs pushed (38526a2..3e2a72e), ci.yml dispatched (HTTP 204) on 3e2a72e. Round-44 backend (efe331a) pushed the same way with its own CI dispatch. Lesson recorded: future rounds MUST source tools/env.sh before concluding "no token".
 Status: resolved (round-43)
+
+## B-2 CLOSED (2026-11-30, round-45): the user provided a classic PAT
+
+[2026-11-30] [round-45 / P8-6 clients] The user supplied a GitHub classic token (scopes include repo + workflow; verified via GET /user = stev199). Storage: scripts/.gh_token (0600, single file), git credential store (scripts/.gh-credentials), tools/env.sh sources it as GH_TOKEN. Outcomes: (1) push origin main 67363d4..4c3d8d3 OK (r45a admin SafetyPage + r45b android clients); (2) ci.yml dispatched via API (204) - runs 46357696420 (push event) + 46357696661 (workflow_dispatch) on 4c3d8d3; (3) unauthenticated-API rate-limit pain gone (authenticated reads for run status). The P8-6 e2e cell (CI emulator jobs) is UNBLOCKED. Standing rule: token lives ONLY in scripts/.gh_token - env.sh must source it, never hardcode it; if a recycle wipes tools/ but keeps scripts/, the token survives (scripts/ has survived every recycle so far).
+Status: closed
