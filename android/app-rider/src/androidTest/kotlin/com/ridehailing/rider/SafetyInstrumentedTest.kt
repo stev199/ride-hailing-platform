@@ -125,7 +125,12 @@ class SafetyInstrumentedTest {
      * Safety pickup verify). Booking proves the tap mechanics work on a fresh
      * process; the fallback covers the post-logout recomposition window.
      */
-    private fun tapWithFallback(tag: String, timeoutMs: Long = 8_000, verify: () -> Boolean) {
+    private fun tapWithFallback(
+        tag: String,
+        timeoutMs: Long = 8_000,
+        secondWindowMs: Long = timeoutMs,
+        verify: () -> Boolean,
+    ) {
         composeRule.onNodeWithTag(tag, useUnmergedTree = true).performClick()
         var deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -134,7 +139,7 @@ class SafetyInstrumentedTest {
         }
         composeRule.onNodeWithTag(tag, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.OnClick)
-        deadline = System.currentTimeMillis() + timeoutMs
+        deadline = System.currentTimeMillis() + secondWindowMs
         while (System.currentTimeMillis() < deadline) {
             if (verify()) return
             Thread.sleep(200)
@@ -275,20 +280,17 @@ class SafetyInstrumentedTest {
             Espresso.closeSoftKeyboard()
             tapWithFallback("map_result_e2e-safety-airport") { nodeExists("booking_book") }
             composeRule.onNodeWithTag("booking_book").performScrollTo()
-            composeRule.onNodeWithTag("booking_book").performClick()
-            val bookDeadline = System.currentTimeMillis() + 30_000
-            var booked = false
-            while (System.currentTimeMillis() < bookDeadline) {
-                if (nodeExists("trip_status")) {
-                    booked = true
-                    break
-                }
-                if (nodeExists("booking_error")) {
-                    org.junit.Assert.fail("book failed on-screen: '${firstNodeText("booking_error")}'")
-                }
-                Thread.sleep(500)
+            // r49c: the BOOK tap rides the same fallback as the place-result taps -
+            // the plain performClick no-op'd in the post-logout recomposition window
+            // (CI run 46431861092: no POST, no booking_error, 30s blind wait ->
+            // "no trip screen after book"). verify accepts booking_error too so a REAL
+            // server refusal still fails the step with the on-screen text.
+            tapWithFallback("booking_book", secondWindowMs = 30_000) {
+                nodeExists("trip_status") || nodeExists("booking_error")
             }
-            if (!booked) org.junit.Assert.fail("no trip screen after book")
+            if (nodeExists("booking_error")) {
+                org.junit.Assert.fail("book failed on-screen: '${firstNodeText("booking_error")}'")
+            }
         }
 
         storyboard.step("Safety step opens with the B-04 no-dispatch disclosure") {
