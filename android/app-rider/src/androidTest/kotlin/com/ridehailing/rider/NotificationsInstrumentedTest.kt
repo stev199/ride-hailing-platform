@@ -130,7 +130,7 @@ class NotificationsInstrumentedTest {
     /** Duty on (coordinates unused by the accept path but required by the DTO). */
     private fun dutyOn(driverToken: String) {
         val (code, body) = http(
-            "POST", "/v1/duty",
+            "POST", "/v1/driver/duty",
             """{"online":true,"lat":43.7384,"lon":7.4246}""", token = driverToken,
         )
         assertTrue("duty on failed (code=$code, body=$body)", code == 200)
@@ -263,7 +263,7 @@ class NotificationsInstrumentedTest {
         }
 
         val riderPhone = "+37760000011"
-        val driverPhone = "+37760000012"
+        val driverPhone = "+37760000013"
         val password = "notif-e2e-pass-42"
 
         lateinit var driverToken: String
@@ -381,6 +381,13 @@ class NotificationsInstrumentedTest {
                 "notification body must carry the ride id, got '$rowBody' (bannerSeen=$bannerSeen)",
                 rowBody.contains("Ride") && rowBody.contains(acceptedRideId),
             )
+        }
+
+        storyboard.step("Cleanup: sign out so sibling classes start from a clean state") {
+            // r47b lesson (re-confirmed by run 46487786446: RiderLaunch saw my session):
+            // every class leaves the app signed out - RiderLaunch's nav test assumes it.
+            composeRule.waitForIdle()
+            ensureSignedOut()
         }
     }
 }

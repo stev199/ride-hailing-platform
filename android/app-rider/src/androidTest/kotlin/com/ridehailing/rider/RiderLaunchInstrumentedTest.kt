@@ -122,8 +122,27 @@ class RiderLaunchInstrumentedTest {
             }
             // P4-4: the bottom card is the REAL booking flow now (the old Phase-5
             // placeholder string is gone) - the pickup row is the card's first node.
-            composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
-                .assertIsDisplayed()
+            // r49i: poll instead of a one-shot assert - BOTH the outbound tap fallback
+            // and this return already exist, but a one-shot assert turns a slow
+            // recomposition on the shared shard into a RED (run 46487786446).
+            run {
+                var shown = false
+                val dl = System.currentTimeMillis() + 8_000
+                while (System.currentTimeMillis() < dl) {
+                    try {
+                        composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
+                            .assertIsDisplayed()
+                        shown = true
+                        break
+                    } catch (_: AssertionError) {
+                        Thread.sleep(300)
+                    }
+                }
+                if (!shown) {
+                    composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
+                        .assertIsDisplayed()
+                }
+            }
         }
     }
 }

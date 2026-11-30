@@ -148,6 +148,106 @@ class ChatShareInstrumentedTest {
         )
     }
 
+
+    // ---- Driver actor (REST): r49i - the chat step says "Chat with the driver", so a
+    // driver must EXIST by the time the chat step runs (and the REQUESTED quote's 1-min
+    // expiry window must never race the UI flow: an ACCEPTED ride cannot expire).
+
+    private fun driverHttp(
+        method: String,
+        path: String,
+        body: String? = null,
+        token: String? = null,
+    ): Pair<Int, String> = try {
+        val conn = URL(BuildConfig.API_BASE_URL.removeSuffix("/") + path)
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 3_000
+        conn.readTimeout = 5_000
+        token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+        if (body != null) {
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(body.toByteArray()) }
+        }
+        val text = try {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            try {
+                conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
+        conn.responseCode to text
+    } catch (e: Exception) {
+        -1 to (e.message ?: "http-failed")
+    }
+
+    private fun driverAcceptBookedRide(): String {
+        val driverPhone = "+37760000003"
+        val driverPassword = "chat-driver-pass-42"
+        val reg = driverHttp(
+            "POST", "/v1/auth/register",
+            """{"displayName":"Chat Driver","password":"$driverPassword","phone":"$driverPhone"}""",
+        ).first
+        org.junit.Assert.assertTrue("driver register refused (code=$reg)", reg == 201 || reg == 409)
+        val login = driverHttp(
+            "POST", "/v1/auth/login/password",
+            """{"identifier":"$driverPhone","password":"$driverPassword"}""",
+        )
+        org.junit.Assert.assertTrue("driver login failed (code=${login.first})", login.first == 200)
+        val driverToken = org.json.JSONObject(login.second)
+            .getJSONObject("tokens").getString("accessToken")
+        val me = driverHttp("GET", "/v1/me", token = driverToken)
+        org.junit.Assert.assertTrue("GET /v1/me failed (code=${me.first})", me.first == 200)
+        val adminLogin = driverHttp(
+            "POST", "/v1/auth/login/password",
+            """{"identifier":"15550088888","password":"contract-admin-pass-42"}""",
+        )
+        org.junit.Assert.assertTrue("admin login failed (code=${adminLogin.first})", adminLogin.first == 200)
+        val adminToken = org.json.JSONObject(adminLogin.second)
+            .getJSONObject("tokens").getString("accessToken")
+        val driverId = org.json.JSONObject(me.second).getString("id")
+        val promote = driverHttp(
+            "PATCH", "/v1/admin/users/$driverId",
+            """{"role":"DRIVER"}""", token = adminToken,
+        )
+        org.junit.Assert.assertTrue(
+            "admin role->DRIVER failed (code=${promote.first})",
+            promote.first == 200 || promote.first == 204,
+        )
+        val duty = driverHttp(
+            "POST", "/v1/driver/duty",
+            """{"online":true,"lat":43.7384,"lon":7.4246}""", token = driverToken,
+        )
+        org.junit.Assert.assertTrue("duty on failed (code=${duty.first}, body=${duty.second})", duty.first == 200)
+        val avail = driverHttp("GET", "/v1/driver/rides/available?limit=50", token = driverToken)
+        org.junit.Assert.assertTrue("available listing failed (code=${avail.first})", avail.first == 200)
+        val rides = org.json.JSONObject(avail.second).getJSONArray("rides")
+        var target: String? = null
+        for (i in 0 until rides.length()) {
+            val r = rides.getJSONObject(i)
+            if (r.optString("status") == "REQUESTED" &&
+                r.optString("pickupName") == "Harbor" &&
+                r.optString("dropoffName") == "Airport"
+            ) {
+                target = r.getString("id")
+                break
+            }
+        }
+        org.junit.Assert.assertTrue(
+            "no REQUESTED Harbor->Airport ride found (the UI booking never landed or expired)",
+            target != null,
+        )
+        val accept = driverHttp("POST", "/v1/rides/${target!!}/accept", "{}", token = driverToken)
+        org.junit.Assert.assertTrue(
+            "accept failed (code=${accept.first}, body=${accept.second})",
+            accept.first == 200 || accept.first == 201,
+        )
+        return target
+    }
+
     private fun ensureSignedOut() {
         if (!nodeExists("session_info")) return
         // Round-15g lesson (PINNED): coordinate taps no-op in this environment - the
@@ -264,6 +364,10 @@ class ChatShareInstrumentedTest {
             )
         }
 
+        storyboard.step("Driver actor accepts the ride - chat becomes true 'with the driver'") {
+            driverAcceptBookedRide()
+        }
+
         storyboard.step("Chat opens, rider sends a message, it renders") {
             composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_chat_open") }
             composeRule.onNodeWithTag("trip_chat_open", useUnmergedTree = true).performClick()
@@ -290,6 +394,13 @@ class ChatShareInstrumentedTest {
                 url.contains("/v1/share/") && url.substringAfter("/v1/share/").length == 32,
             )
             composeRule.onNodeWithTag("trip_share_note", useUnmergedTree = true).assertIsDisplayed()
+        }
+
+        storyboard.step("Cleanup: sign out so sibling classes start from a clean state") {
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+                .performClick()
+            composeRule.waitForIdle()
+            ensureSignedOut()
         }
     }
 }
