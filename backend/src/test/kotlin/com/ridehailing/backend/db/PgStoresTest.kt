@@ -33,6 +33,19 @@ class PgStoresTest {
             .locations("classpath:db/migration")
             .load()
             .migrate()
+        // r47f lesson (same shape as the r47b contract-suite cleanup): the fixed
+        // fixture phones (33699900001/2) collide with rows left by an EARLIER RUN on
+        // the same database - the first full-suite run against a fresh PG seeded them
+        // and the second run failed on app_user_phone_key. Wipe the fixture rows
+        // before each test (in-memory locally, PG on CI - same pollution either way).
+        DriverManager.getConnection(url, user, password).use { c ->
+            c.createStatement().use { st ->
+                st.executeUpdate(
+                    "DELETE FROM device WHERE user_id IN (SELECT id FROM app_user WHERE phone IN ('33699900001','33699900002'))",
+                )
+                st.executeUpdate("DELETE FROM app_user WHERE phone IN ('33699900001','33699900002')")
+            }
+        }
     }
 
     @Test

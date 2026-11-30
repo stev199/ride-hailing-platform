@@ -162,7 +162,7 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/notifications/preferences" to "GET, PUT",
 )
 
-private fun allowFor(path: String): String = when {
+internal fun allowFor(path: String): String = when {
     ROUTE_METHODS.containsKey(path) -> ROUTE_METHODS[path]!!
     path.startsWith("/test/barrier") -> "GET"
     path.startsWith("/test/seed") -> "POST"
@@ -194,6 +194,13 @@ private fun allowFor(path: String): String = when {
     // P8-2 rating/report action paths (must precede the generic /v1/rides/ rule).
     path.startsWith("/v1/rides/") && path.endsWith("/rating") -> "POST"
     path.startsWith("/v1/rides/") && path.endsWith("/report") -> "POST"
+    // P8-5 chat/share + P8-6 sos/check-in sub-resources (schemathesis ST205: the
+    // generic /v1/rides/ GET rule mis-advertised them - the api-contract job had
+    // been skipped on every run since they landed, so the drift stayed invisible).
+    path.startsWith("/v1/rides/") && path.endsWith("/chat") -> "GET, POST"
+    path.startsWith("/v1/rides/") && path.endsWith("/share") -> "POST"
+    path.startsWith("/v1/rides/") && path.endsWith("/sos") -> "POST"
+    path.startsWith("/v1/rides/") && path.endsWith("/checkin") -> "POST"
     path.startsWith("/v1/users/") && path.endsWith("/rating") -> "GET"
     // P5 driver action paths (must precede the generic /v1/rides/ rule).
     path.startsWith("/v1/rides/") && path.endsWith("/accept") -> "POST"
@@ -202,6 +209,8 @@ private fun allowFor(path: String): String = when {
     path.startsWith("/v1/rides/") && path.endsWith("/complete") -> "POST"
     path.startsWith("/v1/driver/duty") -> "POST"
     path.startsWith("/v1/driver/rides/available") -> "GET"
+    // P8-5b mid-trip position ping (POST) must precede the generic driver-rides GET.
+    path.startsWith("/v1/driver/rides/") && path.endsWith("/position") -> "POST"
     path.startsWith("/v1/driver/rides") -> "GET"
     path.startsWith("/v1/rides/") -> "GET"
     path == "/v1/rides" -> "GET, POST"
@@ -220,6 +229,16 @@ private fun allowFor(path: String): String = when {
     path.startsWith("/v1/admin/support-tickets/") && path.endsWith("/messages") -> "POST"
     path.startsWith("/v1/admin/support-tickets/") -> "GET"
     path.startsWith("/v1/admin/audit") -> "GET"
+    // P8-6 emergency contacts: {id} DELETE vs the collection GET, POST (ST205).
+    path.startsWith("/v1/me/contacts/") -> "DELETE"
+    path == "/v1/me/contacts" -> "GET, POST"
+    // P8-5c public share snapshot (GET only - POST is undocumented; ST205).
+    path.startsWith("/v1/share/") -> "GET"
+    // P8-6 admin incident workflow: ack/resolve POSTs precede the {id}/list GETs.
+    path.startsWith("/v1/admin/safety-incidents/") && path.endsWith("/ack") -> "POST"
+    path.startsWith("/v1/admin/safety-incidents/") && path.endsWith("/resolve") -> "POST"
+    path.startsWith("/v1/admin/safety-incidents/") -> "GET"
+    path == "/v1/admin/safety-incidents" -> "GET"
     // P9-1 notification paths (read-all must precede the generic /{id}/read rule).
     path == "/v1/notifications/read-all" -> "POST"
     path == "/v1/notifications/preferences" -> "GET, PUT"
@@ -551,7 +570,18 @@ fun Application.module(
                 ErrorDto(code = "invalid_body", message = "Malformed or unreadable request body"),
             )
         }
-        exception<Throwable> { call, _ ->
+        // Invalid UTF-8 request bytes escape receiveText() as MalformedInputException
+        // (NOT a BadRequestException - schemathesis fuzzing ST101/ST103 caught it as a
+        // 500 on the admin ticket-reply path, r47f); a body the server cannot even
+        // decode is a client error.
+        exception<io.ktor.utils.io.charsets.MalformedInputException> { call, _ ->
+            call.respond(
+                HttpStatusCode.BadRequest,
+                ErrorDto(code = "invalid_body", message = "Malformed or unreadable request body"),
+            )
+        }
+        exception<Throwable> { call, cause ->
+            call.application.environment.log.error("UNHANDLED-500", cause)
             call.respond(
                 HttpStatusCode.InternalServerError,
                 ErrorDto(code = "internal_error", message = "Internal error"),

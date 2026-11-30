@@ -2164,7 +2164,7 @@ paths:
       parameters:
         - { name: status, in: query, required: false, schema: { type: string, enum: [OPEN, ACK, RESOLVED] } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
-        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
       responses:
         "200":
           description: Newest first
@@ -2285,7 +2285,7 @@ paths:
         - bearerAuth: []
       parameters:
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
-        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
       responses:
         "200":
           description: Own tickets, newest first
@@ -2421,7 +2421,7 @@ paths:
       parameters:
         - { name: status, in: query, required: false, schema: { type: string, enum: [OPEN, ANSWERED, RESOLVED] } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
-        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
       responses:
         "200":
           description: Newest first
@@ -2556,7 +2556,7 @@ paths:
       parameters:
         - { name: only, in: query, required: false, schema: { type: string, enum: [UNREAD] } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
-        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
       responses:
         "200":
           description: Own notifications, newest first, with the unread count

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.room.Room
@@ -116,13 +117,24 @@ class ChatShareInstrumentedTest {
      */
     private fun ensureSignedOut() {
         if (!nodeExists("session_info")) return
-        composeRule.onNodeWithTag("session_logout", useUnmergedTree = true).performClick()
-        val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline) {
-            if (nodeExists("login_identifier")) return
-            Thread.sleep(300)
+        // Round-15g lesson (PINNED): coordinate taps no-op in this environment - the
+        // login path switched to OnClick SEMANTICS ACTIONS for exactly this reason
+        // (CI #193-#204). The r47b v1 used performClick and the logout tap was a
+        // silent no-op on the CI emulator (run 46412830036: no auth/logout request in
+        // logcat, session card never left) - dispatch the semantics action instead.
+        repeat(3) { attempt ->
+            composeRule.onNodeWithTag("session_logout", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.OnClick)
+            val softDeadline = System.currentTimeMillis() + 3_000
+            while (System.currentTimeMillis() < softDeadline) {
+                if (nodeExists("login_identifier")) return
+                Thread.sleep(300)
+            }
         }
-        org.junit.Assert.fail("logout did not reveal the login card within 10s")
+        org.junit.Assert.fail(
+            "logout did not reveal the login card in 3 attempts; " +
+                "session=${nodeExists("session_info")} login_error=${firstNodeText("login_error")}",
+        )
     }
 
     private fun firstNodeText(tag: String): String =
