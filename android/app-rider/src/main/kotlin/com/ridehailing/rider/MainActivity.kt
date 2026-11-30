@@ -16,6 +16,7 @@ import com.ridehailing.core.map.ContactsCard
 import com.ridehailing.core.map.FaqCard
 import com.ridehailing.core.map.LegalCard
 import com.ridehailing.core.map.NotificationsCard
+import com.ridehailing.core.map.NotificationBannerHost
 import com.ridehailing.core.map.OfflineMapCard
 import com.ridehailing.core.map.PlacesCard
 import com.ridehailing.core.map.SupportCard
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     },
                     // P7-3 rider wallet tab (driver shell stays two-tab by passing nothing).
                     walletBody = { WalletScreen() },
+                    banner = { NotificationBannerHost() },
                 )
             }
         }

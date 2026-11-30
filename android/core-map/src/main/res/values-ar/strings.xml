@@ -297,5 +297,6 @@
     <string name="notif_prefs_saved">تم حفظ التفضيلات.</string>
     <string name="notif_invalid_categories">اختر فئة إشعارات واحدة على الأقل.</string>
     <string name="notif_invalid_quiet_hours">يجب أن تكون ساعات الهدوء أعداداً صحيحة بين 0 و 23.</string>
+    <string name="notif_dismiss">إغلاق الإشعار</string>
     <string name="notif_error">خطأ في الإشعارات: %1$s</string>
 </resources>

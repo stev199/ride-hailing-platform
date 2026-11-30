@@ -297,5 +297,6 @@
     <string name="notif_prefs_saved">Préférences enregistrées.</string>
     <string name="notif_invalid_categories">Choisissez au moins une catégorie de notification.</string>
     <string name="notif_invalid_quiet_hours">Les heures creuses doivent être des entiers entre 0 et 23.</string>
+    <string name="notif_dismiss">Fermer la notification</string>
     <string name="notif_error">Erreur de notifications : %1$s</string>
 </resources>

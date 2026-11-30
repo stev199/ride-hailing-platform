@@ -12,6 +12,7 @@ import com.ridehailing.core.data.prefs.ThemeStore
 import com.ridehailing.core.map.DriverMapScreen
 import com.ridehailing.core.map.MapConfig
 import com.ridehailing.core.map.NotificationsCard
+import com.ridehailing.core.map.NotificationBannerHost
 import androidx.compose.foundation.layout.Column
 import com.ridehailing.core.map.OfflineMapCard
 import com.ridehailing.core.map.PlacesCard
@@ -88,6 +89,7 @@ class MainActivity : ComponentActivity() {
                     },
                     // P7-4 driver earnings tab (rider shell passes nothing - stays wallet-only).
                     earningsBody = { DriverEarningsScreen() },
+                    banner = { NotificationBannerHost() },
                 )
             }
         }

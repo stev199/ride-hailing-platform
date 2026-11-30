@@ -297,5 +297,6 @@
     <string name="notif_prefs_saved">Preferences saved.</string>
     <string name="notif_invalid_categories">Pick at least one notification category.</string>
     <string name="notif_invalid_quiet_hours">Quiet hours must be whole numbers between 0 and 23.</string>
+    <string name="notif_dismiss">Dismiss notification</string>
     <string name="notif_error">Notifications error: %1$s</string>
 </resources>

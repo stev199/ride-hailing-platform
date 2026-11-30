@@ -2,6 +2,7 @@ package com.ridehailing.core.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -57,6 +58,11 @@ fun ModeNavApp(
     walletBody: (@Composable () -> Unit)? = null,
     /** P7-4: optional driver earnings tab - null keeps the shell two-tab (rider app unchanged). */
     earningsBody: (@Composable () -> Unit)? = null,
+    /**
+     * P9-1: optional live-notification banner overlay (floating TopCenter over every
+     * tab; the host owns connect/reconnect/dedup/dismiss - core-map NotificationsLive).
+     */
+    banner: @Composable () -> Unit = {},
 ) {
     val titleRes = when (mode) {
         AppMode.RIDER -> R.string.core_title_rider
@@ -132,6 +138,11 @@ fun ModeNavApp(
                         earningsBody()
                     }
                 }
+            }
+            // P9-1 live-notification banner - an overlay, never a layout sibling of
+            // the tab bodies (map/booking screens keep filling the shell untouched).
+            Box(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                banner()
             }
         }
     }
