@@ -217,3 +217,53 @@ export interface SafetyIncidentList {
   limit: number;
   offset: number;
 }
+
+/** Support ticket status (openapi SupportTicket.status): the inbox filter is OPEN|ANSWERED|RESOLVED. */
+export type SupportStatus = 'OPEN' | 'ANSWERED' | 'RESOLVED';
+
+/**
+ * P8-7 support ticket (openapi SupportTicket). The SLA timer is COMPUTED, never
+ * stored: firstResponseDueAtEpochSec = createdAt + 24h and firstResponseBreached
+ * is true only while the ticket is unanswered (OPEN) past due - the values arrive
+ * fresh on EVERY list/detail read, so the inbox can render honest timers without
+ * a poll-and-store flag.
+ */
+export interface SupportTicket {
+  id: string;
+  rideId: string | null;
+  creatorId: string;
+  creatorRole: string;
+  category: 'ISSUE' | 'LOST_ITEM' | 'BILLING' | 'SAFETY' | 'OTHER';
+  subject: string;
+  status: SupportStatus;
+  resolution: string | null;
+  firstResponseAtEpochSec: number | null;
+  firstResponseDueAtEpochSec: number;
+  firstResponseBreached: boolean;
+  resolvedAtEpochSec: number | null;
+  createdAtEpochSec: number;
+  updatedAtEpochSec: number;
+}
+
+/** openapi SupportMessage: thread entry, oldest first in the detail payload. */
+export interface SupportMessage {
+  id: string;
+  ticketId: string;
+  senderId: string;
+  senderRole: string;
+  body: string;
+  createdAtEpochSec: number;
+}
+
+/** GET /v1/admin/support-tickets/{id} + reply/resolve responses (openapi SupportTicketDetail). */
+export interface SupportTicketDetail {
+  ticket: SupportTicket;
+  messages: SupportMessage[];
+}
+
+/** GET /v1/admin/support-tickets 200 (openapi SupportTicketList, D49 offset pagination). */
+export interface SupportTicketList {
+  tickets: SupportTicket[];
+  limit: number;
+  offset: number;
+}

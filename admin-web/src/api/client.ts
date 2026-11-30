@@ -6,6 +6,9 @@ import type {
   SafetyIncident,
   SafetyIncidentList,
   SafetyStatus,
+  SupportStatus,
+  SupportTicketDetail,
+  SupportTicketList,
 } from './types';
 
 /**
@@ -165,5 +168,37 @@ export class ApiClient {
   /** POST /v1/admin/safety-incidents/{id}/resolve {resolution} - 409 already_resolved verbatim. */
   resolveSafetyIncident(id: string, resolution: string): Promise<SafetyIncident> {
     return this.post<SafetyIncident>(`/v1/admin/safety-incidents/${id}/resolve`, { resolution });
+  }
+
+  // ---- P8-7 support inbox (SUPPORT_READ / SUPPORT_WRITE surfaces) ----
+
+  /**
+   * GET /v1/admin/support-tickets - newest first, optional OPEN|ANSWERED|RESOLVED
+   * status filter (unknown filter = 400 invalid_status server-side) + D49 offset
+   * pagination (limit 1..500, server default 25). SLA fields arrive COMPUTED.
+   */
+  listSupportTickets(status: SupportStatus | '', limit: number, offset: number): Promise<SupportTicketList> {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) q.set('status', status);
+    return this.get<SupportTicketList>(`/v1/admin/support-tickets?${q.toString()}`);
+  }
+
+  /** GET /v1/admin/support-tickets/{id} - ticket + full thread (404 ticket_not_found verbatim). */
+  getSupportTicket(id: string): Promise<SupportTicketDetail> {
+    return this.get<SupportTicketDetail>(`/v1/admin/support-tickets/${id}`);
+  }
+
+  /**
+   * POST /v1/admin/support-tickets/{id}/messages {body} - the FIRST admin reply
+   * anchors the 24h first-response SLA (OPEN -> ANSWERED); 409 ticket_resolved
+   * and 400 message_required/message_too_long arrive VERBATIM.
+   */
+  replySupportTicket(id: string, body: string): Promise<SupportTicketDetail> {
+    return this.post<SupportTicketDetail>(`/v1/admin/support-tickets/${id}/messages`, { body });
+  }
+
+  /** POST /v1/admin/support-tickets/{id}/resolve {resolution} - 409 ticket_resolved verbatim. */
+  resolveSupportTicket(id: string, resolution: string): Promise<SupportTicketDetail> {
+    return this.post<SupportTicketDetail>(`/v1/admin/support-tickets/${id}/resolve`, { resolution });
   }
 }

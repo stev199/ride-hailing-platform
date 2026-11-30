@@ -14,6 +14,7 @@ import WalletCreditPage from './pages/WalletCreditPage';
 import VerificationPage from './pages/VerificationPage';
 import ReportsPage from './pages/ReportsPage';
 import SafetyPage from './pages/SafetyPage';
+import SupportPage from './pages/SupportPage';
 import LiveMapPage from './pages/LiveMapPage';
 
 /** Blocks the shell until boot completes, then gates on auth state. */
@@ -54,6 +55,7 @@ export default function App() {
             <Route path="/trips" element={<TripsPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/safety" element={<SafetyPage />} />
+            <Route path="/support" element={<SupportPage />} />
             <Route path="/wallet" element={<WalletCreditPage />} />
             <Route path="/verification" element={<VerificationPage />} />
             <Route path="/live" element={<LiveMapPage />} />
