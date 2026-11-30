@@ -109,7 +109,7 @@ export default function LiveMapPage() {
     let disposed = false;
     void (async () => {
       try {
-        const maplibregl = (await import('maplibre-gl')).default;
+        const maplibregl = await import('maplibre-gl');
         if (disposed || !containerRef.current) return;
         const map = new maplibregl.Map({
           container: containerRef.current,
@@ -142,7 +142,7 @@ export default function LiveMapPage() {
     if (!snapshot || !map) return;
     const rebuild = async () => {
       try {
-        const maplibregl = (await import('maplibre-gl')).default;
+        const maplibregl = await import('maplibre-gl');
         markersRef.current.forEach((m) => m.remove?.());
         markersRef.current = [];
         for (const d of snapshot.drivers) {
