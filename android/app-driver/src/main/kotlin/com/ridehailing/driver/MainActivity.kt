@@ -14,6 +14,7 @@ import com.ridehailing.core.map.MapConfig
 import androidx.compose.foundation.layout.Column
 import com.ridehailing.core.map.OfflineMapCard
 import com.ridehailing.core.map.PlacesCard
+import com.ridehailing.core.map.SupportCard
 import com.ridehailing.core.screens.DriverEarningsScreen
 import com.ridehailing.core.screens.SessionScreen
 import com.ridehailing.core.ui.AppMode
@@ -75,6 +76,9 @@ class MainActivity : ComponentActivity() {
                                 Column {
                                     OfflineMapCard(config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL))
                                     PlacesCard(config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL))
+                                    // P8-7: support tickets are creator-scoped server-side -
+                                    // the same role-agnostic card serves the driver app.
+                                    SupportCard()
                                 }
                             },
                         )

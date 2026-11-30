@@ -13,8 +13,11 @@ import com.ridehailing.core.map.MapConfig
 import com.ridehailing.core.map.RiderMapScreen
 import androidx.compose.foundation.layout.Column
 import com.ridehailing.core.map.ContactsCard
+import com.ridehailing.core.map.FaqCard
+import com.ridehailing.core.map.LegalCard
 import com.ridehailing.core.map.OfflineMapCard
 import com.ridehailing.core.map.PlacesCard
+import com.ridehailing.core.map.SupportCard
 import com.ridehailing.core.screens.SessionScreen
 import com.ridehailing.core.screens.WalletScreen
 import com.ridehailing.core.ui.AppMode
@@ -78,6 +81,10 @@ class MainActivity : ComponentActivity() {
                                     PlacesCard(config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL))
                                     // P8-6: emergency-contacts manager (rider settings slot).
                                     ContactsCard()
+                                    // P8-7: support tickets + static help (FAQ + legal).
+                                    SupportCard()
+                                    FaqCard()
+                                    LegalCard()
                                 }
                             },
                         )

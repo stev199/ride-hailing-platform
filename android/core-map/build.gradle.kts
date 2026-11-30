@@ -42,4 +42,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    // P8-7: SupportViewModelTest drives a real SupportRepository over MockEngine
+    // (the SupportRepositoryTest harness pattern - concrete repo, no interface).
+    testImplementation("io.ktor:ktor-client-mock:2.3.12")
 }
