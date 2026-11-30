@@ -150,7 +150,17 @@ export default function UsersPage() {
                 <td className="mono">{u.phone ?? '—'}</td>
                 <td>{u.email ?? '—'}</td>
                 <td><span className="badge role">{u.role}</span></td>
-                <td>{u.status}</td>
+                <td>
+                  {u.status}
+                  {u.bannedReason && (
+                    <div className="muted" data-testid={`user-ban-detail-${u.id}`}>
+                      {u.bannedReason}
+                      {u.bannedUntilEpochSec
+                        ? ` · ${t('users.bannedUntil', { until: new Date(u.bannedUntilEpochSec * 1000).toISOString().slice(0, 16).replace('T', ' ') })}`
+                        : ''}
+                    </div>
+                  )}
+                </td>
                 <td className="mono">{new Date(u.createdAtEpochSec * 1000).toISOString().slice(0, 10)}</td>
                 <td>
                   <div className="row-actions">
@@ -225,6 +235,11 @@ function UserActionPanel({
   const [locale, setLocale] = useState(target?.locale ?? 'en');
   const [role, setRole] = useState<string>(target?.role ?? 'RIDER');
   const [status, setStatus] = useState<string>(action.presetStatus ?? target?.status ?? 'ACTIVE');
+  // P9-2 ban moderation: reason is REQUIRED when the status bans (the server 400s
+  // ban_reason_required; the client mirrors it BEFORE the wire), duration minutes
+  // applies to BANNED_TEMP only (1..525600 - the server 400s invalid_ban_duration).
+  const [banReason, setBanReason] = useState('');
+  const [banDuration, setBanDuration] = useState('');
 
   const run = async (fn: () => Promise<string>) => {
     setBusy(true);
@@ -249,14 +264,34 @@ function UserActionPanel({
           });
           return t('users.notice.created', { name: displayName });
         });
-      case 'edit':
+      case 'edit': {
         if (!target) return;
+        const banning = status === 'BANNED_TEMP' || status === 'BANNED_PERM';
+        if (banning && banReason.trim().length === 0) {
+          setError({ code: 'ban_reason_required', message: t('users.banReasonRequired'), traceId: null });
+          return;
+        }
+        if (banReason.trim().length > 500) {
+          setError({ code: 'invalid_ban_reason', message: t('users.banReasonRequired'), traceId: null });
+          return;
+        }
+        let duration: number | null = null;
+        if (status === 'BANNED_TEMP' && banDuration.trim()) {
+          duration = Number(banDuration);
+          if (!Number.isInteger(duration) || duration < 1 || duration > 525_600) {
+            setError({ code: 'invalid_ban_duration', message: t('users.banDurationHint'), traceId: null });
+            return;
+          }
+        }
         return run(async () => {
           await api.patch(`/v1/admin/users/${target.id}`, {
             displayName, locale, status, role,
+            banReason: banning ? banReason.trim() : null,
+            banDurationMinutes: duration,
           });
           return t('users.notice.updated', { name: displayName });
         });
+      }
       case 'reset-password':
         if (!target) return;
         return run(async () => {
@@ -307,6 +342,25 @@ function UserActionPanel({
                   <select id="ua-status" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="ua-status">
                     {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
+                  {(kind === 'edit' || kind === 'create') && (status === 'BANNED_TEMP' || status === 'BANNED_PERM') && (
+                    <>
+                      <label htmlFor="ua-ban-reason">{t('users.banReason')}</label>
+                      <textarea
+                        id="ua-ban-reason" value={banReason} onChange={(e) => setBanReason(e.target.value)}
+                        maxLength={500} data-testid="ua-ban-reason"
+                      />
+                      {status === 'BANNED_TEMP' && (
+                        <>
+                          <label htmlFor="ua-ban-duration">{t('users.banDuration')}</label>
+                          <input
+                            id="ua-ban-duration" type="number" min={1} max={525600} value={banDuration}
+                            onChange={(e) => setBanDuration(e.target.value)} placeholder="60" data-testid="ua-ban-duration"
+                          />
+                          <p className="muted">{t('users.banDurationHint')}</p>
+                        </>
+                      )}
+                    </>
+                  )}
                 </>
               )}
               <label htmlFor="ua-locale">{t('users.locale')}</label>

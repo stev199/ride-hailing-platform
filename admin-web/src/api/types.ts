@@ -50,6 +50,10 @@ export interface AdminUser {
   status: UserStatus;
   locale: string;
   createdAtEpochSec: number;
+  /** P9-2: ban reason verbatim; null unless banned. */
+  bannedReason?: string | null;
+  /** P9-2: end of window for BANNED_TEMP (auto-lifts after it); null for BANNED_PERM. */
+  bannedUntilEpochSec?: number | null;
 }
 
 /** GET /v1/admin/users 200 */

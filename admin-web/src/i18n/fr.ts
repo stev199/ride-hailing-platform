@@ -77,6 +77,11 @@ const fr = {
       resetPassword: 'Réinitialiser le mot de passe',
       forceLogout: 'Déconnexion forcée',
     },
+    banReason: 'Motif du bannissement (requis)',
+    banReasonRequired: 'Un motif de bannissement est requis (1-500 caractères).',
+    banDuration: 'Durée (minutes)',
+    banDurationHint: '1-525600 minutes (max 365 jours) ; le bannissement se lève automatiquement une fois passée.',
+    bannedUntil: 'banni jusqu\'au {{until}}',
     selfActionsNote: 'Vous ne pouvez pas modifier votre propre rôle/statut (imposé par le serveur, D62).',
     forceLogoutConfirm:
       'Révoquer toutes les sessions actives de {{name}} ? Elle ou il devra se reconnecter.',
