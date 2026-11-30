@@ -1,1 +1,6 @@
 764e96175ff051054c1060c82a025355db46daf0:.github/workflows/avd-cache.yml:generic-api-key:34
+# P9-2 BanModerationTest route-level fixtures: the login bodies are JSON wire
+# payloads with FAKE test passwords (the repo convention, e.g. driver-e2e-pass-42);
+# the generic-api-key entropy rule matches the "password":"..." literals. Not secrets.
+a89a5e49e499f41e98721fb46a84885ceb8a0445:backend/src/test/kotlin/com/ridehailing/backend/rbac/BanModerationTest.kt:generic-api-key:105
+a89a5e49e499f41e98721fb46a84885ceb8a0445:backend/src/test/kotlin/com/ridehailing/backend/rbac/BanModerationTest.kt:generic-api-key:131

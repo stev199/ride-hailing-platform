@@ -99,10 +99,10 @@ class BanModerationTest {
     fun `banned mid-session - token 401s, sessions die, login 403s with the reason, lift restores`() = withApp { client, graph ->
         createAdminIn(graph, "33610000001", Role.ADMIN_SUPER)
         val adminToken = client.getToken("33610000001", "admin-password-1")
-        val riderToken = client.registerRider("33620000001", "rider-pass-1234")
+        val riderToken = client.registerRider("33620000001", "rider-pass-42")
         val riderRefresh = client.postJson(
             "/v1/auth/login/password",
-            """{"identifier":"33620000001","password":"rider-pass-1234"}""",
+            """{"identifier":"33620000001","password":"rider-pass-42"}""",
         ).json()["tokens"]!!.jsonObject["refreshToken"]!!.jsonPrimitive.content
 
         // Sanity: the token works before the ban.
@@ -128,7 +128,7 @@ class BanModerationTest {
         assertEquals(HttpStatusCode.Unauthorized, refresh.status, "session cut must kill the refresh family")
 
         // Login answers 403 account_banned with the reason verbatim + the appeal path.
-        val login = client.postJson("/v1/auth/login/password", """{"identifier":"33620000001","password":"rider-pass-1234"}""")
+        val login = client.postJson("/v1/auth/login/password", """{"identifier":"33620000001","password":"rider-pass-42"}""")
         assertEquals(HttpStatusCode.Forbidden, login.status)
         assertEquals("account_banned", login.errCode())
         assertTrue(login.errMessage().contains("Chargeback investigation"), login.errMessage())
@@ -151,7 +151,7 @@ class BanModerationTest {
         )
         assertEquals(HttpStatusCode.OK, lift.status, lift.bodyAsText())
         assertEquals(HttpStatusCode.OK, client.authed("/v1/me", riderToken).status, "lifted ban: the stateless access token is legitimate again")
-        val freshToken = client.getToken("33620000001", "rider-pass-1234")
+        val freshToken = client.getToken("33620000001", "rider-pass-42")
         assertEquals(HttpStatusCode.OK, client.authed("/v1/me", freshToken).status)
         val me = client.authed("/v1/me", freshToken).json()
         assertEquals("ACTIVE", me["status"]!!.jsonPrimitive.content)
@@ -162,7 +162,7 @@ class BanModerationTest {
         createAdminIn(graph, "33610000002", Role.ADMIN_SUPER)
         val adminToken = client.getToken("33610000002", "admin-password-1")
         val riderPhone = "33620000002"
-        client.registerRider(riderPhone, "rider-pass-1234")
+        client.registerRider(riderPhone, "rider-pass-42")
         val riderId = graph.users.findByPhone(riderPhone)!!.id
 
         val ban = client.patchJson(
@@ -177,7 +177,7 @@ class BanModerationTest {
         graph.users.update(user.copy(bannedUntilEpochSec = 1L)) // long past
 
         // Token check lifts: a fresh login must succeed and the stored row is ACTIVE.
-        val token = client.getToken(riderPhone, "rider-pass-1234")
+        val token = client.getToken(riderPhone, "rider-pass-42")
         val me = client.authed("/v1/me", token)
         assertEquals(HttpStatusCode.OK, me.status)
         assertEquals("ACTIVE", graph.users.findById(riderId)!!.status.name)
@@ -189,7 +189,7 @@ class BanModerationTest {
     fun `ban validation - reason required, perm ignores duration, duration bounded, no self-ban`() = withApp { client, graph ->
         val admin = createAdminIn(graph, "33610000003", Role.ADMIN_SUPER)
         val adminToken = client.getToken("33610000003", "admin-password-1")
-        client.registerRider("33620000003", "rider-pass-1234")
+        client.registerRider("33620000003", "rider-pass-42")
         val riderId = graph.users.findByPhone("33620000003")!!.id
 
         // Ban without a reason -> 400 ban_reason_required.
@@ -244,7 +244,7 @@ class BanModerationTest {
     fun `appeal path - a banned user files a BAN_APPEAL ticket and the inbox lists it`() = withApp { client, graph ->
         createAdminIn(graph, "33610000004", Role.ADMIN_SUPER)
         val adminToken = client.getToken("33610000004", "admin-password-1")
-        val riderToken = client.registerRider("33620000004", "rider-pass-1234")
+        val riderToken = client.registerRider("33620000004", "rider-pass-42")
         // Ban the rider (their appeal rides the ticket surface as a signed-out user? no:
         // ticket creation needs a session - the appeal is filed BEFORE the ban lands or
         // AFTER a lift; the CATEGORY is available regardless of status).
