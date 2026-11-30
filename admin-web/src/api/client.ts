@@ -1,4 +1,12 @@
-import type { AdminReport, AdminReportList, ApiError, ReportStatus } from './types';
+import type {
+  AdminReport,
+  AdminReportList,
+  ApiError,
+  ReportStatus,
+  SafetyIncident,
+  SafetyIncidentList,
+  SafetyStatus,
+} from './types';
 
 /**
  * Token storage policy (P1-4, D67):
@@ -129,5 +137,33 @@ export class ApiClient {
   /** POST /v1/admin/reports/{id}/resolve {resolution} - 409 already_resolved verbatim. */
   resolveReport(id: string, resolution: string): Promise<AdminReport> {
     return this.post<AdminReport>(`/v1/admin/reports/${id}/resolve`, { resolution });
+  }
+
+  // ---- P8-6 safety-incident queue (SAFETY_READ / SAFETY_WRITE surfaces) ----
+
+  /**
+   * GET /v1/admin/safety-incidents - newest first, optional OPEN|ACK|RESOLVED status
+   * filter (unknown filter = 400 invalid_status server-side) + D49 offset pagination
+   * (limit 1..500, server default 50).
+   */
+  listSafetyIncidents(status: SafetyStatus | '', limit: number, offset: number): Promise<SafetyIncidentList> {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) q.set('status', status);
+    return this.get<SafetyIncidentList>(`/v1/admin/safety-incidents?${q.toString()}`);
+  }
+
+  /** GET /v1/admin/safety-incidents/{id} - one incident incl. the contact snapshot (404 incident_not_found verbatim). */
+  getSafetyIncident(id: string): Promise<SafetyIncident> {
+    return this.get<SafetyIncident>(`/v1/admin/safety-incidents/${id}`);
+  }
+
+  /** POST /v1/admin/safety-incidents/{id}/ack - single-winner guard answers 409 already_acknowledged verbatim. */
+  ackSafetyIncident(id: string): Promise<SafetyIncident> {
+    return this.post<SafetyIncident>(`/v1/admin/safety-incidents/${id}/ack`, {});
+  }
+
+  /** POST /v1/admin/safety-incidents/{id}/resolve {resolution} - 409 already_resolved verbatim. */
+  resolveSafetyIncident(id: string, resolution: string): Promise<SafetyIncident> {
+    return this.post<SafetyIncident>(`/v1/admin/safety-incidents/${id}/resolve`, { resolution });
   }
 }

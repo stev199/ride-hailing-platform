@@ -184,3 +184,36 @@ export interface AdminReportList {
   limit: number;
   offset: number;
 }
+
+/** Safety incident status (openapi SafetyIncident.status): the safety queue filter is OPEN|ACK|RESOLVED. */
+export type SafetyStatus = 'OPEN' | 'ACK' | 'RESOLVED';
+
+/**
+ * P8-6 safety incident (openapi SafetyIncident): carries the SOS-time emergency-contact
+ * SNAPSHOT (empty for CHECKIN_ALERT) and the check-in note (null for SOS). T-06
+ * minimization: ride.sos / ride.checkin_* events carry only the contact COUNT - this
+ * PII becomes readable through the SAFETY_READ GET /{id} detail read alone (B-04:
+ * the self-hosted stack has no SMS/VoIP dispatch, so the snapshot IS the notify
+ * surface; ops/support reach the contacts offline).
+ */
+export interface SafetyIncident {
+  id: string;
+  rideId: string;
+  reporterId: string;
+  reporterRole: string;
+  type: 'SOS' | 'CHECKIN_ALERT';
+  status: SafetyStatus;
+  contacts: { name: string; phone: string }[];
+  note: string | null;
+  ackedAtEpochSec: number | null;
+  resolution: string | null;
+  resolvedAtEpochSec: number | null;
+  createdAtEpochSec: number;
+}
+
+/** GET /v1/admin/safety-incidents 200 (openapi AdminIncidentList, D49 offset pagination). */
+export interface SafetyIncidentList {
+  incidents: SafetyIncident[];
+  limit: number;
+  offset: number;
+}

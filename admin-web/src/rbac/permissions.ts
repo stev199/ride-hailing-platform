@@ -30,6 +30,10 @@ export enum Perm {
   REPORTS_READ = 'REPORTS_READ',
   /** P8-2: resolve a ride report (audited) - mirror of Rbac.kt REPORTS_WRITE. */
   REPORTS_WRITE = 'REPORTS_WRITE',
+  /** P8-6: read the safety-incident queue (SOS + check-in alerts) - mirror of Rbac.kt SAFETY_READ. */
+  SAFETY_READ = 'SAFETY_READ',
+  /** P8-6: acknowledge/resolve a safety incident (audited) - mirror of Rbac.kt SAFETY_WRITE. */
+  SAFETY_WRITE = 'SAFETY_WRITE',
 }
 
 export const ALL_PERMS: Perm[] = [
@@ -51,6 +55,8 @@ export const ALL_PERMS: Perm[] = [
   Perm.VERIFICATION_WRITE,
   Perm.REPORTS_READ,
   Perm.REPORTS_WRITE,
+  Perm.SAFETY_READ,
+  Perm.SAFETY_WRITE,
 ];
 
 const READ_ONLY: Perm[] = [
@@ -86,6 +92,8 @@ export const PERMISSIONS_BY_ROLE: Record<Role, Perm[]> = {
     Perm.VERIFICATION_WRITE,
     Perm.REPORTS_READ,
     Perm.REPORTS_WRITE,
+    Perm.SAFETY_READ,
+    Perm.SAFETY_WRITE,
   ],
   ADMIN_SUPPORT: [
     Perm.USERS_READ,
@@ -97,6 +105,8 @@ export const PERMISSIONS_BY_ROLE: Record<Role, Perm[]> = {
     Perm.VERIFICATION_READ,
     Perm.REPORTS_READ,
     Perm.REPORTS_WRITE,
+    Perm.SAFETY_READ,
+    Perm.SAFETY_WRITE,
   ],
   ADMIN_FINANCE: [
     Perm.USERS_READ,

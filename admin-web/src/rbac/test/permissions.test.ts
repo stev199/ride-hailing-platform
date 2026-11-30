@@ -9,9 +9,9 @@ const ROLES: Role[] = [
 ];
 
 describe('RBAC client mirror parity (Rbac.kt)', () => {
-  it('covers exactly the 8 roles x 18 perms of the backend matrix (P8-2 added REPORTS_READ/REPORTS_WRITE)', () => {
+  it('covers exactly the 8 roles x 20 perms of the backend matrix (P8-6 added SAFETY_READ/SAFETY_WRITE)', () => {
     expect(Object.keys(PERMISSIONS_BY_ROLE).sort()).toEqual([...ROLES].sort());
-    expect(ALL_PERMS).toHaveLength(18);
+    expect(ALL_PERMS).toHaveLength(20);
   });
 
   it('matches the pinned Rbac.kt fixture byte-for-byte (drift test)', () => {
@@ -35,5 +35,16 @@ describe('RBAC client mirror parity (Rbac.kt)', () => {
 
   it('unknown role is safe-empty (never crashes the UI)', () => {
     expect(permissionsOf('NONEXISTENT' as Role)).toEqual([]);
+  });
+
+  it('safety is an ops+support surface (P8-6, spec admin §safety)', () => {
+    for (const role of ['ADMIN_SUPER', 'ADMIN_OPS', 'ADMIN_SUPPORT'] as Role[]) {
+      expect(can(role, Perm.SAFETY_READ), `${role} reads the safety queue`).toBe(true);
+      expect(can(role, Perm.SAFETY_WRITE), `${role} acts on the safety queue`).toBe(true);
+    }
+    for (const role of ['ADMIN_FINANCE', 'ADMIN_VERIFIER', 'ADMIN_READONLY'] as Role[]) {
+      expect(can(role, Perm.SAFETY_READ), `${role} is blind to the safety queue`).toBe(false);
+      expect(can(role, Perm.SAFETY_WRITE), `${role} is blind to the safety queue`).toBe(false);
+    }
   });
 });
