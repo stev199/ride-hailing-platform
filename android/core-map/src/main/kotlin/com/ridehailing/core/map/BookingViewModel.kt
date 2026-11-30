@@ -15,6 +15,7 @@ import com.ridehailing.core.data.network.ScheduledRideDto
 import com.ridehailing.core.data.rides.ChatFrame
 import com.ridehailing.core.data.rides.ChatRepository
 import com.ridehailing.core.data.rides.ChatSocket
+import com.ridehailing.core.data.safety.SafetyRepository
 import com.ridehailing.core.data.rides.EstimateOutcome
 import com.ridehailing.core.data.rides.RideDraft
 import com.ridehailing.core.data.rides.RideRepository
@@ -264,6 +265,17 @@ data class TripUiState(
     val shareUrl: String? = null,
     val shareBusy: Boolean = false,
     val shareError: String? = null,
+    // ---- P8-6 safety (SOS + check-in; T-06 snapshot / B-04 honest notes) ----
+    val safetyStepOpen: Boolean = false,
+    /** First SOS tap arms the action; the SECOND tap (confirm) fires the request. */
+    val sosConfirming: Boolean = false,
+    /** Check-in note as TEXT (500-code-point cap as the rider types, server rule). */
+    val checkinNote: String = "",
+    val safetyBusy: Boolean = false,
+    /** Verbatim server error ("code: message") or the typed auth_required one. */
+    val safetyError: String? = null,
+    /** Local outcome token: "sos" | "checkin_ok" | "checkin_alert" (UI maps to text). */
+    val safetyNotice: String? = null,
 )
 
 /** P8-4: one row of the rider's active-trips list (the list is the trip selector). */
@@ -324,6 +336,8 @@ class BookingViewModel @Inject constructor(
     /** P8-5: chat send/history/share (REST) + the self-hosted WS gateway client. */
     private val chat: ChatRepository,
     private val chatSocket: ChatSocket,
+    /** P8-6: emergency contacts CRUD + SOS + check-in (T-06 snapshot, B-04 surface). */
+    private val safety: SafetyRepository,
     /** P8-5: the API base URL the public share link is built from. */
     @Named("apiBaseUrl") private val apiBaseUrl: String,
     @ClockMs private val clockMs: () -> Long,
@@ -1095,4 +1109,83 @@ class BookingViewModel @Inject constructor(
 
     private fun lastChatSeq(): Long =
         _state.value.trip?.chatMessages?.maxOfOrNull { it.seq } ?: 0L
+
+    // ---- P8-6 safety: SOS (double-tap confirm) + check-in (I-am-OK vs alert) ----
+
+    fun openSafety() = _state.update {
+        it.copy(trip = it.trip?.copy(safetyStepOpen = true, sosConfirming = false, safetyError = null, safetyNotice = null))
+    }
+
+    fun closeSafety() = _state.update {
+        it.copy(trip = it.trip?.copy(safetyStepOpen = false, sosConfirming = false))
+    }
+
+    /** First tap ARMS the SOS (no request yet - the confirm step prevents pocket taps). */
+    fun armSos() = _state.update {
+        it.copy(trip = it.trip?.copy(sosConfirming = true, safetyError = null, safetyNotice = null))
+    }
+
+    fun disarmSos() = _state.update {
+        it.copy(trip = it.trip?.copy(sosConfirming = false))
+    }
+
+    /** Check-in note capped at 500 CODE POINTS as the rider types (server round rule). */
+    fun setCheckinNote(raw: String) = _state.update {
+        it.copy(trip = it.trip?.copy(checkinNote = BookingUiMapper.truncateCodePoints(raw, 500)))
+    }
+
+    /**
+     * CONFIRMED SOS (second tap): 201 opens the incident with the contacts snapshot
+     * baked in server-side (T-06). Errors VERBATIM (sos_not_allowed / not_your_ride /
+     * ride_not_found). B-04: nothing is texted - the admin queue + snapshot is the
+     * notify surface, and the UI says so.
+     */
+    fun confirmSos() {
+        val trip = _state.value.trip ?: return
+        if (trip.safetyBusy || !trip.sosConfirming) return
+        _state.update { it.copy(trip = it.trip?.copy(safetyBusy = true, safetyError = null, safetyNotice = null)) }
+        viewModelScope.launch {
+            safety.sos(trip.rideId)
+                .onSuccess {
+                    _state.update {
+                        it.copy(trip = it.trip?.copy(safetyBusy = false, sosConfirming = false, safetyNotice = "sos"))
+                    }
+                }
+                .onFailure { t ->
+                    _state.update {
+                        it.copy(trip = it.trip?.copy(safetyBusy = false, safetyError = t.message ?: "sos_failed"))
+                    }
+                }
+        }
+    }
+
+    /**
+     * Check-in fork: ok=true -> 200 with NO incident (all-well); ok=false -> 201 with
+     * the opened CHECKIN_ALERT. The optional note rides along only when non-blank
+     * (400 checkin_note_too_long beyond 500 cp - the input is already capped).
+     */
+    fun checkin(ok: Boolean) {
+        val trip = _state.value.trip ?: return
+        if (trip.safetyBusy) return
+        _state.update { it.copy(trip = it.trip?.copy(safetyBusy = true, safetyError = null, safetyNotice = null)) }
+        viewModelScope.launch {
+            safety.checkin(trip.rideId, ok = ok, note = trip.checkinNote.trim().takeIf { it.isNotEmpty() })
+                .onSuccess { incident ->
+                    _state.update {
+                        it.copy(
+                            trip = it.trip?.copy(
+                                safetyBusy = false,
+                                checkinNote = "",
+                                safetyNotice = if (incident == null) "checkin_ok" else "checkin_alert",
+                            ),
+                        )
+                    }
+                }
+                .onFailure { t ->
+                    _state.update {
+                        it.copy(trip = it.trip?.copy(safetyBusy = false, safetyError = t.message ?: "checkin_failed"))
+                    }
+                }
+        }
+    }
 }

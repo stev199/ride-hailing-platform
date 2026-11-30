@@ -393,6 +393,14 @@ fun TripCard(
     onChatInput: (String) -> Unit,
     onChatSend: () -> Unit,
     onShareTapped: () -> Unit,
+    // P8-6 safety (SOS + check-in)
+    onSafetyOpen: () -> Unit,
+    onSafetyClose: () -> Unit,
+    onSosArm: () -> Unit,
+    onSosConfirm: () -> Unit,
+    onSosDisarm: () -> Unit,
+    onCheckinNote: (String) -> Unit,
+    onCheckin: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val trip = state.trip ?: return
@@ -577,6 +585,41 @@ fun TripCard(
                         text = stringResource(R.string.trip_share_error, trip.shareError),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.semantics { testTag = "trip_share_error" },
+                    )
+                }
+
+                // ---- P8-6 safety (SOS double-tap confirm + check-in ok/alert) ----
+                HorizontalDivider()
+                if (trip.safetyStepOpen) {
+                    SafetyStep(
+                        trip = trip,
+                        onSosArm = onSosArm,
+                        onSosConfirm = onSosConfirm,
+                        onSosDisarm = onSosDisarm,
+                        onCheckinNote = onCheckinNote,
+                        onCheckin = onCheckin,
+                        onClose = onSafetyClose,
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = onSafetyOpen,
+                        modifier = Modifier.semantics { testTag = "trip_safety_open" },
+                    ) {
+                        Text(stringResource(R.string.trip_safety_open))
+                    }
+                }
+                if (trip.safetyError != null) {
+                    Text(
+                        text = stringResource(R.string.trip_safety_error, trip.safetyError),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_safety_error" },
+                    )
+                }
+                if (trip.safetyNotice != null) {
+                    Text(
+                        text = safetyNoticeText(trip.safetyNotice),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { testTag = "trip_safety_notice" },
                     )
                 }
             }
@@ -947,5 +990,111 @@ private fun ChatStep(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.semantics { testTag = "trip_chat_error" },
         )
+    }
+}
+
+/** P8-6: local outcome token -> honest confirmation text (the server id stays internal). */
+@Composable
+private fun safetyNoticeText(notice: String): String = when (notice) {
+    "sos" -> stringResource(R.string.trip_sos_opened)
+    "checkin_ok" -> stringResource(R.string.trip_checkin_ok_notice)
+    else -> stringResource(R.string.trip_checkin_alert_notice)
+}
+
+/**
+ * P8-6 rider safety step: SOS with a DOUBLE-TAP confirm (arm -> confirm; the armed
+ * state spells out what happens), the B-04 honesty note (no SMS/VoIP dispatch in this
+ * self-hosted stack - the operator reads the contacts snapshot and follows up
+ * offline), and the check-in fork (I am OK vs I need help) with an optional note
+ * capped at 500 code points (live counter). Errors render VERBATIM
+ * (sos_not_allowed / not_your_ride / checkin_not_allowed / checkin_note_too_long).
+ */
+@Composable
+private fun SafetyStep(
+    trip: TripUiState,
+    onSosArm: () -> Unit,
+    onSosConfirm: () -> Unit,
+    onSosDisarm: () -> Unit,
+    onCheckinNote: (String) -> Unit,
+    onCheckin: (Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.trip_safety_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_safety_title" },
+    )
+    Text(
+        text = stringResource(R.string.trip_safety_b04_note),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { testTag = "trip_safety_b04_note" },
+    )
+    if (!trip.sosConfirming) {
+        Button(
+            onClick = onSosArm,
+            enabled = !trip.safetyBusy,
+            modifier = Modifier.semantics { testTag = "trip_sos_arm" },
+        ) {
+            Text(stringResource(R.string.trip_sos_arm))
+        }
+    } else {
+        Text(
+            text = stringResource(R.string.trip_sos_confirm_note),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { testTag = "trip_sos_confirm_note" },
+        )
+        Button(
+            onClick = onSosConfirm,
+            enabled = !trip.safetyBusy,
+            modifier = Modifier.semantics { testTag = "trip_sos_confirm" },
+        ) {
+            Text(stringResource(R.string.trip_sos_confirm))
+        }
+        OutlinedButton(
+            onClick = onSosDisarm,
+            enabled = !trip.safetyBusy,
+            modifier = Modifier.semantics { testTag = "trip_sos_disarm" },
+        ) {
+            Text(stringResource(R.string.trip_sos_disarm))
+        }
+    }
+    HorizontalDivider()
+    Text(
+        text = stringResource(R.string.trip_checkin_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics { testTag = "trip_checkin_title" },
+    )
+    TextField(
+        value = trip.checkinNote,
+        onValueChange = onCheckinNote,
+        label = { Text(stringResource(R.string.trip_checkin_note_hint)) },
+        modifier = Modifier.fillMaxWidth().semantics { testTag = "trip_checkin_note" },
+    )
+    Text(
+        text = stringResource(R.string.trip_checkin_counter, BookingUiMapper.codePoints(trip.checkinNote)),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { testTag = "trip_checkin_counter" },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = { onCheckin(true) },
+            enabled = !trip.safetyBusy,
+            modifier = Modifier.semantics { testTag = "trip_checkin_ok" },
+        ) {
+            Text(stringResource(R.string.trip_checkin_ok))
+        }
+        OutlinedButton(
+            onClick = { onCheckin(false) },
+            enabled = !trip.safetyBusy,
+            modifier = Modifier.semantics { testTag = "trip_checkin_alert" },
+        ) {
+            Text(stringResource(R.string.trip_checkin_alert))
+        }
+    }
+    OutlinedButton(
+        onClick = onClose,
+        modifier = Modifier.semantics { testTag = "trip_safety_close" },
+    ) {
+        Text(stringResource(R.string.trip_safety_close))
     }
 }

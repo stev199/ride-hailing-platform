@@ -12,6 +12,7 @@ import com.ridehailing.core.data.prefs.ThemeStore
 import com.ridehailing.core.map.MapConfig
 import com.ridehailing.core.map.RiderMapScreen
 import androidx.compose.foundation.layout.Column
+import com.ridehailing.core.map.ContactsCard
 import com.ridehailing.core.map.OfflineMapCard
 import com.ridehailing.core.map.PlacesCard
 import com.ridehailing.core.screens.SessionScreen
@@ -75,6 +76,8 @@ class MainActivity : ComponentActivity() {
                                 Column {
                                     OfflineMapCard(config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL))
                                     PlacesCard(config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL))
+                                    // P8-6: emergency-contacts manager (rider settings slot).
+                                    ContactsCard()
                                 }
                             },
                         )

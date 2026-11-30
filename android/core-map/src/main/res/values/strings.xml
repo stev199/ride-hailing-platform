@@ -200,4 +200,35 @@
     <string name="driver_chat_reconnecting">Reconnecting to live chat - sending still works</string>
     <string name="driver_chat_me">You</string>
     <string name="driver_chat_rider">Rider</string>
+    <!-- P8-6 safety: emergency contacts manager (settings slot) + SOS/check-in step -->
+    <string name="contacts_title">Emergency contacts</string>
+    <string name="contacts_cap">Shared with the ride operator only when you trigger SOS - up to %1$d contacts</string>
+    <string name="contacts_count">%1$d of %2$d saved</string>
+    <string name="contacts_empty">No emergency contacts saved yet.</string>
+    <string name="contacts_name_hint">Name</string>
+    <string name="contacts_phone_hint">Phone (6-24 digits, optional +)</string>
+    <string name="contacts_add">Add contact</string>
+    <string name="contacts_delete">Delete</string>
+    <string name="contacts_added">Contact saved.</string>
+    <string name="contacts_error">Could not save: %1$s</string>
+    <string name="contacts_invalid_name">Name must be 1-64 characters</string>
+    <string name="contacts_invalid_phone">Phone must be 6-24 characters, digits and optional +</string>
+    <string name="contacts_retry">Retry</string>
+    <string name="trip_safety_title">SOS &amp; check-in</string>
+    <string name="trip_safety_open">Safety (SOS &amp; check-in)</string>
+    <string name="trip_safety_close">Close safety</string>
+    <string name="trip_safety_b04_note">No automatic SMS or voice dispatch exists in this self-hosted stack - the operations team sees your emergency-contacts snapshot and follows up offline.</string>
+    <string name="trip_sos_arm">Request SOS</string>
+    <string name="trip_sos_confirm">Confirm SOS now</string>
+    <string name="trip_sos_confirm_note">This opens an emergency incident for this ride and shares your contacts snapshot with the operations team.</string>
+    <string name="trip_sos_disarm">Back</string>
+    <string name="trip_sos_opened">SOS opened - the operations team can see your emergency contacts now.</string>
+    <string name="trip_checkin_title">Safety check-in</string>
+    <string name="trip_checkin_note_hint">Optional note (max 500 characters)</string>
+    <string name="trip_checkin_counter">%1$d / 500</string>
+    <string name="trip_checkin_ok">I am OK</string>
+    <string name="trip_checkin_alert">I need help</string>
+    <string name="trip_checkin_ok_notice">Check-in recorded - all well.</string>
+    <string name="trip_checkin_alert_notice">Alert recorded - the operations team will follow up.</string>
+    <string name="trip_safety_error">Safety action refused: %1$s</string>
 </resources>

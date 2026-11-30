@@ -107,6 +107,14 @@ fun RiderMapScreen(
                             onChatInput = bookingVm::setChatInput,
                             onChatSend = bookingVm::sendChat,
                             onShareTapped = bookingVm::mintShare,
+                            // P8-6 safety (SOS + check-in)
+                            onSafetyOpen = bookingVm::openSafety,
+                            onSafetyClose = bookingVm::closeSafety,
+                            onSosArm = bookingVm::armSos,
+                            onSosConfirm = bookingVm::confirmSos,
+                            onSosDisarm = bookingVm::disarmSos,
+                            onCheckinNote = bookingVm::setCheckinNote,
+                            onCheckin = bookingVm::checkin,
                         )
                         // P8-4: back to the trips list + booking (one trip screen at a time).
                         OutlinedButton(

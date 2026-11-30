@@ -200,4 +200,35 @@
     <string name="driver_chat_reconnecting">Reconnexion au chat en direct - l\'envoi fonctionne toujours</string>
     <string name="driver_chat_me">Vous</string>
     <string name="driver_chat_rider">Passager</string>
+    <!-- P8-6 sécurité : gestionnaire de contacts d\'urgence (onglet réglages) + étape SOS/check-in -->
+    <string name="contacts_title">Contacts d\'urgence</string>
+    <string name="contacts_cap">Partagés avec l\'opérateur uniquement lors d\'un SOS - jusqu\'à %1$d contacts</string>
+    <string name="contacts_count">%1$d sur %2$d enregistrés</string>
+    <string name="contacts_empty">Aucun contact d\'urgence enregistré pour le moment.</string>
+    <string name="contacts_name_hint">Nom</string>
+    <string name="contacts_phone_hint">Téléphone (6-24 chiffres, + optionnel)</string>
+    <string name="contacts_add">Ajouter un contact</string>
+    <string name="contacts_delete">Supprimer</string>
+    <string name="contacts_added">Contact enregistré.</string>
+    <string name="contacts_error">Impossible d\'enregistrer : %1$s</string>
+    <string name="contacts_invalid_name">Le nom doit compter 1 à 64 caractères</string>
+    <string name="contacts_invalid_phone">Le téléphone doit compter 6 à 24 caractères, chiffres et + optionnel</string>
+    <string name="contacts_retry">Réessayer</string>
+    <string name="trip_safety_title">SOS et check-in</string>
+    <string name="trip_safety_open">Sécurité (SOS et check-in)</string>
+    <string name="trip_safety_close">Fermer la sécurité</string>
+    <string name="trip_safety_b04_note">Aucun envoi SMS ou voix automatique n\'existe dans cette pile auto-hébergée - l\'équipe d\'exploitation voit l\'instantané de vos contacts et reprend contact hors ligne.</string>
+    <string name="trip_sos_arm">Demander un SOS</string>
+    <string name="trip_sos_confirm">Confirmer le SOS maintenant</string>
+    <string name="trip_sos_confirm_note">Ceci ouvre un incident d\'urgence pour cette course et partage l\'instantané de vos contacts avec l\'équipe d\'exploitation.</string>
+    <string name="trip_sos_disarm">Retour</string>
+    <string name="trip_sos_opened">SOS ouvert - l\'équipe d\'exploitation voit désormais vos contacts d\'urgence.</string>
+    <string name="trip_checkin_title">Point de sécurité (check-in)</string>
+    <string name="trip_checkin_note_hint">Note optionnelle (max 500 caractères)</string>
+    <string name="trip_checkin_counter">%1$d / 500</string>
+    <string name="trip_checkin_ok">Je vais bien</string>
+    <string name="trip_checkin_alert">J\'ai besoin d\'aide</string>
+    <string name="trip_checkin_ok_notice">Check-in enregistré - tout va bien.</string>
+    <string name="trip_checkin_alert_notice">Alerte enregistrée - l\'équipe d\'exploitation fera le suivi.</string>
+    <string name="trip_safety_error">Action de sécurité refusée : %1$s</string>
 </resources>

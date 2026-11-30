@@ -200,4 +200,35 @@
     <string name="driver_chat_reconnecting">إعادة الاتصال بالدردشة المباشرة - الإرسال يعمل</string>
     <string name="driver_chat_me">أنت</string>
     <string name="driver_chat_rider">الراكب</string>
+    <!-- P8-6 السلامة: مدير جهات الاتصال الطارئة (تبويب الإعدادات) + خطوة الاستغاثة وتسجيل الوصول -->
+    <string name="contacts_title">جهات الاتصال الطارئة</string>
+    <string name="contacts_cap">تُشارك مع فريق التشغيل فقط عند إطلاق الاستغاثة - حتى %1$d جهات اتصال</string>
+    <string name="contacts_count">تم حفظ %1$d من %2$d</string>
+    <string name="contacts_empty">لا جهات اتصال طارئة محفوظة بعد.</string>
+    <string name="contacts_name_hint">الاسم</string>
+    <string name="contacts_phone_hint">الهاتف (6-24 رقمًا، + اختياري)</string>
+    <string name="contacts_add">إضافة جهة اتصال</string>
+    <string name="contacts_delete">حذف</string>
+    <string name="contacts_added">تم حفظ جهة الاتصال.</string>
+    <string name="contacts_error">تعذّر الحفظ: %1$s</string>
+    <string name="contacts_invalid_name">الاسم يجب أن يكون بين 1 و64 حرفًا</string>
+    <string name="contacts_invalid_phone">الهاتف يجب أن يكون بين 6 و24 خانة بأرقام و+ اختياري</string>
+    <string name="contacts_retry">إعادة المحاولة</string>
+    <string name="trip_safety_title">الاستغاثة وتسجيل الوصول</string>
+    <string name="trip_safety_open">السلامة (استغاثة وتسجيل وصول)</string>
+    <string name="trip_safety_close">إغلاق السلامة</string>
+    <string name="trip_safety_b04_note">لا يوجد إرسال تلقائي للرسائل أو المكالمات في هذا النظام المستضاف ذاتيًا - يرى فريق التشغيل لقطة جهات اتصالك ويتابع خارج الخط.</string>
+    <string name="trip_sos_arm">طلب استغاثة</string>
+    <string name="trip_sos_confirm">تأكيد الاستغاثة الآن</string>
+    <string name="trip_sos_confirm_note">يفتح حادث طوارئ لهذه الرحلة ويشارك لقطة جهات اتصالك مع فريق التشغيل.</string>
+    <string name="trip_sos_disarm">رجوع</string>
+    <string name="trip_sos_opened">فُتحت الاستغاثة - يستطيع فريق التشغيل رؤية جهات اتصالك الطارئة الآن.</string>
+    <string name="trip_checkin_title">تسجيل السلامة (check-in)</string>
+    <string name="trip_checkin_note_hint">ملاحظة اختيارية (بحد أقصى 500 حرف)</string>
+    <string name="trip_checkin_counter">%1$d / 500</string>
+    <string name="trip_checkin_ok">أنا بخير</string>
+    <string name="trip_checkin_alert">أحتاج مساعدة</string>
+    <string name="trip_checkin_ok_notice">سُجّل تسجيل الوصول - كل شيء بخير.</string>
+    <string name="trip_checkin_alert_notice">سُجّل التنبيه - سيتابع فريق التشغيل معك.</string>
+    <string name="trip_safety_error">رُفض إجراء السلامة: %1$s</string>
 </resources>
