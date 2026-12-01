@@ -455,10 +455,35 @@ class RideRepository @Inject constructor(
     }
 
     /** Server history -> local store (keeps local ids, inserts unknown server rides). */
-    suspend fun refreshHistory(limit: Int = 20) {
+    suspend fun refreshHistory(limit: Int = 20) = remoteHistory(null, null, null, null, limit)
+
+    /**
+     * P9-5 filterable history sync (GET /v1/rides/history when ANY filter is set,
+     * else the plain /v1/rides list): the rows upsert into Room by server id - the
+     * local-first flow renders whatever the caller filters client-side. Silent on
+     * failures (offline = local history stays as-is, the refreshHistory contract).
+     */
+    suspend fun remoteHistory(
+        status: String? = null,
+        type: String? = null,
+        fromSec: Long? = null,
+        toSec: Long? = null,
+        limit: Int = 20,
+    ) {
         val token = auth.accessToken() ?: return
         try {
-            val response = http.get("/v1/rides?limit=$limit&offset=0") {
+            val path = if (status != null || type != null || fromSec != null || toSec != null) {
+                val q = buildList {
+                    if (status != null) add("status=$status")
+                    if (type != null) add("type=$type")
+                    if (fromSec != null) add("from=$fromSec")
+                    if (toSec != null) add("to=$toSec")
+                }.joinToString("&")
+                "/v1/rides/history?$q&limit=$limit&offset=0"
+            } else {
+                "/v1/rides?limit=$limit&offset=0"
+            }
+            val response = http.get(path) {
                 header("Authorization", "Bearer $token")
             }
             if (!response.status.isSuccess()) return
@@ -489,6 +514,44 @@ class RideRepository @Inject constructor(
             }
         } catch (_: Exception) {
             // offline - local history stays as-is
+        }
+    }
+
+    /**
+     * P9-5 receipt re-download (GET /v1/rides/{serverId}/receipt): participant-only,
+     * COMPLETED-only on the server. Errors map to the wire code VERBATIM (the UI
+     * renders them as-is); success returns the raw PDF bytes (the caller writes
+     * them to a cache file and shares them - no storage permission needed for a
+     * FileProvider share sheet).
+     */
+    sealed class ReceiptResult {
+        data class Pdf(val bytes: ByteArray, val rideServerId: String) : ReceiptResult()
+        data class Error(val status: Int, val code: String) : ReceiptResult()
+    }
+
+    suspend fun fetchReceipt(serverId: String): ReceiptResult {
+        val token = auth.accessToken() ?: return ReceiptResult.Error(401, "auth_required")
+        return try {
+            val response = http.get("/v1/rides/$serverId/receipt") {
+                header("Authorization", "Bearer $token")
+            }
+            when {
+                response.status.isSuccess() -> ReceiptResult.Pdf(
+                    bytes = response.body<ByteArray>(),
+                    rideServerId = serverId,
+                )
+                else -> {
+                    // Parse the documented Error body; fall back to a generic code.
+                    val code = try {
+                        response.body<com.ridehailing.core.data.network.ApiErrorDto>().code
+                    } catch (_: Exception) {
+                        "receipt_error"
+                    }
+                    ReceiptResult.Error(response.status.value, code)
+                }
+            }
+        } catch (_: Exception) {
+            ReceiptResult.Error(0, "network_error")
         }
     }
 }

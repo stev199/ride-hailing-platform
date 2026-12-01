@@ -79,7 +79,7 @@ class RideRepositoryTest {
     /** Fixed clock: 2024-11-25T12:00:00Z. */
     private val fixedClock: Clock = Clock.fixed(Instant.ofEpochSecond(1_732_540_800), ZoneOffset.UTC)
 
-    private data class FakeResponse(val status: Int, val text: String)
+    private data class FakeResponse(val status: Int, val text: String, val contentType: String = "application/json")
 
     /** P8-1: the responder also sees the (possibly absent) JSON body of each request. */
     private var responder: suspend (method: String, path: String, body: String) -> FakeResponse = { _, _, _ ->
@@ -96,7 +96,7 @@ class RideRepositoryTest {
             respond(
                 content = ByteReadChannel(raw.text),
                 status = HttpStatusCode.fromValue(raw.status),
-                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                headers = headersOf(HttpHeaders.ContentType, raw.contentType),
             )
         },
     )
@@ -634,5 +634,74 @@ class RideRepositoryTest {
         assertEquals(5, mine.stars)
         assertEquals("great", mine.comment)
         assertEquals(300L, mine.tipMinor)
+    }
+
+    @Test
+    fun remoteHistory_ridesTheHistoryPathWithFilters_whenAnyIsSet() = runTest {
+        // The shared responder only sees encodedPath - the QUERY is the assertion
+        // target here, so this test rides its own MockEngine capturing the full URL.
+        val captured = mutableListOf<String>()
+        val http = ApiClientFactory.create(engine = MockEngine { request ->
+            captured.add(request.url.encodedPathAndQuery)
+            respond(
+                content = ByteReadChannel(historyJson()),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        })
+        val repo = newRepo(http)
+        signIn(http)
+        repo.remoteHistory(status = "COMPLETED", type = "van", fromSec = 100, toSec = 200)
+        val path = captured.single()
+        assertTrue("filtered sync rides the history endpoint: $path", path.startsWith("/v1/rides/history?"))
+        assertTrue(path, path.contains("status=COMPLETED") && path.contains("type=van"))
+        assertTrue(path, path.contains("from=100") && path.contains("to=200"))
+        // The rows still upsert into Room (srv-2 COMPLETED van lands).
+        val rows = repo.history().first()
+        assertTrue("filtered rows land in Room", rows.any { it.serverId == "srv-2" })
+    }
+
+    @Test
+    fun remoteHistory_withoutFilters_keepsThePlainRidesPath() = runTest {
+        val captured = mutableListOf<String>()
+        val http = ApiClientFactory.create(engine = MockEngine { request ->
+            captured.add(request.url.encodedPathAndQuery)
+            respond(
+                content = ByteReadChannel(historyJson()),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        })
+        val repo = newRepo(http)
+        signIn(http)
+        repo.remoteHistory()
+        assertTrue("no filters = the legacy list path", captured.single().startsWith("/v1/rides?"))
+    }
+
+    @Test
+    fun fetchReceipt_parsesThePdfAndMapsTheErrorCodesVerbatim() = runTest {
+        val http = client()
+        val repo = newRepo(http)
+        signIn(http)
+        val pdf = "%PDF-1.4 ... RIDE RECEIPT ... %%EOF"
+        responder = { method, path, _ ->
+            when {
+                method == "GET" && path == "/v1/rides/srv-2/receipt" ->
+                    FakeResponse(200, pdf, contentType = "application/pdf")
+                method == "GET" && path == "/v1/rides/srv-1/receipt" ->
+                    FakeResponse(409, """{"code":"receipt_not_ready","message":"not completed","traceId":null}""")
+                method == "GET" && path.startsWith("/v1/rides/srv-3") ->
+                    FakeResponse(403, """{"code":"receipt_forbidden","message":"not yours","traceId":null}""")
+                else -> throw AssertionError("unexpected $method $path")
+            }
+        }
+        val ok = repo.fetchReceipt("srv-2")
+        assertTrue("COMPLETED ride serves the PDF", ok is RideRepository.ReceiptResult.Pdf)
+        val pdfBytes = (ok as RideRepository.ReceiptResult.Pdf).bytes
+        assertTrue("the bytes are the PDF", pdfBytes.decodeToString().startsWith("%PDF-1.4"))
+        val notReady = repo.fetchReceipt("srv-1")
+        assertTrue("verbatim 409 code", notReady is RideRepository.ReceiptResult.Error && notReady.code == "receipt_not_ready")
+        val forbidden = repo.fetchReceipt("srv-3")
+        assertTrue("verbatim 403 code", forbidden is RideRepository.ReceiptResult.Error && forbidden.code == "receipt_forbidden")
     }
 }
