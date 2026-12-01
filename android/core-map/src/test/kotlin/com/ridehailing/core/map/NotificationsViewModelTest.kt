@@ -102,7 +102,11 @@ class NotificationsViewModelTest {
 
     private fun awaitState(
         vm: NotificationsViewModel,
-        timeoutMs: Long = 5_000,
+        // Round-80: 5s flaked ONCE on a congested CI runner (run 46751480013,
+        // 'double read surfaces the verbatim 409 already_read'; 5/5 local stress
+        // runs green) - a slow runner is not a product signal. 15s stays BOUNDED
+        // (the pinned polling pattern) while absorbing runner contention.
+        timeoutMs: Long = 15_000,
         predicate: (NotificationsViewModel.UiState) -> Boolean,
     ): NotificationsViewModel.UiState {
         val deadline = System.currentTimeMillis() + timeoutMs
