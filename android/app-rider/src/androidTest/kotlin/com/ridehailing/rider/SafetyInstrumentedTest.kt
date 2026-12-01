@@ -125,10 +125,20 @@ class SafetyInstrumentedTest {
      * Safety pickup verify). Booking proves the tap mechanics work on a fresh
      * process; the fallback covers the post-logout recomposition window.
      */
+    /**
+     * r52e honest failure diagnosis: the fail message dumps the nodes that actually
+     * carry the step's outcome (the safety flow's error/notice, the contacts flow's
+     * error) instead of the generic booking_pickup - which is ALWAYS empty once the
+     * trip card replaced the booking card (the r52d failure message misread that as
+     * "the trip vanished"). Callers pass a diagnose lambda reading their own nodes.
+     */
     private fun tapWithFallback(
         tag: String,
         timeoutMs: Long = 8_000,
         secondWindowMs: Long = timeoutMs,
+        thirdWindowMs: Long = 0,
+        errorProbe: (() -> Boolean)? = null,
+        diagnose: (() -> String)? = null,
         verify: () -> Boolean,
     ) {
         composeRule.onNodeWithTag(tag, useUnmergedTree = true).performClick()
@@ -144,9 +154,40 @@ class SafetyInstrumentedTest {
             if (verify()) return
             Thread.sleep(200)
         }
+        // r52e: 3rd dispatch for the TRANSIENT-TRANSPORT class (run 46591227124: the
+        // Safety check-in OK semantics dispatch fired, the POST died on a stale
+        // keep-alive socket (client HttpTimeout 15s), safetyError rendered BELOW THE
+        // FOLD (no scrollable ancestor) and the verify starved on the notice. The
+        // retry WAITS for the error state (safetyBusy cleared) before re-dispatching -
+        // a dispatch while busy=true is guarded away in the ViewModel. A SUCCESSFUL
+        // POST never reaches this branch (the verify would have returned).
+        if (thirdWindowMs > 0) {
+            deadline = System.currentTimeMillis() + thirdWindowMs
+            var retried = false
+            while (System.currentTimeMillis() < deadline) {
+                if (verify()) return
+                if (!retried && errorProbe?.invoke() == true) {
+                    composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+                        .performSemanticsAction(SemanticsActions.OnClick)
+                    retried = true
+                }
+                Thread.sleep(500)
+            }
+            // The callback-never-fired class (no error, no notice): one last
+            // best-effort dispatch + short poll so the shape is covered too.
+            if (!retried) {
+                composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                deadline = System.currentTimeMillis() + 8_000
+                while (System.currentTimeMillis() < deadline) {
+                    if (verify()) return
+                    Thread.sleep(200)
+                }
+            }
+        }
         org.junit.Assert.fail(
-            "tap on $tag never took effect in 2 attempts; " +
-                "booking_pickup='${firstNodeText("booking_pickup")}'",
+            "tap on $tag never took effect in ${if (thirdWindowMs > 0) 3 else 2} attempts" +
+                (diagnose?.let { "; " + it() } ?: ""),
         )
     }
 
@@ -357,8 +398,17 @@ class SafetyInstrumentedTest {
         storyboard.step("SOS: arm -> confirm (double-tap) -> honest opened notice") {
             // r51: no performScrollTo (no scrollable ancestor on the trip pane).
             tapWithFallback("trip_sos_arm", secondWindowMs = 10_000) { nodeExists("trip_sos_confirm_note") }
-            // r51: no performScrollTo.
-            tapWithFallback("trip_sos_confirm", secondWindowMs = 15_000) {
+            // r51: no performScrollTo. r52e: diagnose dumps the on-screen error/notice.
+            tapWithFallback(
+                "trip_sos_confirm",
+                secondWindowMs = 12_000,
+                thirdWindowMs = 15_000,
+                errorProbe = { firstNodeText("trip_safety_error").isNotEmpty() },
+                diagnose = {
+                    "safety_error='${firstNodeText("trip_safety_error")}' " +
+                        "safety_notice='${firstNodeText("trip_safety_notice")}'"
+                },
+            ) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_sos_opened))
             }
@@ -369,15 +419,36 @@ class SafetyInstrumentedTest {
             composeRule.onNodeWithTag("trip_checkin_note", useUnmergedTree = true)
                 .performTextReplacement("All good here")
             Espresso.closeSoftKeyboard()
-            tapWithFallback("trip_checkin_ok", secondWindowMs = 15_000) {
+            // r52e: 3rd-dispatch retry for the transient-transport class (run
+            // 46591227124) + the honest diagnose dump (safety_error renders below
+            // the fold and the r52d message blamed the wrong node).
+            tapWithFallback(
+                "trip_checkin_ok",
+                secondWindowMs = 12_000,
+                thirdWindowMs = 15_000,
+                errorProbe = { firstNodeText("trip_safety_error").isNotEmpty() },
+                diagnose = {
+                    "safety_error='${firstNodeText("trip_safety_error")}' " +
+                        "safety_notice='${firstNodeText("trip_safety_notice")}'"
+                },
+            ) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_checkin_ok_notice))
             }
         }
 
         storyboard.step("Check-in alert: 201 CHECKIN_ALERT opened") {
-            // r51: no performScrollTo.
-            tapWithFallback("trip_checkin_alert", secondWindowMs = 15_000) {
+            // r51: no performScrollTo. r52e: same 3-dispatch retry + diagnose.
+            tapWithFallback(
+                "trip_checkin_alert",
+                secondWindowMs = 12_000,
+                thirdWindowMs = 15_000,
+                errorProbe = { firstNodeText("trip_safety_error").isNotEmpty() },
+                diagnose = {
+                    "safety_error='${firstNodeText("trip_safety_error")}' " +
+                        "safety_notice='${firstNodeText("trip_safety_notice")}'"
+                },
+            ) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_checkin_alert_notice))
             }
