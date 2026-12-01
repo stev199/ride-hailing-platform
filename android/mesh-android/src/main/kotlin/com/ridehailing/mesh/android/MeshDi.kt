@@ -63,6 +63,21 @@ object MeshDataModule {
 }
 
 /**
+ * Instrumentation access to the mesh singletons (the GATE 4 emulator cells).
+ * Declared in the MAIN source set: the app's Hilt component implements it, so
+ * androidTest code can reach the REAL app-scoped stores (an androidTest-
+ * declared EntryPoint cannot be implemented by the app's own component -
+ * the r63 shard runs proved the ClassCastException).
+ */
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface MeshAccessEntryPoint {
+    fun meshRideSource(): MeshRideSource
+
+    fun consentStore(): ConsentStore
+}
+
+/**
  * Aggregate-only diagnostics feed (MESH_SPEC_PROMPT: "Drivers see only aggregate
  * counters, never per-rider data"). The transport/service layer calls [update]
  * when a beacon window completes; the diagnostics card collects [snapshot] and

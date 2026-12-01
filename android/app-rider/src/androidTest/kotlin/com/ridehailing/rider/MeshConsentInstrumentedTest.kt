@@ -15,7 +15,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ridehailing.core.map.R as MapR
 import com.ridehailing.core.ui.R
-import com.ridehailing.mesh.android.ConsentStore
 import com.ridehailing.mesh.android.MeshConsent
 import com.ridehailing.mesh.android.MeshRideSource
 import com.ridehailing.mesh.app.BeaconCodec
@@ -56,18 +55,10 @@ class MeshConsentInstrumentedTest {
     val storyboard = StoryboardRule(app = "rider")
 
     /** Access the REAL app-scoped mesh singletons (same graph the cards use). */
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface MeshGate4EntryPoint {
-        fun meshRideSource(): MeshRideSource
-
-        fun consentStore(): ConsentStore
-    }
-
-    private fun entryPoint(): MeshGate4EntryPoint =
+    private fun entryPoint(): com.ridehailing.mesh.android.MeshAccessEntryPoint =
         EntryPointAccessors.fromApplication(
             composeRule.activity.application,
-            MeshGate4EntryPoint::class.java,
+            com.ridehailing.mesh.android.MeshAccessEntryPoint::class.java,
         )
 
     private fun consent(): MeshConsent = runBlocking { entryPoint().consentStore().consent.first() }

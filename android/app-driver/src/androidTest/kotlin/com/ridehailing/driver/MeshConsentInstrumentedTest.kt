@@ -43,16 +43,10 @@ class MeshConsentInstrumentedTest {
     @get:Rule(order = 2)
     val storyboard = StoryboardRule(app = "driver")
 
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface MeshGate4EntryPoint {
-        fun consentStore(): ConsentStore
-    }
-
     private fun consent(): MeshConsent = runBlocking {
         EntryPointAccessors.fromApplication(
             composeRule.activity.application,
-            MeshGate4EntryPoint::class.java,
+            com.ridehailing.mesh.android.MeshAccessEntryPoint::class.java,
         ).consentStore().consent.first()
     }
 
