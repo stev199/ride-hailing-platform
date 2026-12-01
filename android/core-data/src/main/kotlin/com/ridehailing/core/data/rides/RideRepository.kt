@@ -200,6 +200,20 @@ class RideRepository @Inject constructor(
      */
     fun activeTrips(): kotlinx.coroutines.flow.Flow<List<RideEntity>> = dao.activeRides()
 
+    /**
+     * r49l: wipe every LOCAL ride row - the sign-out companion (SessionViewModel.logout).
+     * Trip data is PER-USER: a shared device must never leak the previous user's active
+     * trips into the next session's active-trips list. The sharded e2e caught exactly
+     * that pollution: a sibling class's leftover ACCEPTED ride rendered in the fresh
+     * activity's ActiveTripsCard, grew the bottom-anchored booking column and clipped
+     * booking_pickup off-window ("exists, not displayed" - run 46495101941,
+     * RiderLaunchInstrumentedTest). Also the honest privacy posture for real
+     * shared-device riders: sign-out clears trip history from the device.
+     */
+    suspend fun clearLocalRides() {
+        dao.clearAll()
+    }
+
     fun observe(rideId: String): kotlinx.coroutines.flow.Flow<RideEntity?> = dao.observeById(rideId)
 
     /** BOOK: local write -> outbox enqueue -> immediate drain. Returns the local ride id. */

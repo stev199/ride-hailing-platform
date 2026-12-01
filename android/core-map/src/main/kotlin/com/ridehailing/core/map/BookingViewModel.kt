@@ -352,6 +352,13 @@ class BookingViewModel @Inject constructor(
     /** P8-5: the open trip's chat socket collector - rebound with the trip, cancelled on close. */
     private var chatSocketJob: kotlinx.coroutines.Job? = null
 
+    /**
+     * r49l: the REQUESTED-state server poll - the trip screen's WS-independent live
+     * channel. Rebound with the trip, cancelled on close/rebind, self-terminating once
+     * the status leaves REQUESTED/OFFERED.
+     */
+    private var requestedPollJob: kotlinx.coroutines.Job? = null
+
     init {
         // P8-3: the schedule UI needs the bundle's window section; the scheduled list
         // shows the rider's upcoming intents. Both best-effort (offline stays empty).
@@ -394,6 +401,8 @@ class BookingViewModel @Inject constructor(
         if (_state.value.trip?.rideId == rideId) return
         chatSocketJob?.cancel() // P8-5: a different trip's socket must never leak in
         chatSocketJob = null
+        requestedPollJob?.cancel() // r49l: the rebind owns its own poller
+        requestedPollJob = null
         _state.update { it.copy(trip = TripUiState(rideId = rideId)) }
         observeTrip(rideId)
         loadCancellationConfig()
@@ -403,6 +412,8 @@ class BookingViewModel @Inject constructor(
     fun closeTrip() {
         chatSocketJob?.cancel()
         chatSocketJob = null
+        requestedPollJob?.cancel() // r49l: no trip screen, no poll
+        requestedPollJob = null
         _state.update { it.copy(trip = null) }
     }
 
@@ -642,6 +653,7 @@ class BookingViewModel @Inject constructor(
         // P8-4: rebind-safe - the previous collector is cancelled so a stale ride's
         // row updates can never patch a DIFFERENT trip's screen.
         tripObserverJob?.cancel()
+        startRequestedPoll(rideId)
         tripObserverJob = viewModelScope.launch {
             // P8-2: the ride detail (myRating) is fetched ONCE per completed transition.
             var myRatingFetched = false
@@ -694,6 +706,36 @@ class BookingViewModel @Inject constructor(
             val mine = rides.remoteRide(rideId)?.myRating
             if (mine != null) {
                 _state.update { it.copy(trip = it.trip?.copy(myRating = mine)) }
+            }
+        }
+    }
+
+    /**
+     * r49l: while the bound trip waits for a driver (REQUESTED/OFFERED), the UI's ONLY
+     * live channel for the accept is the WS - a missed ride.accepted event left the
+     * trip card stuck on "Requested - waiting for a driver" FOREVER (run 46495101941,
+     * ChatShareInstrumentedTest: the driver's REST accept succeeded, the rider's card
+     * never flipped, the chat step starved). Poll the server history every 5s while
+     * the trip is non-terminal-pre-accept: refreshHistory writes the server truth
+     * through to Room, the observe flow re-emits, the card flips to Accepted and the
+     * chat/share/safety rows land. Best-effort (offline stays silent, never throws);
+     * self-terminates on status transition, trip close or rebind.
+     */
+    private fun startRequestedPoll(rideId: String) {
+        requestedPollJob?.cancel()
+        requestedPollJob = viewModelScope.launch {
+            while (isActive) {
+                kotlinx.coroutines.delay(5_000)
+                val trip = _state.value.trip
+                if (trip == null || trip.rideId != rideId) return@launch
+                // null status = the local row has not landed yet (offline queue) - keep
+                // polling; REQUESTED/OFFERED = waiting for the driver; anything else
+                // (ACCEPTED/ARRIVED/IN_PROGRESS/COMPLETED/CANCELLED) stops the poll.
+                val status = trip.status
+                if (status != null && status != RideStatus.REQUESTED && status != RideStatus.OFFERED) {
+                    return@launch
+                }
+                runCatching { rides.refreshHistory() }
             }
         }
     }

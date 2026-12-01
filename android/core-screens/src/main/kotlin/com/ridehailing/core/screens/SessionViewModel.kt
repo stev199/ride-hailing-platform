@@ -6,6 +6,7 @@ import com.ridehailing.core.data.network.ApiRequestException
 import com.ridehailing.core.data.network.AuthRepository
 import com.ridehailing.core.data.network.UserDto
 import com.ridehailing.core.data.prefs.Session
+import com.ridehailing.core.data.rides.RideRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class SessionViewModel @Inject constructor(
     private val auth: AuthRepository,
+    private val rides: RideRepository,
 ) : ViewModel() {
 
     val session: StateFlow<Session?> = auth.sessionFlow
@@ -74,6 +76,14 @@ class SessionViewModel @Inject constructor(
     }
 
     fun logout() {
-        viewModelScope.launch { auth.logout() }
+        viewModelScope.launch {
+            // r49l: trip rows are PER-USER - wipe them BEFORE the session swap. A shared
+            // device must not leak the previous user's active trips into the next
+            // session's active-trips list (run 46495101941: a leftover ACCEPTED ride
+            // grew the booking column in a fresh activity and clipped booking_pickup
+            // off-window); it is also the honest privacy posture for real riders.
+            rides.clearLocalRides()
+            auth.logout()
+        }
     }
 }

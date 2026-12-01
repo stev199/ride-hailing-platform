@@ -279,6 +279,43 @@ class ChatShareInstrumentedTest {
             ?.joinToString("")
             ?: ""
 
+    /**
+     * r49l: wait for [tag] with FORCED REFRESH CYCLES - poll [perCycleMs], then toggle
+     * to the away tab and back (OnClick semantics dispatch = the proven no-hit-testing
+     * path, r48e/r49c/r49k). The nav-entry ViewModels survive the round-trip
+     * (saveState/restoreState), so the trip screen recomposes with its full state; the
+     * semantics tree re-lands under whatever window the compose rule reads. Used after
+     * the REST accept: the accept reaches the UI via the WS or the r49l REQUESTED poll
+     * - both asynchronous on the shared emulator (run 46495101941: the trip card never
+     * flipped in a passive 15s wait).
+     */
+    private fun waitWithTabToggleRefresh(
+        tag: String,
+        baseTabTag: String,
+        cycles: Int = 3,
+        perCycleMs: Long = 12_000,
+    ) {
+        val awayTabTag = if (baseTabTag == "tab_home") "tab_settings" else "tab_home"
+        repeat(cycles) { attempt ->
+            val deadline = System.currentTimeMillis() + perCycleMs
+            while (System.currentTimeMillis() < deadline) {
+                if (nodeExists(tag)) return
+                Thread.sleep(300)
+            }
+            if (attempt < cycles - 1) {
+                composeRule.onNodeWithTag(awayTabTag, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                Thread.sleep(1_200)
+                composeRule.onNodeWithTag(baseTabTag, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                Thread.sleep(1_200)
+            }
+        }
+        org.junit.Assert.fail(
+            "tag '$tag' never appeared after $cycles x ${perCycleMs}ms poll + tab-toggle cycles",
+        )
+    }
+
     private fun instrumentedArg(key: String): String? =
         androidx.test.platform.app.InstrumentationRegistry.getArguments().getString(key)
 
@@ -369,9 +406,12 @@ class ChatShareInstrumentedTest {
         }
 
         storyboard.step("Chat opens, rider sends a message, it renders") {
-            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_chat_open") }
+            // r49l: forced-refresh cycles instead of a passive 15s wait - the accept
+            // reaches the UI via the WS or the REQUESTED poll, both async on the
+            // shared emulator (run 46495101941).
+            waitWithTabToggleRefresh("trip_chat_open", baseTabTag = "tab_home")
             composeRule.onNodeWithTag("trip_chat_open", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("trip_chat_input") }
+            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_chat_input") }
             composeRule.onNodeWithTag("trip_chat_input", useUnmergedTree = true)
                 .performTextInput("Waiting at the north gate")
             Espresso.closeSoftKeyboard()

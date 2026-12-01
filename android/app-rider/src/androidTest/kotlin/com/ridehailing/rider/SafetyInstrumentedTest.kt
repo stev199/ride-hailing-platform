@@ -181,6 +181,42 @@ class SafetyInstrumentedTest {
             ?.joinToString("")
             ?: ""
 
+    /**
+     * r49l: wait for [tag] with FORCED REFRESH CYCLES - poll [perCycleMs], then toggle
+     * to the away tab and back (OnClick semantics dispatch = the proven no-hit-testing
+     * path, r48e/r49c/r49k). The settings pane's extraCard column churns through the
+     * logout->login swap (run 46495101941: contacts_title missing from the live
+     * semantics tree for a full passive 15s window right after login) - the round-trip
+     * forces SessionScreen + ContactsCard to re-land. Nav-entry ViewModels survive
+     * (saveState/restoreState), so the ContactsViewModel state is never lost.
+     */
+    private fun waitWithTabToggleRefresh(
+        tag: String,
+        baseTabTag: String,
+        cycles: Int = 3,
+        perCycleMs: Long = 12_000,
+    ) {
+        val awayTabTag = if (baseTabTag == "tab_home") "tab_settings" else "tab_home"
+        repeat(cycles) { attempt ->
+            val deadline = System.currentTimeMillis() + perCycleMs
+            while (System.currentTimeMillis() < deadline) {
+                if (nodeExists(tag)) return
+                Thread.sleep(300)
+            }
+            if (attempt < cycles - 1) {
+                composeRule.onNodeWithTag(awayTabTag, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                Thread.sleep(1_200)
+                composeRule.onNodeWithTag(baseTabTag, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                Thread.sleep(1_200)
+            }
+        }
+        org.junit.Assert.fail(
+            "tag '$tag' never appeared after $cycles x ${perCycleMs}ms poll + tab-toggle cycles",
+        )
+    }
+
     private fun instrumentedArg(key: String): String? =
         androidx.test.platform.app.InstrumentationRegistry.getArguments().getString(key)
 
@@ -231,7 +267,10 @@ class SafetyInstrumentedTest {
         }
 
         storyboard.step("Contacts manager: add, mirror-refuse, add again") {
-            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("contacts_title") }
+            // r49l: forced-refresh cycles - the contacts card churns through the
+            // logout->login swap and a passive 15s window starved on the shared
+            // emulator (run 46495101941).
+            waitWithTabToggleRefresh("contacts_title", baseTabTag = "tab_settings")
             composeRule.onNodeWithTag("contacts_name", useUnmergedTree = true)
                 .performTextReplacement("E2E Mama")
             composeRule.onNodeWithTag("contacts_phone", useUnmergedTree = true)

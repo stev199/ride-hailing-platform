@@ -94,51 +94,41 @@ class RiderLaunchInstrumentedTest {
             composeRule.onNodeWithText(activity.getString(R.string.core_nav_home))
                 .performClick()
             composeRule.waitForIdle()
-            // Round-15m: same intermittent-tap fallback for the return trip.
-            run {
-                var switched = false
-                val dl = System.currentTimeMillis() + 3_000
-                while (System.currentTimeMillis() < dl) {
-                    if (composeRule.onAllNodes(
-                            SemanticsMatcher("any-node") { true },
-                            useUnmergedTree = true,
-                        ).fetchSemanticsNodes().any {
-                            it.config.getOrNull(
-                                androidx.compose.ui.semantics.SemanticsProperties.TestTag,
-                            ) == "booking_pickup"
-                        }
-                    ) {
-                        switched = true
-                        break
-                    }
-                    Thread.sleep(300)
-                }
-                if (!switched) {
-                    composeRule.onNodeWithTag("tab_home", useUnmergedTree = true)
-                        .performSemanticsAction(
-                            androidx.compose.ui.semantics.SemanticsActions.OnClick,
-                        )
-                }
-            }
             // P4-4: the bottom card is the REAL booking flow now (the old Phase-5
             // placeholder string is gone) - the pickup row is the card's first node.
-            // r49i: poll instead of a one-shot assert - BOTH the outbound tap fallback
-            // and this return already exist, but a one-shot assert turns a slow
-            // recomposition on the shared shard into a RED (run 46487786446).
+            // r49l: repeat(3) FULL switch cycles (the r49j prescription - a single
+            // fallback window is not enough on the shared shard, run 46495101941),
+            // each cycle = a switch attempt (tap text on the first, OnClick semantics
+            // on the rest) + a 5s assertIsDisplayed poll. The app side now also wipes
+            // the local ride rows on sign-out (r49l SessionViewModel.logout), so the
+            // sibling classes' leftover ACCEPTED rides can no longer grow the
+            // bottom-anchored booking column and clip booking_pickup off-window.
             run {
-                var shown = false
-                val dl = System.currentTimeMillis() + 8_000
-                while (System.currentTimeMillis() < dl) {
-                    try {
-                        composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
-                            .assertIsDisplayed()
-                        shown = true
-                        break
-                    } catch (_: AssertionError) {
-                        Thread.sleep(300)
+                var displayed = false
+                for (attempt in 0 until 3) {
+                    if (attempt == 0) {
+                        composeRule.onNodeWithText(activity.getString(R.string.core_nav_home))
+                            .performClick()
+                    } else {
+                        composeRule.onNodeWithTag("tab_home", useUnmergedTree = true)
+                            .performSemanticsAction(
+                                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                            )
                     }
+                    val dl = System.currentTimeMillis() + 5_000
+                    while (System.currentTimeMillis() < dl) {
+                        try {
+                            composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
+                                .assertIsDisplayed()
+                            displayed = true
+                            break
+                        } catch (_: AssertionError) {
+                            Thread.sleep(300)
+                        }
+                    }
+                    if (displayed) break
                 }
-                if (!shown) {
+                if (!displayed) {
                     composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
                         .assertIsDisplayed()
                 }

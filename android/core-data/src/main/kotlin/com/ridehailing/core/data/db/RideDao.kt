@@ -69,4 +69,14 @@ interface RideDao {
 
     @Query("DELETE FROM rides WHERE rideId = :rideId")
     suspend fun delete(rideId: String)
+
+    /**
+     * r49l: wipe EVERY local ride row - the sign-out companion. Trip data is PER-USER:
+     * a shared device must never leak the previous user's active trips into the next
+     * session's active-trips list (the sharded e2e caught the pollution: a sibling
+     * class's leftover ACCEPTED ride grew the bottom-anchored booking column and
+     * clipped booking_pickup off-window - run 46495101941).
+     */
+    @Query("DELETE FROM rides")
+    suspend fun clearAll()
 }

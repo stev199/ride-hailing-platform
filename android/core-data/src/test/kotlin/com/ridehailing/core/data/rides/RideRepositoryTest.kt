@@ -288,6 +288,26 @@ class RideRepositoryTest {
     }
 
     @Test
+    fun clearLocalRides_wipesActiveRowsForTheNextSession() = runTest {
+        // r49l: trip rows are PER-USER - SessionViewModel.logout wipes them so a shared
+        // device never leaks the previous user's active trips into the next session's
+        // active-trips list (run 46495101941: a sibling class's leftover ACCEPTED ride
+        // grew the booking column and clipped booking_pickup off-window).
+        val http = client()
+        signIn(http)
+        responder = { _, _, _ -> throw java.io.IOException("offline") }
+        val repo = newRepo(http)
+        val rideId = repo.book(draft)
+        assertEquals(1, db.rideDao().activeRides().first().size)
+        repo.clearLocalRides()
+        assertTrue(
+            "active trips must be empty after the sign-out wipe",
+            db.rideDao().activeRides().first().isEmpty(),
+        )
+        assertNull("the ride row itself must be gone", db.rideDao().byId(rideId))
+    }
+
+    @Test
     fun estimate_online_cachesRouteForTheOfflineEstimator() = runTest {
         val http = client()
         signIn(http)
