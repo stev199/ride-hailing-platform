@@ -222,6 +222,48 @@ export interface SafetyIncidentList {
   offset: number;
 }
 
+/** GET /v1/admin/analytics/summary (openapi AnalyticsSummary, P9-3). Rolling window of the last N days (1..90), UTC day/week buckets. */
+export interface AnalyticsSummary {
+  days: number;
+  generatedAtEpochSec: number;
+  ridesDaily: RidesDailyRow[];
+  ridesWeekly: RidesWeeklyRow[];
+  statusRates: StatusRateRow[];
+  revenueByRefType: RevenueRow[];
+  activeRiders: number;
+  activeDrivers: number;
+  ridesPerDriver: DriverRidesRow[];
+}
+
+export interface RidesDailyRow {
+  day: string;
+  rides: number;
+  completed: number;
+  cancelled: number;
+}
+
+export interface RidesWeeklyRow {
+  week: string;
+  rides: number;
+}
+
+export interface StatusRateRow {
+  status: string;
+  count: number;
+  rate: number;
+}
+
+export interface RevenueRow {
+  refType: string;
+  creditedMinor: number;
+  transactions: number;
+}
+
+export interface DriverRidesRow {
+  driverId: string;
+  rides: number;
+}
+
 /** Support ticket status (openapi SupportTicket.status): the inbox filter is OPEN|ANSWERED|RESOLVED. */
 export type SupportStatus = 'OPEN' | 'ANSWERED' | 'RESOLVED';
 

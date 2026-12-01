@@ -1,4 +1,5 @@
 import type {
+  AnalyticsSummary,
   AdminReport,
   AdminReportList,
   ApiError,
@@ -168,6 +169,17 @@ export class ApiClient {
   /** POST /v1/admin/safety-incidents/{id}/resolve {resolution} - 409 already_resolved verbatim. */
   resolveSafetyIncident(id: string, resolution: string): Promise<SafetyIncident> {
     return this.post<SafetyIncident>(`/v1/admin/safety-incidents/${id}/resolve`, { resolution });
+  }
+
+  // ---- P9-3 analytics (ANALYTICS_READ surface) ----
+
+  /**
+   * GET /v1/admin/analytics/summary?days=N - the platform aggregates over a rolling
+   * window (1..90; server default 7; out-of-range/unparseable = 400 invalid_window,
+   * verbatim). No pagination: the window bounds every list.
+   */
+  getAnalyticsSummary(days: number): Promise<AnalyticsSummary> {
+    return this.get<AnalyticsSummary>(`/v1/admin/analytics/summary?days=${days}`);
   }
 
   // ---- P8-7 support inbox (SUPPORT_READ / SUPPORT_WRITE surfaces) ----

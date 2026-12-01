@@ -14,6 +14,7 @@ import WalletCreditPage from './pages/WalletCreditPage';
 import VerificationPage from './pages/VerificationPage';
 import ReportsPage from './pages/ReportsPage';
 import SafetyPage from './pages/SafetyPage';
+import AnalyticsPage from './pages/AnalyticsPage';
 import SupportPage from './pages/SupportPage';
 import LiveMapPage from './pages/LiveMapPage';
 
@@ -55,6 +56,7 @@ export default function App() {
             <Route path="/trips" element={<TripsPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/safety" element={<SafetyPage />} />
+            <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="/wallet" element={<WalletCreditPage />} />
             <Route path="/verification" element={<VerificationPage />} />
