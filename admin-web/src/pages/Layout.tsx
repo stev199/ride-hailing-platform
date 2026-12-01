@@ -22,6 +22,7 @@ const NAV: NavItem[] = [
   { to: '/trips', labelKey: 'nav.trips', perm: Perm.TRIPS_READ },
   { to: '/reports', labelKey: 'nav.reports', perm: Perm.REPORTS_READ },
   { to: '/safety', labelKey: 'nav.safety', perm: Perm.SAFETY_READ },
+  { to: '/security', labelKey: 'nav.security', perm: Perm.SECURITY_READ },
   { to: '/support', labelKey: 'nav.support', perm: Perm.SUPPORT_READ },
   { to: '/analytics', labelKey: 'nav.analytics', perm: Perm.ANALYTICS_READ },
   { to: '/wallet', labelKey: 'nav.wallet', perm: Perm.MONEY_READ },

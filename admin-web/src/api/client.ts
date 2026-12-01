@@ -7,6 +7,10 @@ import type {
   SafetyIncident,
   SafetyIncidentList,
   SafetyStatus,
+  SecurityEvent,
+  SecurityEventList,
+  SecurityEventType,
+  SecurityStatus,
   SupportStatus,
   SupportTicketDetail,
   SupportTicketList,
@@ -169,6 +173,45 @@ export class ApiClient {
   /** POST /v1/admin/safety-incidents/{id}/resolve {resolution} - 409 already_resolved verbatim. */
   resolveSafetyIncident(id: string, resolution: string): Promise<SafetyIncident> {
     return this.post<SafetyIncident>(`/v1/admin/safety-incidents/${id}/resolve`, { resolution });
+  }
+
+  // ---- P9-4 security center (SECURITY_READ / SECURITY_WRITE surfaces) ----
+
+  /**
+   * GET /v1/admin/security/events - newest first, optional OPEN|RESOLVED status
+   * filter (unknown = 400 invalid_status verbatim) + type filter (unknown = 400
+   * invalid_type) + D49 offset pagination (limit 1..500, server default 50).
+   */
+  listSecurityEvents(status: SecurityStatus | '', type: SecurityEventType | '', limit: number, offset: number): Promise<SecurityEventList> {
+    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (status) q.set('status', status);
+    if (type) q.set('type', type);
+    return this.get<SecurityEventList>(`/v1/admin/security/events?${q.toString()}`);
+  }
+
+  /** GET /v1/admin/security/events/{id} - one event incl. the detail PII surface (404 security_event_not_found verbatim). */
+  getSecurityEvent(id: string): Promise<SecurityEvent> {
+    return this.get<SecurityEvent>(`/v1/admin/security/events/${id}`);
+  }
+
+  /** POST /v1/admin/security/events/{id}/resolve {resolution} - 409 already_resolved verbatim. */
+  resolveSecurityEvent(id: string, resolution: string): Promise<SecurityEvent> {
+    return this.post<SecurityEvent>(`/v1/admin/security/events/${id}/resolve`, { resolution });
+  }
+
+  /**
+   * POST /v1/admin/security/events/{id}/fulfill-delete - REAL account deletion
+   * (DELETED + sessions revoked + audited); the event resolves as "account_deleted".
+   * 404 security_event_not_found / 400 not_a_delete_request / 409 already_resolved /
+   * 403 self_delete_forbidden / 404 user_not_found, all verbatim.
+   */
+  fulfillPrivacyDelete(id: string): Promise<SecurityEvent> {
+    return this.post<SecurityEvent>(`/v1/admin/security/events/${id}/fulfill-delete`, {});
+  }
+
+  /** POST /v1/admin/security/doc-rechecks {userId, note?} - 400 user_not_found verbatim. */
+  createDocRecheck(userId: string, note: string): Promise<SecurityEvent> {
+    return this.post<SecurityEvent>('/v1/admin/security/doc-rechecks', { userId, note });
   }
 
   // ---- P9-3 analytics (ANALYTICS_READ surface) ----

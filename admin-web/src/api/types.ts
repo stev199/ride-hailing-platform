@@ -222,6 +222,51 @@ export interface SafetyIncidentList {
   offset: number;
 }
 
+/** Security event status (openapi SecurityEvent.status): the queue filter is OPEN|RESOLVED. */
+export type SecurityStatus = 'OPEN' | 'RESOLVED';
+
+/** The six security-event types: detection (anomalies) + workflow (queues). */
+export type SecurityEventType =
+  | 'NEW_DEVICE'
+  | 'NEW_IP'
+  | 'FAILED_LOGIN_SPIKE'
+  | 'DOC_RECHECK'
+  | 'DATA_EXPORT_REQUEST'
+  | 'DATA_DELETE_REQUEST';
+
+/**
+ * P9-4 security-center queue row (openapi SecurityEvent): ONE append-only queue
+ * carries the DETECTION half (NEW_DEVICE/NEW_IP/FAILED_LOGIN_SPIKE - the anomaly
+ * list; detail = device label / client IP / spike key, admin-only SECURITY_READ
+ * surface) and the WORKFLOW half (DOC_RECHECK, DATA_EXPORT_REQUEST,
+ * DATA_DELETE_REQUEST). userId is null for spike events (they key on the
+ * ATTEMPTED identifier, which may match no account).
+ */
+export interface SecurityEvent {
+  id: string;
+  type: SecurityEventType;
+  userId: string | null;
+  detail: string | null;
+  status: SecurityStatus;
+  resolution: string | null;
+  resolvedAtEpochSec: number | null;
+  createdAtEpochSec: number;
+}
+
+/** GET /v1/admin/security/events 200 (openapi SecurityEventList, D49 offset pagination). */
+export interface SecurityEventList {
+  events: SecurityEvent[];
+  limit: number;
+  offset: number;
+}
+
+/** GET /v1/privacy/requests 200 (openapi PrivacyRequestList) - the rider's own requests. */
+export interface PrivacyRequestList {
+  requests: SecurityEvent[];
+  limit: number;
+  offset: number;
+}
+
 /** GET /v1/admin/analytics/summary (openapi AnalyticsSummary, P9-3). Rolling window of the last N days (1..90), UTC day/week buckets. */
 export interface AnalyticsSummary {
   days: number;
