@@ -166,8 +166,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: ${{ hashFiles('backend/**/*.kt') == '' }}
-        run: echo "::notice::backend absent (Phase 1) - k6 load test + long integration runs wired then." && exit 0
-      - run: echo "backend present - nightly load tests wired with backend"
+        run: echo "::notice::backend absent - k6 load test skipped." && exit 0
+      - name: Start the compose TEST stack (backend :8080)
+        run: make up-test && ./scripts/wait-for-health.sh
+      - name: "P11-4 load test - the self-hosted stack under a realistic concurrent mix (booking + chat + WS)"
+        run: |
+          # k6 drives the FULL lifecycle per VU: create ride -> chat x2 -> WS
+          # ping/pong + transcript stream -> cancel (frees the P8-4 rider cap).
+          # Thresholds pin regressions on a single-host runner (residual risk
+          # documented in docs/reports/phase11-perf-a11y-review.md).
+          docker run --rm --network host \
+            -v "$PWD/tests/load:/scripts" -e BASE_URL=http://localhost:8080 \
+            grafana/k6:0.54.0 run /scripts/k6-booking-chat-ws.js --summary-export load-summary.json \
+            | tee load-test.log
+          # Fail-closed: the log must carry the k6 exit summary AND no threshold breach
+          grep -q "THRESHOLDS" load-test.log || { echo "::error::k6 produced no threshold summary"; exit 1; }
+          if grep -qE "✗ (thresholds|checks)" load-test.log || grep -q "thresholds.*✗" load-test.log; then
+            echo "::error::load thresholds breached - see load-test.log"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-test-evidence
+          path: |
+            load-test.log
+            load-summary.json
 
   nightly-summary:
     name: nightly-summary

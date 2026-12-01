@@ -45,7 +45,10 @@ jobs:
       - uses: docker/build-push-action@v6
         if: steps.guard.outputs.present == 'true'
         with:
-          context: backend
+          # REPO-ROOT context: the backend source-includes mesh-core (r61 lesson,
+          # run 46671535445 - copying only backend/ breaks the gradle installDist;
+          # the compose stack + api-contract build with the same root context).
+          context: .
           push: true
           tags: ghcr.io/${{ github.repository }}/backend:${{ github.ref_name }}
           cache-from: type=gha

@@ -11,10 +11,43 @@ const http = require("http");
 const { WebSocketServer } = require("ws");
 
 const PORT = process.env.PORT || 7070;
+/** CodeQL js/missing-rate-limiting close-out (P11-4): the viewer is a CI/dev
+ * evidence tool - bind to loopback by default so only same-host processes
+ * (adb scripts, the cloudflared quick tunnel) reach it; VIEWER_PUBLIC=1
+ * restores the all-interfaces bind for a deliberately exposed deployment. */
+const HOST = process.env.VIEWER_PUBLIC === "1" ? undefined : "127.0.0.1";
 const TOKEN = process.env.VIEWER_TOKEN || "";
 const REPLAY_DIR = process.env.REPLAY_DIR || "";
 const app = express();
 app.use(express.json({ limit: "4mb" }));
+
+/** CodeQL js/prototype-polluting-assignment close-out (P11-4): state keys
+ * (testId, device key) come from request bodies - reject prototype keys and
+ * non-printable junk before anything is used as an object key. */
+const SAFE_KEY = /^[A-Za-z0-9._:@\-]{1,128}$/;
+function safeKey(s) {
+  return typeof s === "string" && SAFE_KEY.test(s) && !/^(__proto__|constructor|prototype)$/.test(s)
+    ? s
+    : null;
+}
+
+/** CodeQL js/missing-rate-limiting close-out (P11-4): the adb-spawning and
+ * fs-scanning endpoints get a per-IP sliding-window limiter (the UI polls at
+ * ~1 fps per device, so 30/10s per IP is 15x headroom; floods 429). */
+const RATE = { windowMs: 10_000, max: 30 };
+const rateHits = new Map(); // ip -> [timestamps]
+function rateLimit(req, res, next) {
+  const ip = req.socket.remoteAddress || "unknown";
+  const now = Date.now();
+  const hits = (rateHits.get(ip) || []).filter((t) => now - t < RATE.windowMs);
+  if (hits.length >= RATE.max) {
+    res.status(429).json({ error: "rate limited" });
+    return;
+  }
+  hits.push(now);
+  rateHits.set(ip, hits);
+  next();
+}
 
 function cookieToken(req) {
   for (const pair of (req.headers.cookie || "").split(";")) {
@@ -55,33 +88,35 @@ function broadcast(msg) {
 // ---------- API: storyboard step events (from androidTest helper / playwright) ----------
 app.post("/api/step", (req, res) => {
   const { testId, test, app, shard, step, status, screenshot, event } = req.body || {};
-  if (!testId) return res.status(400).json({ error: "testId required" });
-  let t = state.tests[testId];
+  const key = safeKey(testId);
+  if (!key) return res.status(400).json({ error: "testId required (safe key)" });
+  let t = state.tests[key];
   if (!t) {
-    t = state.tests[testId] = {
-      name: test || testId, app: app || "unknown", shard: shard ?? 0,
+    t = state.tests[key] = {
+      name: String(test || key).slice(0, 200), app: String(app || "unknown").slice(0, 40), shard: Number.isFinite(shard) ? shard : 0,
       status: "running", steps: [], startedAt: new Date().toISOString(),
     };
     state.counters.running++;
   }
   if (event === "test-end") {
-    t.status = status || "done";
+    t.status = status === "passed" || status === "failed" ? status : "done";
     t.endedAt = new Date().toISOString();
     state.counters.running = Math.max(0, state.counters.running - 1);
-    if (status === "passed") state.counters.passed++;
-    if (status === "failed") state.counters.failed++;
+    if (t.status === "passed") state.counters.passed++;
+    if (t.status === "failed") state.counters.failed++;
   } else if (step) {
-    t.steps.push({ step, at: new Date().toISOString(), screenshot: screenshot || null });
+    t.steps.push({ step: String(step).slice(0, 200), at: new Date().toISOString(), screenshot: screenshot || null });
   }
-  broadcast({ type: "step", testId, test: t });
+  broadcast({ type: "step", testId: key, test: t });
   res.json({ ok: true });
 });
 
 app.post("/api/log", (req, res) => { // backend/device log tails
   const { source, device, line } = req.body || {};
-  const key = device || source || "backend";
+  const key = safeKey(device || source || "backend");
+  if (!key) return res.status(400).json({ error: "safe source/device key required" });
   const buf = state.logs.devices[key] || (state.logs.devices[key] = []);
-  buf.push(`${new Date().toISOString()} ${line || ""}`);
+  buf.push(`${new Date().toISOString()} ${String(line || "").slice(0, 2000)}`);
   if (buf.length > 500) buf.shift();
   broadcast({ type: "log", key, line });
   res.json({ ok: true });
@@ -99,7 +134,7 @@ app.get("/api/state", (req, res) => res.json(state));
 // short response shape as /api/state, which provably crosses the tunnel. The
 // page polls it (~1 fps). /stream is kept for direct (localhost) use.
 const shotCache = new Map(); // serial -> {at, buf}
-app.get("/frame/:serial", (req, res) => {
+app.get("/frame/:serial", rateLimit, (req, res) => {
   const serial = req.params.serial;
   const cached = shotCache.get(serial);
   if (cached && Date.now() - cached.at < 500) { // coalesce concurrent page polls
@@ -170,7 +205,7 @@ app.get("/stream/:serial", (req, res) => {
   req.on("close", () => { clearInterval(timer); mjpegStreams.delete(serial); });
 });
 
-app.get("/api/serials", (req, res) => {
+app.get("/api/serials", rateLimit, (req, res) => {
   // adb may be absent (viewer used for REPLAY-only runs / non-Android hosts): an
   // unhandled spawn 'error' event CRASHED the whole server here - the web view died
   // instead of degrading (caught by the round-11 local smoke). Answer the empty list.
@@ -264,9 +299,16 @@ refresh(); setInterval(refresh,2000);
 // ---------- REPLAY mode: serve a run directory's storyboard statically ----------
 if (REPLAY_DIR && fs.existsSync(REPLAY_DIR)) {
   app.use("/replay", express.static(REPLAY_DIR));
-  app.get("/replay-index", (req, res) => {
-    const runs = fs.readdirSync(REPLAY_DIR).filter((f) => fs.statSync(path.join(REPLAY_DIR, f)).isDirectory());
-    res.json({ runs });
+  let replayIndexCache = { at: 0, runs: [] }; // 2s cache: the dir scan is the CodeQL-flagged cost
+  app.get("/replay-index", rateLimit, (req, res) => {
+    const now = Date.now();
+    if (now - replayIndexCache.at > 2000) {
+      replayIndexCache = {
+        at: now,
+        runs: fs.readdirSync(REPLAY_DIR).filter((f) => fs.statSync(path.join(REPLAY_DIR, f)).isDirectory()),
+      };
+    }
+    res.json({ runs: replayIndexCache.runs });
   });
 }
 
@@ -274,4 +316,4 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 wss.on("connection", (c) => { clients.add(c); c.on("close", () => clients.delete(c)); });
 
-server.listen(PORT, () => console.log(`Test Viewer on http://localhost:${PORT}${TOKEN ? " (token protected)" : ""}${REPLAY_DIR ? ` replay=${REPLAY_DIR}` : ""}`));
+server.listen(PORT, HOST, () => console.log(`Test Viewer on http://${HOST || "0.0.0.0"}:${PORT}${TOKEN ? " (token protected)" : ""}${REPLAY_DIR ? ` replay=${REPLAY_DIR}` : ""}${HOST ? " (loopback bind)" : " (PUBLIC bind)"}`));

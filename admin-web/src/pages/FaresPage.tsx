@@ -67,10 +67,16 @@ const SURGE_FIELDS: Array<{ key: keyof SurgeWindow; labelKey: string }> = [
 /** Deep clone via JSON - the document is plain JSON by construction. */
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+/** Prototype-key guard (CodeQL js/prototype-pollution-utility close-out, P11-4):
+ * the paths are the FIXED field lists above, but the utilities stay safe for
+ * any caller - a `__proto__`/`constructor`/`prototype` segment is rejected. */
+const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 /** Read a numeric leaf by dotted path on a plain-JSON object (null when absent/non-numeric). */
 function readNumber(root: unknown, path: string): number | null {
   let node: unknown = root;
   for (const key of path.split('.')) {
+    if (PROTO_KEYS.has(key)) return null;
     if (node && typeof node === 'object') node = (node as Record<string, unknown>)[key];
     else return null;
   }
@@ -80,6 +86,7 @@ function readNumber(root: unknown, path: string): number | null {
 /** Set a numeric leaf by dotted path on a plain-JSON object. */
 function setByPath(root: unknown, path: string, value: number): void {
   const keys = path.split('.');
+  if (keys.some((k) => PROTO_KEYS.has(k))) return;
   let node = root as Record<string, unknown>;
   for (let i = 0; i < keys.length - 1; i++) node = node[keys[i]] as Record<string, unknown>;
   node[keys[keys.length - 1]] = value;
