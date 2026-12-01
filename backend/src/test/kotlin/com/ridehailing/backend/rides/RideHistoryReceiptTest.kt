@@ -117,9 +117,17 @@ class RideHistoryReceiptTest {
             variants.add("postgres" to com.ridehailing.backend.db.PgRideStore { DriverManager.getConnection(pgUrl, pgUser, pgPassword) })
         }
         variants.forEach { (tag, store) ->
-            val a = store.insert(ride(RIDER_1, RIDE_A, RideStatus.COMPLETED, "standard", 300, DRIVER_1))
+            // The driver assignment rides the REAL claim path: PgRideStore.insert does
+            // NOT bind driver_id (only claimForDriver does - run 46588317973 lesson),
+            // and a claim needs REQUESTED (the state machine's gate) -> insert
+            // REQUESTED, claim, then drive to COMPLETED.
+            val a = store.insert(ride(RIDER_1, RIDE_A, RideStatus.REQUESTED, "standard", 300))
             val b = store.insert(ride(RIDER_1, RIDE_B, RideStatus.CANCELLED_BY_RIDER, "van", 200))
             val c = store.insert(ride(RIDER_2, RIDE_C, RideStatus.COMPLETED, "standard", 100))
+            val claimed = store.claimForDriver(a.id, DRIVER_1, 350, "123456")
+            assertTrue(claimed != null && claimed.driverId == DRIVER_1, "[$tag] claim assigns the driver")
+            val backToCompleted = store.updateStatus(a.id, RideStatus.COMPLETED, 400)
+            assertTrue(backToCompleted != null, "[$tag] claimed ride back to COMPLETED")
 
             // Rider scope: only the rider's rides, newest first.
             assertEquals(listOf(a.id, b.id), store.history(RideStore.HistoryScope.RIDER, RIDER_1, null, null, null, null, 50, 0).map { it.id }, "[$tag] rider scope newest first")

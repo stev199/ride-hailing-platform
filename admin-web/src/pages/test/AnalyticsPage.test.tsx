@@ -108,6 +108,11 @@ describe('AnalyticsPage (P9-3 admin analytics)', () => {
   it('readonly admins read analytics too (the P9-3 grant), no fetch for support', async () => {
     const ro = renderPage('ADMIN_READONLY');
     await waitFor(() => expect(ro.calls.length).toBeGreaterThan(0));
+    // r51 (run 46588317973 flake): readonly HOLDS ANALYTICS_READ, so the page also
+    // fetches the summary AFTER the boot fetch - unstubbing on the first call raced
+    // that second fetch (it re-fired into the NEXT phase's stub and polluted the
+    // no-fetch assertion). Wait for the summary to RENDER: every ro fetch is done.
+    await waitFor(() => expect(screen.getByTestId('analytics-summary')).toBeTruthy());
     vi.unstubAllGlobals();
 
     // Support/verifier are 403 server-side: the client mirrors with ForbiddenPerm and NO fetch.

@@ -260,11 +260,22 @@ class SecurityServiceTest {
                 .load()
                 .migrate()
             // Per-test cleanup (r47b lesson): the PG tables persist across runs and the
-            // contract asserts ABSOLUTE list sizes.
+            // contract asserts ABSOLUTE list sizes. The fixture users must EXIST: the
+            // V21 security_event.user_id carries an app_user FK (run 46588317973).
             DriverManager.getConnection(pgUrl, pgUser, pgPassword).use { c ->
                 c.createStatement().use { st ->
                     st.executeUpdate("DELETE FROM security_event")
                     st.executeUpdate("DELETE FROM security_sighting")
+                    st.executeUpdate("DELETE FROM app_user WHERE id IN ('$RIDER_1','$RIDER_2')")
+                }
+                listOf(RIDER_1, RIDER_2).forEach { uid ->
+                    c.prepareStatement(
+                        "INSERT INTO app_user (id, display_name, role, status, locale) " +
+                            "VALUES (?::uuid, 'security-contract-seed', 'RIDER', 'ACTIVE', 'en') ON CONFLICT (id) DO NOTHING",
+                    ).use { ps ->
+                        ps.setString(1, uid)
+                        ps.executeUpdate()
+                    }
                 }
             }
             variants.add(
