@@ -54,6 +54,10 @@ jobs:
           tags: ghcr.io/${{ github.repository }}/backend:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # buildx provenance attestations upload as odd "owner~repo~sha" GHA artifacts
+          # that broke github-release's bulk download (run 46743529374: "Artifact
+          # download failed after 5 retries") and are not release evidence - off.
+          provenance: false
       - name: "SBOM (CycloneDX) of the built image - real artifact, not a notice (P11-2)"
         if: steps.guard.outputs.present == 'true'
         run: |
@@ -213,7 +217,12 @@ jobs:
         with:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
-        with: { path: artifacts }
+        with:
+          path: artifacts
+          # Scope to the SHIPPED evidence (the buildx attest artifacts are gone, but
+          # the pattern keeps the release content explicit and immune to noise).
+          pattern: "{android-release,sbom-backend,sbom-admin}"
+          merge-multiple: true
       - name: Checksums + conventional changelog
         run: |
           find artifacts -type f -print0 | xargs -0 sha256sum > artifacts/SHA256SUMS || true
