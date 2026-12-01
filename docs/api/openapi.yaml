@@ -4024,8 +4024,7 @@ components:
         gatewayId: { type: string, pattern: '^[0-9a-fA-F]{16}$', description: '8-byte hex gateway identity (accounting only)' }
         envelope:
           type: string
-          minLength: 1
-          description: 'base64 of the full mesh envelope bytes, forwarded opaquely (undecodable bytes answer status=rejected, never an HTTP error)'
+          description: 'base64 of the full mesh envelope bytes, forwarded opaquely - ANY string is accepted at the HTTP layer; undecodable/empty bytes answer 200 status=rejected (the gateway maps the body, never the code)'
     MeshGatewayResponse:
       type: object
       required: [status]
