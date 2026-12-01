@@ -14,6 +14,7 @@ import com.ridehailing.core.map.RiderMapScreen
 import androidx.compose.foundation.layout.Column
 import com.ridehailing.core.map.ContactsCard
 import com.ridehailing.core.map.FaqCard
+import com.ridehailing.core.map.HistoryCard
 import com.ridehailing.core.map.LegalCard
 import com.ridehailing.core.map.NotificationsCard
 import com.ridehailing.core.map.NotificationBannerHost
@@ -89,6 +90,8 @@ class MainActivity : ComponentActivity() {
                                     LegalCard()
                                     // P9-1: notification inbox + preference center.
                                     NotificationsCard()
+                                    // P9-5: filterable ride history + receipt re-download + rebook prefill.
+                                    HistoryCard()
                                 }
                             },
                         )

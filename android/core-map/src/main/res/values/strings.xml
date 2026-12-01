@@ -299,4 +299,23 @@
     <string name="notif_invalid_quiet_hours">Quiet hours must be whole numbers between 0 and 23.</string>
     <string name="notif_dismiss">Dismiss notification</string>
     <string name="notif_error">Notifications error: %1$s</string>
+
+    <!-- P9-5 ride history (rider + driver settings slot, r52f) -->
+    <string name="history_title">Ride history</string>
+    <string name="history_title_driver">Trip history</string>
+    <string name="history_scope">Local-first list over your rides; Apply re-syncs the server with the chosen filters.</string>
+    <string name="history_scope_driver">Local-first list over your trips; Apply re-syncs the server with the chosen filters.</string>
+    <string name="history_filter_all">All</string>
+    <string name="history_filter_completed">Completed</string>
+    <string name="history_filter_cancelled">Cancelled</string>
+    <string name="history_window_all">All time</string>
+    <string name="history_window_days">Last %1$d days</string>
+    <string name="history_apply">Apply filters</string>
+    <string name="history_syncing">Syncing…</string>
+    <string name="history_receipt_failed">Receipt failed: %1$s</string>
+    <string name="history_rebook_seeded">Rebook prefill seeded: %1$s</string>
+    <string name="history_empty">No rides yet.</string>
+    <string name="history_status_prefix">status</string>
+    <string name="history_receipt">Receipt PDF</string>
+    <string name="history_rebook">Rebook</string>
 </resources>

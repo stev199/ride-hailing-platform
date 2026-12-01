@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P9-5 (r52f): the HistoryViewModel writes receipt PDFs under cacheDir/receipts;
+     FileProvider shares them read-only (FLAG_GRANT_READ_URI_PERMISSION) - no
+     storage permission anywhere in the flow. -->
+<paths>
+    <cache-path name="receipts" path="receipts/" />
+</paths>

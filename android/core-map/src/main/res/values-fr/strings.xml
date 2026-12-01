@@ -299,4 +299,23 @@
     <string name="notif_invalid_quiet_hours">Les heures creuses doivent être des entiers entre 0 et 23.</string>
     <string name="notif_dismiss">Fermer la notification</string>
     <string name="notif_error">Erreur de notifications : %1$s</string>
+
+    <!-- P9-5 historique des courses (fentes réglages rider + driver, r52f) -->
+    <string name="history_title">Historique des courses</string>
+    <string name="history_title_driver">Historique des trajets</string>
+    <string name="history_scope">Liste locale-first de vos courses ; Appliquer resynchronise le serveur avec les filtres choisis.</string>
+    <string name="history_scope_driver">Liste locale-first de vos trajets ; Appliquer resynchronise le serveur avec les filtres choisis.</string>
+    <string name="history_filter_all">Toutes</string>
+    <string name="history_filter_completed">Terminées</string>
+    <string name="history_filter_cancelled">Annulées</string>
+    <string name="history_window_all">Tout le temps</string>
+    <string name="history_window_days">%1$d derniers jours</string>
+    <string name="history_apply">Appliquer les filtres</string>
+    <string name="history_syncing">Synchronisation…</string>
+    <string name="history_receipt_failed">Échec du reçu : %1$s</string>
+    <string name="history_rebook_seeded">Préremplissage de la nouvelle course : %1$s</string>
+    <string name="history_empty">Aucune course pour l\'instant.</string>
+    <string name="history_status_prefix">statut</string>
+    <string name="history_receipt">Reçu PDF</string>
+    <string name="history_rebook">Réserver à nouveau</string>
 </resources>

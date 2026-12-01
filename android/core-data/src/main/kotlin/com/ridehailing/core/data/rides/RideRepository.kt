@@ -9,6 +9,7 @@ import com.ridehailing.core.data.network.ApiClient
 import com.ridehailing.core.data.network.ApiJson
 import com.ridehailing.core.data.network.ApiRequestException
 import com.ridehailing.core.data.network.CancelRequestDto
+import com.ridehailing.core.data.network.DriverRideListDto
 import com.ridehailing.core.data.network.FareEstimateRequestDto
 import com.ridehailing.core.data.network.FareEstimateResponseDto
 import com.ridehailing.core.data.network.RatingDto
@@ -490,31 +491,104 @@ class RideRepository @Inject constructor(
             val list = response.body<RideListDto>()
             val now = clock.millis()
             for (ride in list.rides) {
-                val local = dao.byServerId(ride.id)
-                val rideId = local?.rideId ?: ride.id
-                dao.upsert(
-                    RideEntity(
-                        rideId = rideId,
-                        serverId = ride.id,
-                        riderId = "",
-                        driverId = null,
-                        status = statusFromServer(ride.status),
-                        pickupLabel = ride.pickupName ?: "lat %.5f".format(ride.pickupLat),
-                        pickupLat = ride.pickupLat,
-                        pickupLng = ride.pickupLon,
-                        dropoffLabel = ride.dropoffName ?: "lat %.5f".format(ride.dropoffLat),
-                        dropoffLat = ride.dropoffLat,
-                        dropoffLng = ride.dropoffLon,
-                        fareMinor = ride.quote.amountMinor,
-                        currency = ride.quote.currency,
-                        createdAtMs = ride.createdAtEpochSec * 1000,
-                        updatedAtMs = maxOf(ride.updatedAtEpochSec * 1000, if (local == null) now else 0),
-                    ),
+                upsertHistoryRow(
+                    serverId = ride.id,
+                    statusRaw = ride.status,
+                    pickupName = ride.pickupName, pickupLat = ride.pickupLat, pickupLon = ride.pickupLon,
+                    dropoffName = ride.dropoffName, dropoffLat = ride.dropoffLat, dropoffLon = ride.dropoffLon,
+                    fareMinor = ride.quote.amountMinor, currency = ride.quote.currency,
+                    createdAtEpochSec = ride.createdAtEpochSec, updatedAtEpochSec = ride.updatedAtEpochSec,
+                    nowMs = now,
                 )
             }
         } catch (_: Exception) {
             // offline - local history stays as-is
         }
+    }
+
+    /**
+     * P9-5 filterable DRIVER history (r52f: the driver half of the r52a backend
+     * slice - GET /v1/driver/rides/history, DriverRideListDto). The endpoint needs
+     * no filter, so the unfiltered sync rides it too (unlike the rider side's
+     * legacy /v1/rides list). Same upsert + silent-failure contract as
+     * [remoteHistory]; rows land in the SAME Room store the driver app renders.
+     */
+    suspend fun driverRemoteHistory(
+        status: String? = null,
+        type: String? = null,
+        fromSec: Long? = null,
+        toSec: Long? = null,
+        limit: Int = 20,
+    ) {
+        val token = auth.accessToken() ?: return
+        try {
+            val q = buildList {
+                if (status != null) add("status=$status")
+                if (type != null) add("type=$type")
+                if (fromSec != null) add("from=$fromSec")
+                if (toSec != null) add("to=$toSec")
+                add("limit=$limit")
+                add("offset=0")
+            }.joinToString("&")
+            val response = http.get("/v1/driver/rides/history?$q") {
+                header("Authorization", "Bearer $token")
+            }
+            if (!response.status.isSuccess()) return
+            val list = response.body<DriverRideListDto>()
+            val now = clock.millis()
+            for (ride in list.rides) {
+                upsertHistoryRow(
+                    serverId = ride.id,
+                    statusRaw = ride.status,
+                    pickupName = ride.pickupName, pickupLat = ride.pickupLat, pickupLon = ride.pickupLon,
+                    dropoffName = ride.dropoffName, dropoffLat = ride.dropoffLat, dropoffLon = ride.dropoffLon,
+                    fareMinor = ride.quote.amountMinor, currency = ride.quote.currency,
+                    createdAtEpochSec = ride.createdAtEpochSec, updatedAtEpochSec = ride.updatedAtEpochSec,
+                    nowMs = now,
+                )
+            }
+        } catch (_: Exception) {
+            // offline - local history stays as-is
+        }
+    }
+
+    /** Shared P9-5 row mapper: a server ride summary (rider OR driver shape) -> Room upsert keeping local ids. */
+    private suspend fun upsertHistoryRow(
+        serverId: String,
+        statusRaw: String,
+        pickupName: String?,
+        pickupLat: Double,
+        pickupLon: Double,
+        dropoffName: String?,
+        dropoffLat: Double,
+        dropoffLon: Double,
+        fareMinor: Long,
+        currency: String,
+        createdAtEpochSec: Long,
+        updatedAtEpochSec: Long,
+        nowMs: Long,
+    ) {
+        val local = dao.byServerId(serverId)
+        val rideId = local?.rideId ?: serverId
+        dao.upsert(
+            RideEntity(
+                rideId = rideId,
+                serverId = serverId,
+                riderId = "",
+                driverId = null,
+                status = statusFromServer(statusRaw),
+                pickupLabel = pickupName ?: "lat %.5f".format(pickupLat),
+                pickupLat = pickupLat,
+                pickupLng = pickupLon,
+                dropoffLabel = dropoffName ?: "lat %.5f".format(dropoffLat),
+                dropoffLat = dropoffLat,
+                dropoffLng = dropoffLon,
+                fareMinor = fareMinor,
+                currency = currency,
+                createdAtMs = createdAtEpochSec * 1000,
+                updatedAtMs = maxOf(updatedAtEpochSec * 1000, if (local == null) nowMs else 0),
+            ),
+        )
     }
 
     /**

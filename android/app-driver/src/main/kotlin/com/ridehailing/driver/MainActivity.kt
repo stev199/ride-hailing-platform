@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import com.ridehailing.core.data.outbox.OutboxRepository
 import com.ridehailing.core.data.prefs.ThemeStore
 import com.ridehailing.core.map.DriverMapScreen
+import com.ridehailing.core.map.HistoryCard
 import com.ridehailing.core.map.MapConfig
 import com.ridehailing.core.map.NotificationsCard
 import com.ridehailing.core.map.NotificationBannerHost
@@ -83,6 +84,8 @@ class MainActivity : ComponentActivity() {
                                     SupportCard()
                                     // P9-1: notification inbox + preference center.
                                     NotificationsCard()
+                                    // P9-5: driver trip history (syncs /v1/driver/rides/history; rebook hidden).
+                                    HistoryCard(driverMode = true)
                                 }
                             },
                         )

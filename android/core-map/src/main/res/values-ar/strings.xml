@@ -299,4 +299,23 @@
     <string name="notif_invalid_quiet_hours">يجب أن تكون ساعات الهدوء أعداداً صحيحة بين 0 و 23.</string>
     <string name="notif_dismiss">إغلاق الإشعار</string>
     <string name="notif_error">خطأ في الإشعارات: %1$s</string>
+
+    <!-- P9-5 سجل الرحلات (فترة الإعدادات للراكب والسائق، r52f) -->
+    <string name="history_title">سجل الرحلات</string>
+    <string name="history_title_driver">سجل الرحلات</string>
+    <string name="history_scope">قائمة محلية أولاً لرحلاتك؛ زر التطبيق يعيد المزامنة مع الخادم حسب الفلاتر المختارة.</string>
+    <string name="history_scope_driver">قائمة محلية أولاً لرحلاتك كسائق؛ زر التطبيق يعيد المزامنة مع الخادم حسب الفلاتر المختارة.</string>
+    <string name="history_filter_all">الكل</string>
+    <string name="history_filter_completed">مكتملة</string>
+    <string name="history_filter_cancelled">ملغاة</string>
+    <string name="history_window_all">كل الأوقات</string>
+    <string name="history_window_days">آخر %1$d يوماً</string>
+    <string name="history_apply">تطبيق الفلاتر</string>
+    <string name="history_syncing">جارٍ المزامنة…</string>
+    <string name="history_receipt_failed">فشل الإيصال: %1$s</string>
+    <string name="history_rebook_seeded">تم تعبئة الحجز الجديد: %1$s</string>
+    <string name="history_empty">لا توجد رحلات بعد.</string>
+    <string name="history_status_prefix">الحالة</string>
+    <string name="history_receipt">إيصال PDF</string>
+    <string name="history_rebook">إعادة الحجز</string>
 </resources>

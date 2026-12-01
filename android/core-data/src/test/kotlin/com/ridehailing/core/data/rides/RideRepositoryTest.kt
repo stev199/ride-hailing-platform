@@ -6,6 +6,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.ridehailing.core.data.db.AppDatabase
 import com.ridehailing.core.data.db.statusFromServer
+import com.ridehailing.core.data.network.DriverQuoteDto
+import com.ridehailing.core.data.network.DriverRideDto
+import com.ridehailing.core.data.network.DriverRideListDto
 import com.ridehailing.core.data.network.FareBreakdownDto
 import com.ridehailing.core.data.network.FareEstimateResponseDto
 import com.ridehailing.core.data.network.MyRatingDto
@@ -248,6 +251,41 @@ class RideRepositoryTest {
             limit = 20, offset = 0,
         )
         return ApiJson.encodeToString(RideListDto.serializer(), dto)
+    }
+
+    private fun driverHistoryJson(): String {
+        val dto = DriverRideListDto(
+            rides = listOf(
+                DriverRideDto(
+                    id = "drv-srv-1", status = "REQUESTED", city = "monaco", rideType = "standard",
+                    paymentMethod = "CASH", note = null,
+                    pickupLat = 43.7384, pickupLon = 7.4246, dropoffLat = 43.7543, dropoffLon = 7.4312,
+                    pickupName = "Pickup", dropoffName = "Dropoff",
+                    quote = DriverQuoteDto(
+                        amountMinor = 1200, currency = "EUR", mode = "STRAIGHT_LINE",
+                        meteredCapMinor = 5000, validUntilEpochSec = 1_732_550_800,
+                    ),
+                    cancelFeeMinor = 300,
+                    createdAtEpochSec = 1_732_540_800, updatedAtEpochSec = 1_732_540_800,
+                    chargeAmountMinor = 1200,
+                ),
+                DriverRideDto(
+                    id = "drv-srv-2", status = "COMPLETED", city = "monaco", rideType = "van",
+                    paymentMethod = "CASH", note = null,
+                    pickupLat = 43.74, pickupLon = 7.42, dropoffLat = 43.75, dropoffLon = 7.43,
+                    pickupName = "Old", dropoffName = "Trip",
+                    quote = DriverQuoteDto(
+                        amountMinor = 2426, currency = "EUR", mode = "STRAIGHT_LINE",
+                        meteredCapMinor = 5000, validUntilEpochSec = 1_732_550_800,
+                    ),
+                    cancelFeeMinor = 0,
+                    createdAtEpochSec = 1_732_400_000, updatedAtEpochSec = 1_732_400_500,
+                    chargeAmountMinor = 2426,
+                ),
+            ),
+            limit = 20, offset = 0,
+        )
+        return ApiJson.encodeToString(DriverRideListDto.serializer(), dto)
     }
 
     private val draft = RideDraft(
@@ -676,6 +714,35 @@ class RideRepositoryTest {
         signIn(http)
         repo.remoteHistory()
         assertTrue("no filters = the legacy list path", captured.single().startsWith("/v1/rides?"))
+    }
+
+    @Test
+    fun driverRemoteHistory_ridesTheDriverHistoryPathAndUpsertsRows() = runTest {
+        // r52f driver half of the P9-5 history slice: ANY caller goes straight to
+        // /v1/driver/rides/history (no legacy path - the endpoint needs no filter),
+        // the query carries the chosen filters + the D49 paging defaults, and the
+        // DriverRideListDto rows upsert into the SAME Room store the UI filters.
+        val captured = mutableListOf<String>()
+        val http = ApiClientFactory.create(engine = MockEngine { request ->
+            captured.add(request.url.encodedPathAndQuery)
+            respond(
+                content = ByteReadChannel(driverHistoryJson()),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        })
+        val repo = newRepo(http)
+        signIn(http)
+        repo.driverRemoteHistory(status = "COMPLETED", fromSec = 100)
+        val path = captured.single()
+        assertTrue(
+            "driver sync rides the driver history endpoint: $path",
+            path.startsWith("/v1/driver/rides/history?"),
+        )
+        assertTrue(path, path.contains("status=COMPLETED") && path.contains("from=100"))
+        assertTrue(path, path.contains("limit=20") && path.contains("offset=0"))
+        val rows = repo.history().first()
+        assertTrue("driver rows land in Room", rows.any { it.serverId == "drv-srv-2" })
     }
 
     @Test
