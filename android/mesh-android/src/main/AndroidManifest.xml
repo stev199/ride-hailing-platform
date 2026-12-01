@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mesh Stage 4 (r53b scaffold): BLE transport + foreground relay service.
+     Permission strategy per MESH_SPEC_PROMPT Stage 4:
+     - API 31+: BLUETOOTH_SCAN with neverForLocation (no location permission
+       needed for discovery), BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT.
+     - API <= 30: legacy BLUETOOTH/BLUETOOTH_ADMIN (statically granted) plus
+       ACCESS_FINE_LOCATION for discovery (required by the platform).
+     - The relay foreground service is type connectedDevice (34 requires the
+       typed permission); POST_NOTIFICATIONS on 33+ for its notification. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <uses-feature
+        android:name="android.software.bluetooth_le"
+        android:required="false" />
+</manifest>
