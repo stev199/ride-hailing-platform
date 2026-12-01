@@ -1,6 +1,6 @@
 # THREAT_MODEL
 
-v0.1 (Phase 0). STRIDE-based, per component, plus mesh-specific analysis and driver-blindness residual risks. Updated at each phase gate (required at Stage 7).
+v0.2 (Stage 5/7 update, round-63). STRIDE-based, per component, plus mesh-specific analysis and driver-blindness residual risks. Updated at each phase gate (required at Stage 7).
 
 ## Assets
 
@@ -55,8 +55,25 @@ v0.1 (Phase 0). STRIDE-based, per component, plus mesh-specific analysis and dri
 - Timing side-channels: dispatch latency distributions compared statistically in CI (Stage 5 tests); not a proof, a guardrail.
 - Logs: automated log-scan test for origin leakage strings on driver-visible logs.
 
+## Mesh mitigations that have LANDED (v0.2 addendum, Stage 5/7)
+
+The v0.1 table named future mitigations (X-IDs). Their landed state:
+
+| Threat | Landed mitigation (evidence) |
+|---|---|
+| Replay | In-memory ReplayCache + DURABLE UNIQUE(mesh_gateway_calls.msg_id) (V23) - one request per msgId ever; stale window 300 s (MeshGatewayService; MeshGatewayTest pins the verbatim `replay`) |
+| Impersonation | Origin Ed25519 signatures verified against the REGISTERED mesh key (POST /v1/mesh/keys registry, V23) at the envelope's epoch; revoked keys fail verbatim `signature_or_key_invalid` |
+| Payload eavesdropping | Sealed-box E2E (X25519 + ChaCha20-Poly1305, RFC 8439 KATs); the gateway never holds payload keys (opacity by construction - GATE 5 bridge e2e proves the relay sees opaque bytes) |
+| Owner binding | payload.riderId MUST equal the signing key's owner (`owner_mismatch` verbatim) - a stolen key cannot book for another identity |
+| Key theft | Identity blob wrapped by AndroidKeyStore AES-GCM (D79); admin revocation (MESH_ADMIN, audited) kills all of the owner's epochs; backend key rotation = new MeshBackendIdentity (fail-closed: old sealed payloads undecryptable) |
+| Driver blindness | NO origin field in any DTO (field-set equality pinned online vs mesh-origin); RBAC 403 for driver tokens on mesh tables (Rider/Driver = emptySet); timing policy takes NO origin parameter (MeshTimingPolicy) |
+| Admin mesh surface | mesh_gateway_calls records origin channel/gateway/hop path per accepted leg (MESH_READ); revocation + registration audited in the hash chain (mesh_key_registered / mesh_quote_accepted / mesh_key_revoked) |
+| Consent-first abuse | The mesh NEVER runs without the rider/driver opt-in (all toggles OFF by default, enforced at the ACTION level too - the request-flow test pins ZERO wire on consent-off); relay daily cap + relay-only-while-charging |
+
 ## Open items
 
-- T-1: Confirm legal/privacy note for offline riders' approximate location visibility to platform operator (consent screen copy) — before Stage 4.
-- T-2: Choose Tink vs libsodium-JVM for mesh-core crypto (performance + dependency size) — at Stage 1 start.
-- T-3: BLE extended-advertising fallback matrix per OEM — Stage 4 measurement.
+- T-1: DONE (Stage 4) - the consent cards carry the data-use/battery honesty copy (rider "Use Offline Network" card, mesh_honesty strings, en/fr/ar).
+- T-2: DONE (Stage 1, D32) - JDK built-ins (Ed25519/X25519/ChaCha20-Poly1305), RFC KATs pinned; revisit only if Android Keystore integration demands (D79 landed the Keystore wrap).
+- T-3: PARTIAL - BleDutyCyclePolicy + GattMtu legacy-20 floor + single negotiation retry are policy-pinned (M-4b); the per-OEM EXTENDED-advertising matrix remains a Stage 6 physical measurement (X-06: no devices in the sandbox - see MESH_DEVICE_TEST_PLAN.md).
+- T-4 (new, Stage 7): battery-budget MEASUREMENT (mAh/h relay on/off) requires Stage 6 devices; the budget targets in MESH_LIMITS.md are targets, not claims.
+- T-5 (new, Stage 7): chaos tests (node churn, partition healing) exist at the simulator level (Stage 3 scenarios); a real-radio chaos pass belongs to the Stage 6 device sessions.
