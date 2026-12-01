@@ -783,9 +783,19 @@ jobs:
           done
           [ -n "$up" ] || { echo "::error::host bridge never became ready (240s)"; cat bridge.log; exit 1; }
           tail -5 bridge.log
-      - name: adb-reverse the bridge + start the storyboard collector
+      - name: adb-reverse the bridge + sync the emulator clock + start the storyboard collector
         run: |
           adb reverse tcp:7300 tcp:7300 || { echo "::error::adb reverse tcp:7300 failed"; exit 1; }
+          # CLOCK SKEW GUARD (runs 46754131872/46757287661): the quote window is
+          # ABSOLUTE backend epoch (90s) and the device renders it per ITS clock -
+          # a drifted emulator saw the quote "born expired" (QuoteExpired rendered,
+          # no accept button, the accept leg unreachable). google_apis images allow
+          # adb root; aosp_atd (the nightly shards) do not - this job's AVD is
+          # google_apis, so root+date works here.
+          adb root || echo "[warn] adb root unavailable - clock sync skipped"
+          sleep 3; adb wait-for-device
+          adb shell date -s "$(date -u +%Y%m%d.%H%M%S)" && echo "[ok] emulator clock synced to the runner (UTC)" \
+            || echo "[warn] clock sync failed - relying on the device clock"
           adb reverse tcp:7070 tcp:7070 || echo "[warn] adb reverse tcp:7070 failed - POSTs fall back to 10.0.2.2"
           node tools/report/step-collector.js --port 7070 --out gate5-art >/dev/null 2>&1 &
           echo $! > /tmp/collector.pid

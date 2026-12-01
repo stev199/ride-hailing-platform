@@ -498,6 +498,10 @@ fun OfflineRideCard(
                 is OfflineRideState.QuoteExpired -> Text(
                     text = stringResource(R.string.mesh_ride_expired),
                     style = MaterialTheme.typography.bodyMedium,
+                    // GATE 5 cell probe: the quote ARRIVED and the device clock sees
+                    // its window as over (a skewed emulator renders this instead of
+                    // the countdown) - the tag makes that state observable in tests.
+                    modifier = Modifier.semantics { testTag = "mesh_ride_expired" },
                 )
                 is OfflineRideState.AcceptPending -> Text(
                     text = stringResource(R.string.mesh_ride_accepting),

@@ -422,13 +422,16 @@ class Gate5BridgeInstrumentedTest {
             // the OnClick semantics action when nothing reacts.
             tapWithFallback(
                 tag = "mesh_ride_request",
-                reactTags = listOf("mesh_ride_pending", "mesh_ride_failed", "mesh_quote_countdown"),
+                reactTags = listOf("mesh_ride_pending", "mesh_ride_failed", "mesh_quote_countdown", "mesh_ride_expired"),
             )
             // The quote floods back through relay -> bridge -> the app: the countdown
-            // tag renders exactly when QuoteReady parsed under the device sealing key.
+            // tag renders when QuoteReady parsed under the device sealing key; the
+            // expired tag means the quote ARRIVED but the DEVICE clock already sees
+            // the window over (emulator clock skew vs the backend - the job syncs
+            // the clock before this run; a persistent expiry here names the skew).
             val deadline = System.currentTimeMillis() + 25_000
             while (System.currentTimeMillis() < deadline) {
-                if (nodeExists("mesh_quote_countdown")) break
+                if (nodeExists("mesh_quote_countdown") || nodeExists("mesh_ride_expired")) break
                 if (nodeExists("mesh_ride_failed")) {
                     org.junit.Assert.fail(
                         "mesh request failed on-screen: '${firstNodeText("mesh_ride_failed")}'; " +
@@ -439,6 +442,13 @@ class Gate5BridgeInstrumentedTest {
             }
             assertTrue(
                 "no quote 25s after the mesh request; " + dumpTags("quote-timeout"),
+                nodeExists("mesh_quote_countdown") || nodeExists("mesh_ride_expired"),
+            )
+            assertTrue(
+                "the quote arrived but the DEVICE clock already expired its window - " +
+                    "emulator/backend clock skew (the job syncs the clock; adb root failed or the drift is live): " +
+                    "device now=${System.currentTimeMillis()} (${java.util.Date(System.currentTimeMillis())}); " +
+                    dumpTags("quote-expired"),
                 nodeExists("mesh_quote_countdown"),
             )
         }
