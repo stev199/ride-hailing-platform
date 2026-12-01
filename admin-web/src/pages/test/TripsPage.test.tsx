@@ -171,6 +171,21 @@ describe('TripsPage (Phase 6 trips admin)', () => {
     expect(calls.some((c) => c.url.includes('status=COMPLETED'))).toBe(true);
   });
 
+  it('P9-5 history filters (type/from/to) ride the wire after Apply', async () => {
+    const { calls } = renderPage('ADMIN_OPS');
+    await waitFor(() => expect(screen.getByTestId('trips-table')).toBeTruthy());
+    const callsBefore = calls.length;
+    await userEvent.type(screen.getByTestId('trips-type-input'), 'van');
+    await userEvent.type(screen.getByTestId('trips-from-input'), '1764200000');
+    await userEvent.type(screen.getByTestId('trips-to-input'), '1764300000');
+    await userEvent.click(screen.getByTestId('trips-apply'));
+    await waitFor(() => expect(calls.length > callsBefore).toBe(true));
+    const fetched = calls.find((c) => c.url.includes('type=van'));
+    expect(fetched).toBeTruthy();
+    expect(fetched!.url).toContain('from=1764200000');
+    expect(fetched!.url).toContain('to=1764300000');
+  });
+
   it('role without TRIPS_READ (RIDER) gets the forbidden notice, no ride fetch', async () => {
     renderPage('RIDER');
     await waitFor(() => expect(screen.getByTestId('forbidden-perm')).toBeTruthy());

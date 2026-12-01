@@ -8,7 +8,8 @@ import { ForbiddenPerm } from './UsersPage';
 
 /**
  * Trips admin (Phase 6 "Trips: live and historical", delivery plan item 6):
- * GET /v1/admin/rides (TRIPS_READ) with status/city filters and offset pagination;
+ * GET /v1/admin/rides (TRIPS_READ) with status/city/type/date filters (P9-5 history viewer)
+ * and offset pagination;
  * a row opens GET /v1/admin/rides/{id} - the full ride plus the ride.* timeline
  * from the hash-chained event store. The `origin` field is the spec's admin-only
  * "online / offline-mesh" marker ("online" until mesh rides land, Phase 10).
@@ -142,6 +143,14 @@ export default function TripsPage() {
   const [status, setStatus] = useState<string>('');
   const [city, setCity] = useState<string>('');
   const [cityInput, setCityInput] = useState<string>('');
+  // P9-5 history-viewer filters: ride type + created_at window (epoch seconds, strings
+  // until Apply so a half-typed number never fires a request).
+  const [typeInput, setTypeInput] = useState<string>('');
+  const [type, setType] = useState<string>('');
+  const [fromInput, setFromInput] = useState<string>('');
+  const [from, setFrom] = useState<string>('');
+  const [toInput, setToInput] = useState<string>('');
+  const [to, setTo] = useState<string>('');
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,6 +172,9 @@ export default function TripsPage() {
       const q = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
       if (status) q.set('status', status);
       if (city) q.set('city', city);
+      if (type) q.set('type', type);
+      if (from) q.set('from', from);
+      if (to) q.set('to', to);
       const res = await api.get<TripListResponse>(`/v1/admin/rides?${q.toString()}`);
       setRides(res.rides);
       setLoadedOnce(true);
@@ -171,7 +183,7 @@ export default function TripsPage() {
     } finally {
       setBusy(false);
     }
-  }, [api, canRead, offset, status, city]);
+  }, [api, canRead, offset, status, city, type, from, to]);
 
   useEffect(() => {
     void load();
@@ -266,9 +278,36 @@ export default function TripsPage() {
           onChange={(e) => setCityInput(e.target.value)}
           data-testid="trips-city-input"
         />
+        <input
+          type="text"
+          placeholder={t('trips.typeFilter')}
+          aria-label={t('trips.typeFilter')}
+          value={typeInput}
+          onChange={(e) => setTypeInput(e.target.value)}
+          data-testid="trips-type-input"
+        />
+        <input
+          type="text"
+          placeholder={t('trips.fromFilter')}
+          aria-label={t('trips.fromFilter')}
+          value={fromInput}
+          onChange={(e) => setFromInput(e.target.value)}
+          data-testid="trips-from-input"
+        />
+        <input
+          type="text"
+          placeholder={t('trips.toFilter')}
+          aria-label={t('trips.toFilter')}
+          value={toInput}
+          onChange={(e) => setToInput(e.target.value)}
+          data-testid="trips-to-input"
+        />
         <button
           onClick={() => {
             setCity(cityInput.trim());
+            setType(typeInput.trim());
+            setFrom(fromInput.trim());
+            setTo(toInput.trim());
             setOffset(0);
           }}
           data-testid="trips-apply"
