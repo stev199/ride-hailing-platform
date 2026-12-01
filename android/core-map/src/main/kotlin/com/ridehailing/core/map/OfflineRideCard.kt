@@ -518,6 +518,11 @@ fun OfflineRideCard(
                     text = stringResource(R.string.mesh_ride_failed, ride.reason),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
+                    // GATE 5 cell probe: the verbatim failure reason must be
+                    // observable in tests (the r81/r84 runs failed BLIND because
+                    // the r72 rewrite of this branch dropped the tag and a Failed
+                    // state rendered the reset button with NO tagged node).
+                    modifier = Modifier.semantics { testTag = "mesh_ride_failed" },
                 )
             }
 
