@@ -29,7 +29,10 @@ dependencies {
     // com.ridehailing:mesh-core:0.1.0 via publishToMavenLocal, D78; ci.yml
     // android-build publishes current sources before every android build, so
     // the pinned version always resolves to the FRESH jar).
-    implementation("com.ridehailing:mesh-core:0.1.0")
+    // api(): the mesh-core TYPES leak through mesh-android's public API
+    // (MeshRideSource.onBeaconHeard(BeaconPayload)) - GATE 4/5 cells import the
+    // codec directly, so the dependency must be exported.
+    api("com.ridehailing:mesh-core:0.1.0")
     implementation("com.google.dagger:hilt-android:2.52")
     ksp("com.google.dagger:hilt-compiler:2.52")
     // Consent + persistence (P2-1c pattern): DataStore Preferences; the store takes

@@ -1,0 +1,132 @@
+package com.ridehailing.driver
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ridehailing.core.map.R as MapR
+import com.ridehailing.core.ui.R
+import com.ridehailing.mesh.android.ConsentStore
+import com.ridehailing.mesh.android.MeshConsent
+import com.ridehailing.test.storyboard.StoryboardRule
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * M-4d GATE 4 emulator cells (mesh Stage 4, driver side): the driver consent
+ * card renders ALL THREE controls ("Accept offline riders", "Relay for other
+ * riders", the relay-only-while-charging gate) with consent-first defaults OFF,
+ * and the relay + charging-gate pair round-trips through the REAL DataStore.
+ * The aggregate diagnostics card is shared with the rider app - asserted here
+ * so the driver screenshot evidence exists too (VISIBILITY_SPEC).
+ */
+@RunWith(AndroidJUnit4::class)
+class MeshConsentInstrumentedTest {
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule(order = 2)
+    val storyboard = StoryboardRule(app = "driver")
+
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface MeshGate4EntryPoint {
+        fun consentStore(): ConsentStore
+    }
+
+    private fun consent(): MeshConsent = runBlocking {
+        EntryPointAccessors.fromApplication(
+            composeRule.activity.application,
+            MeshGate4EntryPoint::class.java,
+        ).consentStore().consent.first()
+    }
+
+    private fun openSettings() {
+        val activity = composeRule.activity
+        var there = false
+        for (attempt in 1..3) {
+            composeRule.onNodeWithText(activity.getString(R.string.core_nav_settings))
+                .performClick()
+            composeRule.waitForIdle()
+            there = composeRule.onAllNodesWithTag("mesh_toggle_driver_accept")
+                .fetchSemanticsNodes().isNotEmpty()
+            if (there) break
+        }
+        check(there) { "settings tab never showed the driver mesh consent card" }
+    }
+
+    @Test
+    fun driverConsentCard_threeToggles_consentFirstDefaults_andRoundTrip() {
+        storyboard.step("Driver consent card shows accept + relay + charging gate") {
+            openSettings()
+            composeRule.onNodeWithTag("mesh_toggle_driver_accept").assertIsDisplayed()
+            composeRule.onNodeWithTag("mesh_toggle_driver_relay").assertIsDisplayed()
+            composeRule.onNodeWithTag("mesh_toggle_relay_charging").assertIsDisplayed()
+        }
+        storyboard.step("Consent-first: all three start OFF") {
+            composeRule.waitForIdle()
+            val c = consent()
+            org.junit.Assert.assertFalse(c.driverAcceptOfflineRiders)
+            org.junit.Assert.assertFalse(c.driverRelayForOthers)
+            org.junit.Assert.assertFalse(c.relayOnlyWhileCharging)
+            composeRule.onNodeWithTag("mesh_toggle_driver_accept").assertIsOff()
+            composeRule.onNodeWithTag("mesh_toggle_driver_relay").assertIsOff()
+        }
+        storyboard.step("Relay ON + charging gate ON - both persist in the DataStore") {
+            composeRule.onNodeWithTag("mesh_toggle_driver_relay").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("mesh_toggle_relay_charging").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("mesh_toggle_driver_relay").assertIsOn()
+            composeRule.onNodeWithTag("mesh_toggle_relay_charging").assertIsOn()
+            val deadline = System.currentTimeMillis() + 5_000
+            var c = consent()
+            while ((!c.driverRelayForOthers || !c.relayOnlyWhileCharging) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(100)
+                c = consent()
+            }
+            org.junit.Assert.assertTrue(c.driverRelayForOthers)
+            org.junit.Assert.assertTrue(c.relayOnlyWhileCharging)
+        }
+        storyboard.step("Relay cap honesty line shows the default cap") {
+            composeRule.onNodeWithText(
+                composeRule.activity.getString(MapR.string.mesh_relay_cap, ConsentStore.DEFAULT_RELAY_DAILY_CAP),
+            ).assertIsDisplayed()
+        }
+        storyboard.step("Restore consent-first defaults") {
+            composeRule.onNodeWithTag("mesh_toggle_driver_relay").performClick()
+            composeRule.onNodeWithTag("mesh_toggle_relay_charging").performClick()
+            composeRule.waitForIdle()
+            val deadline = System.currentTimeMillis() + 5_000
+            var c = consent()
+            while ((c.driverRelayForOthers || c.relayOnlyWhileCharging) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(100)
+                c = consent()
+            }
+            org.junit.Assert.assertFalse(c.driverRelayForOthers)
+            org.junit.Assert.assertFalse(c.relayOnlyWhileCharging)
+        }
+    }
+
+    @Test
+    fun diagnosticsCard_onDriverSettings_showsOfflineBadge() {
+        storyboard.step("Driver diagnostics card + offline badge") {
+            openSettings()
+            composeRule.onNodeWithTag("mesh_health_badge").assertIsDisplayed()
+            composeRule.onNodeWithText(composeRule.activity.getString(MapR.string.mesh_diag_health_offline))
+                .assertIsDisplayed()
+        }
+    }
+}
