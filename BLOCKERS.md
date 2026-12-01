@@ -43,3 +43,27 @@ MeshConsentInstrumentedTest pending an isolated root-cause investigation
 Fix required: isolate the crash (logcat from the crashing test, a dedicated
 single-test shard run), then re-enable the cell.
 Status: open
+
+## B-4 (2026-12-01, round-74): release signing SECRETS mismatch - the signed-release claim is blocked on user-owned secret values
+
+The v0.11.0 release run 46739907613 reached APK packaging (the r73 signing
+consumers work) and failed with `KeytoolException: Failed to read key  from
+store "...release.keystore": keystore password was incorrect` - note the
+EMPTY alias in the message. The four repo secrets (KEYSTORE_B64, KEY_ALIAS,
+KEY_PASSWORD, STORE_PASSWORD) all EXIST but at least one is wrong:
+STORE_PASSWORD does not open the decoded KEYSTORE_B64, and/or KEY_ALIAS is
+empty/does not match a PrivateKeyEntry inside it. THE SECRET VALUES ARE
+USER-OWNED - they cannot be read, verified, or fixed from the sandbox
+(secrets are write-only by design; only their NAMES are listable).
+
+Fix required (repo owner action): update the four Actions secrets so that
+`keytool -list -keystore <(echo $KEYSTORE_B64 | base64 -d) -storepass
+$STORE_PASSWORD` succeeds and lists KEY_ALIAS as a PrivateKeyEntry; KEY_PASSWORD
+must unlock that key. The r75 pipeline now PRE-VALIDATES exactly this before
+the build and fails with a named suspect (empty secret vs store-password
+mismatch vs alias-not-found) instead of a packaging stack trace.
+
+Unblocked alternatives already in place: the unsigned path (D7-documented)
+produces valid artifacts when KEYSTORE_B64 is removed entirely; the SIGNED
+claim waits for the secret fix. Re-verify by pushing any v* tag.
+Status: open
