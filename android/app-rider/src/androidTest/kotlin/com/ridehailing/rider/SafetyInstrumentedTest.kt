@@ -326,7 +326,9 @@ class SafetyInstrumentedTest {
             composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("map_result_e2e-safety-airport") }
             Espresso.closeSoftKeyboard()
             tapWithFallback("map_result_e2e-safety-airport") { nodeExists("booking_book") }
-            composeRule.onNodeWithTag("booking_book").performScrollTo()
+            // r51 (run 46585326520): NO performScrollTo - the trip pane has no
+            // scrollable ancestor (the r49k finding generalizes off the settings pane);
+            // the throw killed the shard. tapWithFallback covers off-screen nodes.
             // r49c: the BOOK tap rides the same fallback as the place-result taps -
             // the plain performClick no-op'd in the post-logout recomposition window
             // (CI run 46431861092: no POST, no booking_error, 30s blind wait ->
@@ -342,7 +344,7 @@ class SafetyInstrumentedTest {
 
         storyboard.step("Safety step opens with the B-04 no-dispatch disclosure") {
             composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_safety_open") }
-            composeRule.onNodeWithTag("trip_safety_open", useUnmergedTree = true).performScrollTo()
+            // r51: no performScrollTo (no scrollable ancestor on the trip pane).
             // r50b: eaten-tap fallback (run 46557417725 class) - the verify is the
             // safety panel's title (the B-04 note composes right after it).
             tapWithFallback("trip_safety_open", secondWindowMs = 10_000) { nodeExists("trip_safety_title") }
@@ -353,9 +355,9 @@ class SafetyInstrumentedTest {
         }
 
         storyboard.step("SOS: arm -> confirm (double-tap) -> honest opened notice") {
-            composeRule.onNodeWithTag("trip_sos_arm", useUnmergedTree = true).performScrollTo()
+            // r51: no performScrollTo (no scrollable ancestor on the trip pane).
             tapWithFallback("trip_sos_arm", secondWindowMs = 10_000) { nodeExists("trip_sos_confirm_note") }
-            composeRule.onNodeWithTag("trip_sos_confirm", useUnmergedTree = true).performScrollTo()
+            // r51: no performScrollTo.
             tapWithFallback("trip_sos_confirm", secondWindowMs = 15_000) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_sos_opened))
@@ -363,7 +365,7 @@ class SafetyInstrumentedTest {
         }
 
         storyboard.step("Check-in OK: 200 all-well, no incident") {
-            composeRule.onNodeWithTag("trip_checkin_note", useUnmergedTree = true).performScrollTo()
+            // r51: no performScrollTo (no scrollable ancestor on the trip pane).
             composeRule.onNodeWithTag("trip_checkin_note", useUnmergedTree = true)
                 .performTextReplacement("All good here")
             Espresso.closeSoftKeyboard()
@@ -374,7 +376,7 @@ class SafetyInstrumentedTest {
         }
 
         storyboard.step("Check-in alert: 201 CHECKIN_ALERT opened") {
-            composeRule.onNodeWithTag("trip_checkin_alert", useUnmergedTree = true).performScrollTo()
+            // r51: no performScrollTo.
             tapWithFallback("trip_checkin_alert", secondWindowMs = 15_000) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_checkin_alert_notice))

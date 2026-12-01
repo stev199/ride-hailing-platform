@@ -37,7 +37,7 @@ class PgSecurityEventStore(private val connect: () -> Connection) : SecurityEven
     override fun append(event: SecurityEvent): SecurityEvent = connect().use { c ->
         c.prepareStatement(
             "INSERT INTO security_event (id, type, user_id, detail, status, created_at_epoch_sec, resolved_at_epoch_sec, resolution) " +
-                "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?::uuid, ?, ?::uuid, ?, ?, ?, ?, ?)",
         ).use { ps ->
             ps.setString(1, event.id)
             ps.setString(2, event.type.name)
