@@ -63,7 +63,7 @@ function renderPage(role: string, list: SecurityEventList = LIST, fail?: FailMod
       }
       if (url.includes('/fulfill-delete')) {
         if (fail === 'not_a_delete_request') {
-          return Promise.resolve(new Response(JSON.stringify({ code: 'not_a_delete_request', message: 'not a delete request', traceId: null }), { status: 400, headers: { 'Content-Type': 'application/json' } }));
+          return Promise.resolve(new Response(JSON.stringify({ code: 'not_a_delete_request', message: 'not a delete request', traceId: null }), { status: 409, headers: { 'Content-Type': 'application/json' } }));
         }
         return Promise.resolve(new Response(JSON.stringify({ ...DELETE_REQUEST, status: 'RESOLVED', resolution: 'account_deleted', resolvedAtEpochSec: 1764201200 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
       }

@@ -133,7 +133,10 @@ class SecurityService(
      */
     fun fulfillDelete(actor: User, eventId: String): FulfillResult {
         val event = events.findById(eventId) ?: return FulfillResult.Error(404, "security_event_not_found")
-        if (event.type != SecurityEventType.DATA_DELETE_REQUEST) return FulfillResult.Error(400, "not_a_delete_request")
+        // 409, NOT 400 (ST202, run 46591227124): the event EXISTS - a wrong type is a
+        // state conflict on the addressed resource, and a schema-valid request must
+        // never draw a validation-class code (400/422 are reserved for invalid input).
+        if (event.type != SecurityEventType.DATA_DELETE_REQUEST) return FulfillResult.Error(409, "not_a_delete_request")
         if (event.status == SecurityEventStatus.RESOLVED) return FulfillResult.Error(409, "already_resolved")
         val targetId = event.userId ?: return FulfillResult.Error(404, "user_not_found")
         return when (val r = admin.deleteUser(actor, targetId)) {

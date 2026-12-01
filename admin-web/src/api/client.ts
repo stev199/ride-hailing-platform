@@ -202,8 +202,9 @@ export class ApiClient {
   /**
    * POST /v1/admin/security/events/{id}/fulfill-delete - REAL account deletion
    * (DELETED + sessions revoked + audited); the event resolves as "account_deleted".
-   * 404 security_event_not_found / 400 not_a_delete_request / 409 already_resolved /
-   * 403 self_delete_forbidden / 404 user_not_found, all verbatim.
+   * 404 security_event_not_found / 409 not_a_delete_request / already_resolved /
+   * 403 self_delete_forbidden / 404 user_not_found, all verbatim. (409, not 400,
+   * for a wrong-type event since r52e - ST202 run 46591227124.)
    */
   fulfillPrivacyDelete(id: string): Promise<SecurityEvent> {
     return this.post<SecurityEvent>(`/v1/admin/security/events/${id}/fulfill-delete`, {});

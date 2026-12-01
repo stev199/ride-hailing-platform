@@ -202,8 +202,12 @@ class SecurityServiceTest {
         graph.users.insert(superUser)
         val request = assertIs<SecurityService.RequestResult.Created>(svc.requestDelete(rider, "erase me")).event
         val exportReq = assertIs<SecurityService.RequestResult.Created>(svc.requestExport(rider, null)).event
-        // Only DATA_DELETE_REQUEST events fulfill: export request -> 400 not_a_delete_request.
-        assertEquals("not_a_delete_request", (svc.fulfillDelete(superUser, exportReq.id) as SecurityService.FulfillResult.Error).code)
+        // Only DATA_DELETE_REQUEST events fulfill: export request -> 409 not_a_delete_request
+        // (409, NOT 400 - ST202 run 46591227124: the event exists, so a wrong type is a
+        // state CONFLICT; a schema-valid request must never draw a validation-class code).
+        val wrongType = svc.fulfillDelete(superUser, exportReq.id) as SecurityService.FulfillResult.Error
+        assertEquals(409, wrongType.status)
+        assertEquals("not_a_delete_request", wrongType.code)
         assertEquals("security_event_not_found", (svc.fulfillDelete(superUser, "ghost-event") as SecurityService.FulfillResult.Error).code)
         val fulfilled = assertIs<SecurityService.FulfillResult.Deleted>(svc.fulfillDelete(superUser, request.id))
         assertEquals(UserStatus.DELETED, fulfilled.user.status)
@@ -374,6 +378,13 @@ class SecurityServiceTest {
 
         assertEquals(HttpStatusCode.BadRequest, client.postJson("/v1/privacy/export-request", """{"note":"${"x".repeat(201)}"}""", token).status)
 
+        // ST201 (run 46591227124): a PRESENT-but-non-string note is schema-invalid ->
+        // 400 invalid_body, never silently coerced to null + 201.
+        assertEquals(HttpStatusCode.BadRequest, client.postJson("/v1/privacy/export-request", """{"note":{}}""", token).status)
+        assertEquals(HttpStatusCode.BadRequest, client.postJson("/v1/privacy/delete-request", """{"note":null}""", token).status)
+        assertEquals(HttpStatusCode.BadRequest, client.postJson("/v1/privacy/export-request", """{"note":42}""", token).status)
+        assertEquals(HttpStatusCode.BadRequest, client.postJson("/v1/privacy/export-request", """["note"]""", token).status, "non-object body")
+
         val list = client.getJson("/v1/privacy/requests", token)
         assertEquals(HttpStatusCode.OK, list.status, list.bodyAsText())
         assertEquals(2, list.json()["requests"]!!.toString().split("\"type\"").size - 1, "both own requests listed")
@@ -438,6 +449,7 @@ class SecurityServiceTest {
         assertEquals(HttpStatusCode.Created, client.postJson("/v1/admin/security/doc-rechecks", """{"userId":"${graph.users.search(null, 50, 0).first { it.role == Role.RIDER && it.phone == "33650000403" }.id}","note":"docs pending"}""", opsToken).status)
         assertEquals(HttpStatusCode.BadRequest, client.postJson("/v1/admin/security/doc-rechecks", """{"userId":"00000000-0000-0000-0000-00000000dead"}""", opsToken).status)
         assertEquals(HttpStatusCode.Forbidden, client.postJson("/v1/admin/security/doc-rechecks", """{"userId":"00000000-0000-0000-0000-00000000dead"}""", supportToken).status)
+        assertEquals(HttpStatusCode.BadRequest, client.postJson("/v1/admin/security/doc-rechecks", """{"userId":"00000000-0000-0000-0000-00000000dead","note":{}}""", opsToken).status, "ST201: non-string note = invalid_body, never coerced")
     }
 
     @Test
@@ -450,6 +462,15 @@ class SecurityServiceTest {
         val req = client.postJson("/v1/privacy/delete-request", "", riderToken)
         val eventId = req.json()["id"]!!.jsonPrimitive.content
         assertEquals(HttpStatusCode.Forbidden, client.postJson("/v1/admin/security/events/$eventId/fulfill-delete", "", riderToken).status)
+
+        // ST202 (run 46591227124): any OTHER event type is a state conflict on the
+        // addressed event -> 409 not_a_delete_request (400 is reserved for invalid input).
+        val exportReq = client.postJson("/v1/privacy/export-request", "", riderToken)
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.postJson("/v1/admin/security/events/${exportReq.json()["id"]!!.jsonPrimitive.content}/fulfill-delete", "", superToken).status,
+        )
+
         val fulfilled = client.postJson("/v1/admin/security/events/$eventId/fulfill-delete", "", superToken)
         assertEquals(HttpStatusCode.OK, fulfilled.status, fulfilled.bodyAsText())
         assertEquals("account_deleted", fulfilled.json()["resolution"]!!.jsonPrimitive.content)

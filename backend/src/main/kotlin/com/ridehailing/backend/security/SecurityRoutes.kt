@@ -24,9 +24,12 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * Rider privacy center (hard constraint 8, self-service):
  * - POST /v1/privacy/export-request {note?} -> 201 SecurityEventDto
- *   (DATA_EXPORT_REQUEST, OPEN); 400 note_too_long.
+ *   (DATA_EXPORT_REQUEST, OPEN); 400 note_too_long; a PRESENT-but-non-string
+ *   note = 400 invalid_body (Schemathesis ST201, run 46591227124: the old
+ *   decoder silently coerced {"note":{}} to null and answered 201).
  * - POST /v1/privacy/delete-request {note?} -> 201 (DATA_DELETE_REQUEST); 400
- *   note_too_long. Fulfillment is admin-side (below) - the request queues first.
+ *   note_too_long / invalid_body (same strictness). Fulfillment is admin-side
+ *   (below) - the request queues first.
  * - GET /v1/privacy/requests -> the caller's OWN privacy requests (newest first).
  *
  * Admin queue (RBAC: SECURITY_READ/SECURITY_WRITE -> super+ops, Rbac.kt decision):
@@ -38,7 +41,11 @@ import kotlinx.serialization.json.JsonPrimitive
  *   resolution_required / resolution_too_long; 409 already_resolved.
  * - POST /v1/admin/security/events/{id}/fulfill-delete -> 200 (REAL account
  *   deletion: DELETED + sessions revoked + audited); 404 security_event_not_found /
- *   400 not_a_delete_request / 409 already_resolved / 403 self_delete_forbidden /
+ *   409 not_a_delete_request / already_resolved - 409, NOT 400: both are state
+ *   conflicts on the ADDRESSED event, and a schema-valid request must never draw
+ *   a validation-class code (Schemathesis ST202, run 46591227124: the fuzzing
+ *   phase reused a coverage-phase DOC_RECHECK id and the 400 - though declared -
+ *   is reserved for schema-INVALID input) / 403 self_delete_forbidden /
  *   404 user_not_found.
  * - POST /v1/admin/security/doc-rechecks {userId, note?} -> 201 (DOC_RECHECK
  *   queue row); 400 user_not_found / note_too_long. The re-review itself stays
@@ -73,17 +80,25 @@ data class AdminSecurityEventListDto(
 @Serializable
 data class PrivacyRequestListDto(val requests: List<SecurityEventDto>, val limit: Int, val offset: Int)
 
-/** {note?: string} - absent body / empty object fine. */
-private suspend fun ApplicationCall.decodeNote(): String? {
+/** Strict optional-note body: absent body / empty object fine; a PRESENT
+ *  but non-string note is schema-invalid and MUST be rejected 400 invalid_body,
+ *  never coerced to null (Schemathesis ST201 - the schema says {type: string}). */
+private sealed interface NoteBody {
+    data class Ok(val note: String?) : NoteBody
+    data object Invalid : NoteBody
+}
+
+private suspend fun ApplicationCall.decodeNote(): NoteBody {
     val raw = receiveText()
-    if (raw.isBlank()) return null
+    if (raw.isBlank()) return NoteBody.Ok(null)
     val obj = try {
         Json.parseToJsonElement(raw)
     } catch (_: Exception) {
-        return null
+        return NoteBody.Invalid
     }
-    if (obj !is JsonObject) return null
-    return (obj["note"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    if (obj !is JsonObject) return NoteBody.Invalid
+    val el = obj["note"] ?: return NoteBody.Ok(null)
+    return if (el is JsonPrimitive && el.isString) NoteBody.Ok(el.content) else NoteBody.Invalid
 }
 
 /** {resolution: string REQUIRED} (AdminReportRoutes/SafetyRoutes pattern). */
@@ -99,18 +114,24 @@ private suspend fun ApplicationCall.decodeResolution(): String? {
     return (obj["resolution"] as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
 
-private suspend fun ApplicationCall.decodeDocRecheck(): Pair<String, String?>? {
+private sealed interface DocRecheckBody {
+    data class Ok(val userId: String, val note: String?) : DocRecheckBody
+    data object Invalid : DocRecheckBody
+}
+
+private suspend fun ApplicationCall.decodeDocRecheck(): DocRecheckBody {
     val raw = receiveText()
-    if (raw.isBlank()) return null
+    if (raw.isBlank()) return DocRecheckBody.Invalid
     val obj = try {
         Json.parseToJsonElement(raw)
     } catch (_: Exception) {
-        return null
+        return DocRecheckBody.Invalid
     }
-    if (obj !is JsonObject) return null
-    val userId = (obj["userId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
-    val note = (obj["note"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-    return userId to note
+    if (obj !is JsonObject) return DocRecheckBody.Invalid
+    val userId = (obj["userId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return DocRecheckBody.Invalid
+    val noteEl = obj["note"] ?: return DocRecheckBody.Ok(userId, null)
+    val note = if (noteEl is JsonPrimitive && noteEl.isString) noteEl.content else return DocRecheckBody.Invalid
+    return DocRecheckBody.Ok(userId, note)
 }
 
 /** Rider privacy center (hard constraint 8). */
@@ -118,21 +139,31 @@ fun Route.privacyRoutes(service: AuthService, security: SecurityService) {
     route("/v1/privacy") {
         post("/export-request") {
             call.withUser(service) { user ->
-                when (val r = security.requestExport(user, call.decodeNote())) {
-                    is SecurityService.RequestResult.Created ->
-                        call.respond(HttpStatusCode.Created, r.event.toDto())
-                    is SecurityService.RequestResult.Error ->
-                        call.respond(HttpStatusCode.fromValue(r.status), err(r.code, "Privacy request refused: ${r.code}"))
+                when (val body = call.decodeNote()) {
+                    is NoteBody.Invalid ->
+                        call.respond(HttpStatusCode.BadRequest, err("invalid_body", "note must be a string when present"))
+                    is NoteBody.Ok ->
+                        when (val r = security.requestExport(user, body.note)) {
+                            is SecurityService.RequestResult.Created ->
+                                call.respond(HttpStatusCode.Created, r.event.toDto())
+                            is SecurityService.RequestResult.Error ->
+                                call.respond(HttpStatusCode.fromValue(r.status), err(r.code, "Privacy request refused: ${r.code}"))
+                        }
                 }
             }
         }
         post("/delete-request") {
             call.withUser(service) { user ->
-                when (val r = security.requestDelete(user, call.decodeNote())) {
-                    is SecurityService.RequestResult.Created ->
-                        call.respond(HttpStatusCode.Created, r.event.toDto())
-                    is SecurityService.RequestResult.Error ->
-                        call.respond(HttpStatusCode.fromValue(r.status), err(r.code, "Privacy request refused: ${r.code}"))
+                when (val body = call.decodeNote()) {
+                    is NoteBody.Invalid ->
+                        call.respond(HttpStatusCode.BadRequest, err("invalid_body", "note must be a string when present"))
+                    is NoteBody.Ok ->
+                        when (val r = security.requestDelete(user, body.note)) {
+                            is SecurityService.RequestResult.Created ->
+                                call.respond(HttpStatusCode.Created, r.event.toDto())
+                            is SecurityService.RequestResult.Error ->
+                                call.respond(HttpStatusCode.fromValue(r.status), err(r.code, "Privacy request refused: ${r.code}"))
+                        }
                 }
             }
         }
@@ -248,14 +279,16 @@ fun Route.adminSecurityRoutes(service: AuthService, security: SecurityService) {
     }
     post("/v1/admin/security/doc-rechecks") {
         call.withPermission(service, Perm.SECURITY_WRITE) { _ ->
-            val body = call.decodeDocRecheck() ?: run {
+            val body = call.decodeDocRecheck()
+            if (body is DocRecheckBody.Invalid) {
                 call.respond(
                     HttpStatusCode.BadRequest,
-                    err("invalid_body", "userId is required and must be a string"),
+                    err("invalid_body", "userId is required and must be a string; note must be a string when present"),
                 )
                 return@withPermission
             }
-            when (val r = security.createDocRecheck(body.first, body.second)) {
+            body as DocRecheckBody.Ok
+            when (val r = security.createDocRecheck(body.userId, body.note)) {
                 is SecurityService.AdminResult.Updated ->
                     call.respond(HttpStatusCode.Created, r.event.toDto())
                 is SecurityService.AdminResult.Error ->

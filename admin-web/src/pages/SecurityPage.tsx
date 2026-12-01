@@ -24,7 +24,7 @@ import { ForbiddenPerm } from './UsersPage';
  *   POST /{id}/fulfill-delete is a REAL account deletion (DELETED + every
  *   session revoked + audited) - double-confirmed client-side (this is the one
  *   destructive button on the page); the event resolves as "account_deleted".
- *   400 not_a_delete_request / 403 self_delete_forbidden / 404 user_not_found /
+ *   409 not_a_delete_request / 403 self_delete_forbidden / 404 user_not_found /
  *   409 already_resolved, verbatim.
  * - Doc re-check creation (SECURITY_WRITE): POST /v1/admin/security/doc-rechecks
  *   {userId, note?} - queues a DOC_RECHECK follow-up; the re-review itself stays
