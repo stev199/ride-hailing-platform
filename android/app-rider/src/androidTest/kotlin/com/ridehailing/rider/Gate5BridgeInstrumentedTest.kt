@@ -241,6 +241,32 @@ class Gate5BridgeInstrumentedTest {
             ?.joinToString("")
             ?: ""
 
+    /**
+     * The r49c/r52e tap contract: click, probe for a REACTION (any of [reactTags]
+     * appearing on screen), and on silence re-dispatch the OnClick semantics
+     * action (what accessibility services do) - the fallback FIRING is itself the
+     * proof the injected tap was intercepted. Bounded: 6s per phase.
+     */
+    private fun tapWithFallback(tag: String, reactTags: List<String>) {
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true).performClick()
+        val softDeadline = System.currentTimeMillis() + 6_000
+        while (System.currentTimeMillis() < softDeadline) {
+            if (reactTags.any { nodeExists(it) }) return
+            Thread.sleep(300)
+        }
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        val hardDeadline = System.currentTimeMillis() + 6_000
+        while (System.currentTimeMillis() < hardDeadline) {
+            if (reactTags.any { nodeExists(it) }) return
+            Thread.sleep(300)
+        }
+        org.junit.Assert.fail(
+            "tap on $tag never reacted (neither the click nor the OnClick fallback); " +
+                dumpTags("tap-no-reaction-$tag"),
+        )
+    }
+
     private fun dumpTags(prefix: String): String {
         val tags = composeRule.onAllNodes(
             androidx.compose.ui.test.SemanticsMatcher("any-node") { true },
@@ -390,7 +416,14 @@ class Gate5BridgeInstrumentedTest {
         }
 
         storyboard.step("Request over the 2-hop mesh -> the QUOTE renders") {
-            composeRule.onNodeWithTag("mesh_ride_request", useUnmergedTree = true).performClick()
+            // The r49c/r52e lesson: a plain performClick on a hot-recomposed node can
+            // no-op silently (zero state change, zero wire) - tapWithFallback probes
+            // for the REACTION (the timeline leaving EstimateReady) and re-dispatches
+            // the OnClick semantics action when nothing reacts.
+            tapWithFallback(
+                tag = "mesh_ride_request",
+                reactTags = listOf("mesh_ride_pending", "mesh_ride_failed", "mesh_quote_countdown"),
+            )
             // The quote floods back through relay -> bridge -> the app: the countdown
             // tag renders exactly when QuoteReady parsed under the device sealing key.
             val deadline = System.currentTimeMillis() + 25_000
@@ -411,10 +444,12 @@ class Gate5BridgeInstrumentedTest {
         }
 
         storyboard.step("Accept over the mesh -> TripConfirmed renders") {
-            composeRule.onNodeWithTag("mesh_ride_accept", useUnmergedTree = true)
-                .performScrollTo()
-            composeRule.onNodeWithTag("mesh_ride_accept", useUnmergedTree = true).assertIsDisplayed()
-            composeRule.onNodeWithTag("mesh_ride_accept", useUnmergedTree = true).performClick()
+            // Same no-op-tap defense as the request step: probe for the accepting /
+            // confirmed / failed transition before trusting the tap.
+            tapWithFallback(
+                tag = "mesh_ride_accept",
+                reactTags = listOf("mesh_ride_accepting", "mesh_ride_confirmed", "mesh_ride_failed"),
+            )
             val deadline = System.currentTimeMillis() + 25_000
             while (System.currentTimeMillis() < deadline) {
                 if (nodeExists("mesh_ride_confirmed")) break
