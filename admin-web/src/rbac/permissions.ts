@@ -38,6 +38,8 @@ export enum Perm {
   SUPPORT_READ = 'SUPPORT_READ',
   /** P8-7: reply to/resolve a support ticket (audited) - mirror of Rbac.kt SUPPORT_WRITE. */
   SUPPORT_WRITE = 'SUPPORT_WRITE',
+  /** P9-3: read the admin analytics summary - mirror of Rbac.kt ANALYTICS_READ. */
+  ANALYTICS_READ = 'ANALYTICS_READ',
 }
 
 export const ALL_PERMS: Perm[] = [
@@ -63,6 +65,7 @@ export const ALL_PERMS: Perm[] = [
   Perm.SAFETY_WRITE,
   Perm.SUPPORT_READ,
   Perm.SUPPORT_WRITE,
+  Perm.ANALYTICS_READ,
 ];
 
 const READ_ONLY: Perm[] = [
@@ -73,6 +76,7 @@ const READ_ONLY: Perm[] = [
   Perm.MONEY_READ,
   Perm.TRIPS_READ,
   Perm.VERIFICATION_READ,
+  Perm.ANALYTICS_READ,
 ];
 
 /** Byte-for-byte mirror of Rbac.kt BY_ROLE (see fixture test). */
@@ -102,6 +106,7 @@ export const PERMISSIONS_BY_ROLE: Record<Role, Perm[]> = {
     Perm.SAFETY_WRITE,
     Perm.SUPPORT_READ,
     Perm.SUPPORT_WRITE,
+    Perm.ANALYTICS_READ,
   ],
   ADMIN_SUPPORT: [
     Perm.USERS_READ,
@@ -126,6 +131,7 @@ export const PERMISSIONS_BY_ROLE: Record<Role, Perm[]> = {
     Perm.MONEY_WRITE,
     Perm.TRIPS_READ,
     Perm.VERIFICATION_READ,
+    Perm.ANALYTICS_READ,
   ],
   ADMIN_VERIFIER: [
     Perm.USERS_READ,

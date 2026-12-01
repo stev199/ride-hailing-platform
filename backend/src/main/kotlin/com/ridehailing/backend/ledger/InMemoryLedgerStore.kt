@@ -89,6 +89,18 @@ class InMemoryLedgerStore(private val nowEpochSec: () -> Long = { System.current
     /** Test/audit helper: walletId -> balance for EVERY wallet (closed-system sum). */
     fun snapshotBalances(): Map<String, Long> = wallets.mapValues { it.value.balanceMinor }
 
+    /**
+     * P9-3 analytics read accessors (defensive copies, no ordering contract): the
+     * in-memory AnalyticsStore joins transactions+entries+wallets in Kotlin the same
+     * way the V20 platform-revenue view joins them in SQL (credits into the platform
+     * wallet grouped by ref_type). Read-only - the ledger stays immutable elsewhere.
+     */
+    fun snapshotTransactions(): List<LedgerTransaction> = transactions.values.toList()
+
+    fun snapshotEntries(): List<LedgerEntry> = entries.values.toList()
+
+    fun snapshotWallets(): List<Wallet> = wallets.values.toList()
+
     override fun historyFor(walletId: String, limit: Int, offset: Int): List<LedgerHistoryItem> {
         val newestFirst = entries.values
             .filter { it.walletId == walletId }

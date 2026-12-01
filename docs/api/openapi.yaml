@@ -2660,6 +2660,34 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/admin/analytics/summary:
+    get:
+      operationId: getAnalyticsSummary
+      description: >-
+        P9-3 admin analytics (spec admin §analytics). RBAC ANALYTICS_READ
+        (super+ops+finance+readonly, Rbac.kt - support/verifier are 403 by
+        design). Rolling window of the last N days (1..90, default 7; 400
+        invalid_window outside). Day/week buckets are UTC. Revenue = CREDIT
+        legs into the platform fee wallet grouped by ledger ref_type
+        (commission, cancel fees, refunds, admin credits - tips are
+        commission-free rider->driver legs and honestly absent). No paid
+        services (self-hosted only).
+      summary: The platform analytics summary
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 90 } }
+      responses:
+        "200":
+          description: The summary over the window
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsSummary"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/verification:
     post:
       operationId: submitVerification
@@ -4575,6 +4603,69 @@ components:
             $ref: "#/components/schemas/SafetyIncident"
         limit: { type: integer, minimum: 1, maximum: 500 }
         offset: { type: integer, minimum: 0 }
+    AnalyticsSummary:
+      type: object
+      description: P9-3 platform analytics over a rolling window (UTC day/week buckets).
+      required: [days, generatedAtEpochSec, ridesDaily, ridesWeekly, statusRates, revenueByRefType, activeRiders, activeDrivers, ridesPerDriver]
+      properties:
+        days: { type: integer, minimum: 1, maximum: 90 }
+        generatedAtEpochSec: { type: integer, format: int64 }
+        ridesDaily:
+          type: array
+          items:
+            $ref: "#/components/schemas/RidesDailyRow"
+        ridesWeekly:
+          type: array
+          items:
+            $ref: "#/components/schemas/RidesWeeklyRow"
+        statusRates:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusRateRow"
+        revenueByRefType:
+          type: array
+          items:
+            $ref: "#/components/schemas/RevenueRow"
+        activeRiders: { type: integer, minimum: 0 }
+        activeDrivers: { type: integer, minimum: 0 }
+        ridesPerDriver:
+          type: array
+          items:
+            $ref: "#/components/schemas/DriverRidesRow"
+    RidesDailyRow:
+      type: object
+      required: [day, rides, completed, cancelled]
+      properties:
+        day: { type: string, description: UTC day key (YYYY-MM-DD) }
+        rides: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0 }
+        cancelled: { type: integer, minimum: 0, description: CANCELLED_BY_RIDER/DRIVER/ADMIN/TIMEOUT + EXPIRED collapse }
+    RidesWeeklyRow:
+      type: object
+      required: [week, rides]
+      properties:
+        week: { type: string, description: ISO week key (YYYY-Www), UTC }
+        rides: { type: integer, minimum: 0 }
+    StatusRateRow:
+      type: object
+      required: [status, count, rate]
+      properties:
+        status: { type: string }
+        count: { type: integer, minimum: 0 }
+        rate: { type: number, minimum: 0, maximum: 1, description: count / total rides in the window, 3 decimals }
+    RevenueRow:
+      type: object
+      required: [refType, creditedMinor, transactions]
+      properties:
+        refType: { type: string, description: ledger_transaction.ref_type (ride.completed, ride.cancelled, ride.refunded, admin_credit, ...) }
+        creditedMinor: { type: integer, format: int64, minimum: 0 }
+        transactions: { type: integer, minimum: 0 }
+    DriverRidesRow:
+      type: object
+      required: [driverId, rides]
+      properties:
+        driverId: { type: string, format: uuid }
+        rides: { type: integer, minimum: 0 }
     SupportTicket:
       type: object
       description: >-

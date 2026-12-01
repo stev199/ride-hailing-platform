@@ -40,6 +40,7 @@ import com.ridehailing.backend.rides.ratingRoutes
 import com.ridehailing.backend.rides.chatRoutes
 import com.ridehailing.backend.rides.safetyRoutes
 import com.ridehailing.backend.rides.adminSafetyRoutes
+import com.ridehailing.backend.analytics.adminAnalyticsRoutes
 import com.ridehailing.backend.support.supportRoutes
 import com.ridehailing.backend.support.adminSupportRoutes
 import com.ridehailing.backend.notifications.notificationRoutes
@@ -244,6 +245,10 @@ internal fun allowFor(path: String): String = when {
     path == "/v1/notifications/preferences" -> "GET, PUT"
     path == "/v1/notifications" -> "GET"
     path.startsWith("/v1/notifications/") && path.endsWith("/read") -> "POST"
+    // P9-3 analytics (GET-only summary; unknown /v1/admin/analytics/* shapes stay GET
+    // so a future sub-resource cannot silently inherit a POST allowance - ST205).
+    path == "/v1/admin/analytics/summary" -> "GET"
+    path.startsWith("/v1/admin/analytics") -> "GET"
     else -> "GET, POST"
 }
 
@@ -308,6 +313,14 @@ class AuthGraph(
     val notificationStore: com.ridehailing.backend.notifications.NotificationStore =
         com.ridehailing.backend.notifications.InMemoryNotificationStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
+    // P9-3 analytics (in-memory default, PG in defaultGraph): the default port wraps
+    // the SAME in-memory ride/ledger instances (the casts hold on the default path -
+    // defaultGraph replaces the store wholesale on the PG path).
+    val analyticsStore: com.ridehailing.backend.analytics.AnalyticsStore =
+        com.ridehailing.backend.analytics.InMemoryAnalyticsStore(
+            rides = rideStore as com.ridehailing.backend.rides.InMemoryRideStore,
+            ledger = ledger as com.ridehailing.backend.ledger.InMemoryLedgerStore,
+        ),
 ) {
     private val recorder = AuthService.EventChainRecorder { type, payload -> eventChain.append(type, payload) }
 
@@ -411,6 +424,9 @@ class AuthGraph(
         store = notificationStore,
         eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
+
+    /** P9-3 analytics: windowed platform aggregates over the V20 views (PG) / in-memory facts. */
+    val analyticsService = com.ridehailing.backend.analytics.AnalyticsService(analyticsStore)
 
     init {
         // P9-1: ride the event chain - every audited event (ride transitions, ticket
@@ -516,6 +532,7 @@ fun defaultGraph(): AuthGraph {
         safetyStore = com.ridehailing.backend.db.PgSafetyStore(connect),
         supportStore = com.ridehailing.backend.db.PgSupportStore(connect),
         notificationStore = com.ridehailing.backend.db.PgNotificationStore(connect),
+        analyticsStore = com.ridehailing.backend.db.PgAnalyticsStore(connect),
     )
 }
 
@@ -640,6 +657,8 @@ fun Application.module(
         // P9-1 notifications: inbox + read receipts + preference center + live WS.
         notificationRoutes(auth.service, auth.notificationService)
         notificationWsRoutes(auth.service, auth.notificationService, java.time.Clock.systemUTC())
+        // P9-3 analytics: the admin summary (ANALYTICS_READ, V20 views on PG).
+        adminAnalyticsRoutes(auth.service, auth.analyticsService)
         if (testProfile) testRoutes(eventChain, configBundle, auth.devInbox)
         // Catch-all (registered LAST - earlier routes win at equal resolution quality):
         // Ktor answers 404 for a KNOWN path hit with an undeclared method, but the

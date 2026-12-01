@@ -36,6 +36,14 @@ import com.ridehailing.backend.auth.Role
  * ADMIN_SUPER. Finance/Verifier/Read-only do NOT see the inbox. rbac-fixture
  * pins the matrix (20->22 perms) and must be re-pinned with the admin
  * SupportPage work.
+ *
+ * P9-3 RBAC choice (same decision style): analytics is a platform-health
+ * surface (spec admin §analytics) - revenue belongs to FINANCE, trip rates to
+ * OPS, and READ-ONLY observes everything - so ANALYTICS_READ goes to
+ * ADMIN_SUPER, ADMIN_OPS, ADMIN_FINANCE and ADMIN_READONLY. SUPPORT (the
+ * ticket queue is not a metrics surface) and VERIFIER (documents only) do NOT
+ * see it. rbac-fixture pins the matrix (22->23 perms) and must be re-pinned
+ * with the admin AnalyticsPage work.
  */
 enum class Perm {
     /** List/search/view any user. */
@@ -82,13 +90,15 @@ enum class Perm {
     SUPPORT_READ,
     /** P8-7: reply to/resolve a support ticket (audited). */
     SUPPORT_WRITE,
+    /** P9-3: read the admin analytics summary (rides/revenue/rates/utilization). */
+    ANALYTICS_READ,
 }
 
 object Rbac {
 
     private val READ_ONLY = setOf(
         Perm.USERS_READ, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.MESH_READ, Perm.MONEY_READ,
-        Perm.TRIPS_READ, Perm.VERIFICATION_READ,
+        Perm.TRIPS_READ, Perm.VERIFICATION_READ, Perm.ANALYTICS_READ,
     )
 
     private val BY_ROLE: Map<Role, Set<Perm>> = mapOf(
@@ -102,6 +112,7 @@ object Rbac {
             Perm.MESH_READ, Perm.MESH_ADMIN, Perm.MONEY_READ, Perm.TRIPS_READ, Perm.TRIPS_WRITE,
             Perm.VERIFICATION_READ, Perm.VERIFICATION_WRITE, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
             Perm.SAFETY_READ, Perm.SAFETY_WRITE, Perm.SUPPORT_READ, Perm.SUPPORT_WRITE,
+            Perm.ANALYTICS_READ,
         ),
         Role.ADMIN_SUPPORT to setOf(
             Perm.USERS_READ, Perm.USERS_RESET_PASSWORD, Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ,
@@ -110,7 +121,7 @@ object Rbac {
         ),
         Role.ADMIN_FINANCE to setOf(
             Perm.USERS_READ, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.MONEY_READ, Perm.MONEY_WRITE,
-            Perm.TRIPS_READ, Perm.VERIFICATION_READ,
+            Perm.TRIPS_READ, Perm.VERIFICATION_READ, Perm.ANALYTICS_READ,
         ),
         Role.ADMIN_VERIFIER to setOf(
             Perm.USERS_READ, Perm.AUDIT_READ, Perm.CONFIG_READ, Perm.TRIPS_READ,
