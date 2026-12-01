@@ -19,7 +19,10 @@ repositories {
 val ktorVersion = "2.3.12"
 
 dependencies {
-    implementation("io.ktor:ktor-server-core-jvm:$ktorVersion")
+    // Part C Stage 5: the REAL mesh-core protocol (includeBuild substitution in
+// settings.gradle.kts keeps this on fresh sources - no mavenLocal dance).
+implementation("com.ridehailing:mesh-core:0.1.0")
+implementation("io.ktor:ktor-server-core-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-netty-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-content-negotiation-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-status-pages-jvm:$ktorVersion")

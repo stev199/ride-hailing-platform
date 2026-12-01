@@ -41,6 +41,8 @@ import com.ridehailing.backend.rides.rideRoutes
 import com.ridehailing.backend.rides.ratingRoutes
 import com.ridehailing.backend.rides.chatRoutes
 import com.ridehailing.backend.rides.safetyRoutes
+import com.ridehailing.backend.mesh.adminMeshRoutes
+import com.ridehailing.backend.mesh.meshGatewayRoutes
 import com.ridehailing.backend.rides.adminSafetyRoutes
 import com.ridehailing.backend.analytics.adminAnalyticsRoutes
 import com.ridehailing.backend.support.supportRoutes
@@ -351,6 +353,14 @@ class AuthGraph(
             rides = rideStore as com.ridehailing.backend.rides.InMemoryRideStore,
             ledger = ledger as com.ridehailing.backend.ledger.InMemoryLedgerStore,
         ),
+    // Part C Stage 5: mesh gateway registry + admin tables (in-memory default,
+    // PG in defaultGraph - CI double-verifies like every other store).
+    val meshKeyStore: com.ridehailing.backend.mesh.MeshOriginKeyStore =
+        com.ridehailing.backend.mesh.InMemoryMeshOriginKeyStore(),
+    val meshCallStore: com.ridehailing.backend.mesh.MeshGatewayCallStore =
+        com.ridehailing.backend.mesh.InMemoryMeshGatewayCallStore(),
+    val meshIdentity: com.ridehailing.backend.mesh.MeshBackendIdentity =
+        com.ridehailing.backend.mesh.MeshBackendIdentity(),
 ) {
     private val recorder = AuthService.EventChainRecorder { type, payload -> eventChain.append(type, payload) }
 
@@ -460,6 +470,16 @@ class AuthGraph(
 
     /** P9-5 ride receipt (COMPLETED-only, participant-only, hand-assembled PDF). */
     val receiptService = com.ridehailing.backend.rides.ReceiptService(rides = rideStore)
+
+    /** Part C Stage 5: the backend mesh-gateway (signature/epoch/replay + decrypt + trip + QUOTE). */
+    val meshGatewayService = com.ridehailing.backend.mesh.MeshGatewayService(
+        keys = meshKeyStore,
+        calls = meshCallStore,
+        rideService = rideService,
+        users = users,
+        identity = meshIdentity,
+        clock = java.time.Clock.systemUTC(),
+    )
 
     /** P9-4 security center: auth-side detection (NEW_DEVICE/NEW_IP/spike). */
     val securityCenter = com.ridehailing.backend.security.SecurityCenter(
@@ -582,6 +602,8 @@ fun defaultGraph(): AuthGraph {
         analyticsStore = com.ridehailing.backend.db.PgAnalyticsStore(connect),
         securityEventStore = com.ridehailing.backend.db.PgSecurityEventStore(connect),
         securitySightingStore = com.ridehailing.backend.db.PgSecuritySightingStore(connect),
+        meshKeyStore = com.ridehailing.backend.db.PgMeshOriginKeyStore(connect),
+        meshCallStore = com.ridehailing.backend.db.PgMeshGatewayCallStore(connect),
     )
 }
 
@@ -692,6 +714,8 @@ fun Application.module(
         driverRoutes(auth.service, auth.rideService, auth.rideStore)
         adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService, auth.chatService)
         adminLiveRoutes(auth.service, auth.rideService, auth.rideStore)
+        meshGatewayRoutes(auth.service, auth.meshGatewayService, auth.meshIdentity, auth.meshKeyStore, auth.eventChain)
+        adminMeshRoutes(auth.service, auth.meshCallStore, auth.meshKeyStore, auth.eventChain)
         verificationRoutes(auth.service, auth.verification)
         walletRoutes(auth.service, auth.walletService)
         walletConfigRoutes(auth.service, auth.config)

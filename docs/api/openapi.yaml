@@ -3197,6 +3197,169 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/mesh/gateway:
+    post:
+      operationId: meshGatewayForward
+      description: >-
+        Part C Stage 5: the HTTPS leg of the gateway contract (mesh-core GatewayLink).
+        The gateway (an app with internet) forwards a rider envelope OPAQUELY - original
+        signature intact, payload still sealed to the backend mesh key. The backend
+        verifies the origin signature against the REGISTERED mesh key (POST /v1/mesh/keys),
+        the key epoch and the replay cache, opens the sealed payload, creates a NORMAL
+        trip through the same internal service as the online path, and returns the
+        authoritative QUOTE envelope (backend-signed, sealed to the rider's sealing key).
+        A gateway never decrypts payloads and never learns identity. Rejections are 422
+        with the reason (replay | signature_or_key_invalid | undecryptable_payload |
+        owner_mismatch | not_a_ride_request | bad_gateway_wrapper | stale_request |
+        unknown_rider | upstream ride errors verbatim).
+      summary: Forward a mesh envelope (gateway HTTPS leg)
+      tags: [mesh]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeshGatewayRequest"
+      responses:
+        "200":
+          description: The QUOTE envelope to re-inject verbatim (status ok)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeshGatewayResponse"
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422":
+          description: Rejected - nothing is injected into the mesh
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeshGatewayResponse"
+  /v1/mesh/keys:
+    post:
+      operationId: meshRegisterOriginKey
+      description: >-
+        Register/rotate the caller's mesh origin keys while ONLINE: the Ed25519 signing
+        key (origin signatures) + the X25519 sealing key (the seal target for responses).
+        Registering a newer epoch revokes every older one for the owner. Audited
+        (mesh_key_registered).
+      summary: Register or rotate the caller's mesh origin keys
+      tags: [mesh]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeshKeyRegisterRequest"
+      responses:
+        "200":
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeshKeyRegisterResponse"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /v1/mesh/keys/backend:
+    get:
+      operationId: meshBackendKeys
+      description: >-
+        The backend's mesh public keys: Ed25519 signing (apps verify the QUOTE
+        envelope's origin signature) + X25519 sealing (apps seal ride requests to it).
+        Public - the apps need it before any authenticated call. The signed config
+        bundle carries these keys in a later slice.
+      summary: The backend mesh public keys
+      tags: [mesh]
+      responses:
+        "200":
+          description: The backend mesh public keys (32-byte hex each)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeshBackendKeys"
+  /v1/admin/mesh/gateway-calls:
+    get:
+      operationId: adminMeshGatewayCalls
+      description: >-
+        The admin-only mesh tables (spec Stage 5): one row per accepted gateway call -
+        origin channel (mesh:direct | mesh:gateway_relay), gateway id, hop count, the
+        breadcrumb path, and the ride it created. MESH_READ (super+ops+readonly);
+        driver tokens are 403 BY THE RBAC MATRIX (driver blindness).
+      summary: List mesh gateway calls (admin-only)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 25 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: The gateway calls, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeshGatewayCallList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/admin/mesh/gateway-calls/{id}:
+    get:
+      operationId: adminMeshGatewayCall
+      description: One gateway call by id (MESH_READ). 404 gateway_call_not_found.
+      summary: One mesh gateway call (admin-only)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The gateway call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeshGatewayCall"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/admin/mesh/keys/{ownerId}/revoke:
+    post:
+      operationId: adminMeshRevokeKey
+      description: >-
+        Revoke every active mesh origin key of an owner (MESH_ADMIN, audited
+        mesh_key_revoked). Subsequent gateway envelopes signed by those keys are
+        rejected with signature_or_key_invalid. 404 mesh_key_not_found when the
+        owner never registered.
+      summary: Revoke a mesh origin key (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ownerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeshRevokeResponse"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     bearerAuth:
@@ -3859,6 +4022,68 @@ components:
           maxItems: 16
           items: { type: string, minLength: 1, maxLength: 64 }
           description: Document NAMES in the declared set (images/encrypted storage = S-03, not in v1)
+    MeshGatewayRequest:
+      type: object
+      required: [gatewayId, envelope]
+      properties:
+        gatewayId: { type: string, description: "8-byte hex gateway identity (accounting only)" }
+        envelope: { type: string, description: "base64 of the full mesh envelope bytes, forwarded opaquely" }
+    MeshGatewayResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, rejected] }
+        quote: { type: string, description: "base64 QUOTE envelope bytes to re-inject verbatim (ok only)" }
+        error: { type: string, description: "rejection reason verbatim (rejected only)" }
+    MeshKeyRegisterRequest:
+      type: object
+      required: [signingKey, sealingKey, epoch]
+      properties:
+        signingKey: { type: string, description: "Ed25519 public key, raw 32-byte hex" }
+        sealingKey: { type: string, description: "X25519 public key, raw 32-byte hex" }
+        epoch: { type: integer, minimum: 0, maximum: 2147483647 }
+    MeshKeyRegisterResponse:
+      type: object
+      required: [status, epoch]
+      properties:
+        status: { type: string, enum: [registered] }
+        epoch: { type: integer }
+    MeshBackendKeys:
+      type: object
+      required: [signingKey, sealingKey]
+      properties:
+        signingKey: { type: string, description: "backend Ed25519 public key, raw 32-byte hex" }
+        sealingKey: { type: string, description: "backend X25519 public key, raw 32-byte hex" }
+    MeshGatewayCall:
+      type: object
+      required: [id, msgId, originChannel, gatewayId, hopCount, path, retries, failovers, createdAtEpochSec]
+      properties:
+        id: { type: string, format: uuid }
+        msgId: { type: string, description: "mesh msgId hex (durable replay guard)" }
+        originChannel: { type: string, enum: [mesh:direct, mesh:gateway_relay] }
+        gatewayId: { type: string }
+        hopCount: { type: integer, minimum: 0 }
+        path:
+          type: array
+          items: { type: string, description: "breadcrumb hop-hash hex, ordered" }
+        retries: { type: integer }
+        failovers: { type: integer }
+        rideId: { type: string, format: uuid, nullable: true }
+        createdAtEpochSec: { type: integer }
+    MeshGatewayCallList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeshGatewayCall"
+    MeshRevokeResponse:
+      type: object
+      required: [status, ownerId]
+      properties:
+        status: { type: string, enum: [revoked] }
+        ownerId: { type: string, format: uuid }
     VerificationRejectRequest:
       type: object
       required: [reason]

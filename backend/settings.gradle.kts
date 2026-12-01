@@ -18,3 +18,13 @@ pluginManagement {
     }
 }
 rootProject.name = "backend"
+
+// Part C Stage 5: the backend mesh-gateway uses the REAL mesh-core protocol
+// (Codec/Crypto/Validator/GatewayRelay) as a source-included build - always
+// fresh sources, no mavenLocal ordering (D78's rejection was AGP-specific;
+// the backend is pure JVM so includeBuild is safe here).
+includeBuild("../mesh-core") {
+    dependencySubstitution {
+        substitute(module("com.ridehailing:mesh-core")).using(project(":"))
+    }
+}

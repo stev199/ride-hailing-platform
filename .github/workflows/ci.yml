@@ -287,6 +287,12 @@ jobs:
           test -e /dev/kvm || { echo "KVM missing"; exit 1; }
       - uses: actions/download-artifact@v4
         with: { name: android-apks }
+      # The shard re-assembles the androidTest APK (connectedDebugAndroidTest), which
+      # re-resolves app-rider -> core-map -> mesh-android -> mesh-core:0.1.0 (M-4c
+      # slice 2 dependency edge) - publish mesh-core to mavenLocal FIRST (D78).
+      - run: |
+          cd mesh-core
+          ./gradlew --no-daemon publishToMavenLocal
       - run: make up-test && ./scripts/wait-for-health.sh && ./scripts/seed-test.sh rider-${{ matrix.shard }}
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -331,6 +337,10 @@ jobs:
           test -e /dev/kvm || { echo "KVM missing"; exit 1; }
       - uses: actions/download-artifact@v4
         with: { name: android-apks }
+      # Same mesh-core publishToMavenLocal requirement as the rider shard above.
+      - run: |
+          cd mesh-core
+          ./gradlew --no-daemon publishToMavenLocal
       - run: make up-test && ./scripts/wait-for-health.sh && ./scripts/seed-test.sh driver-${{ matrix.shard }}
       - uses: reactivecircus/android-emulator-runner@v2
         with:
