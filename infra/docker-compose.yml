@@ -86,7 +86,7 @@ services:
 
   backend:
     # Ktor API + ws-gateway + mesh-gateway (single image) - Phase 1+
-    build: { context: ../backend, dockerfile: Dockerfile }
+    build: { context: .., dockerfile: backend/Dockerfile }
     profiles: [app, test]
     environment:
       PG_HOST: postgres

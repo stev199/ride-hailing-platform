@@ -174,6 +174,13 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     // P9-5 history + receipt.
     "/v1/rides/history" to "GET",
     "/v1/driver/rides/history" to "GET",
+    // Part C Stage 5: mesh gateway (public forward leg + key registration + admin tables).
+    "/v1/mesh/gateway" to "POST",
+    "/v1/mesh/keys" to "POST",
+    "/v1/mesh/keys/backend" to "GET",
+    "/v1/admin/mesh/gateway-calls" to "GET",
+    "/v1/admin/mesh/gateway-calls/{id}" to "GET",
+    "/v1/admin/mesh/keys/{ownerId}/revoke" to "POST",
 )
 
 internal fun allowFor(path: String): String = when {
@@ -228,6 +235,10 @@ internal fun allowFor(path: String): String = when {
     // P9-5 history + receipt GETs (must precede the generic rides/driver rules).
     path == "/v1/driver/rides/history" -> "GET"
     path.startsWith("/v1/driver/rides") -> "GET"
+    // Part C Stage 5: parameterized mesh shapes (wire ids resolve like templates).
+    path.startsWith("/v1/admin/mesh/gateway-calls/") -> "GET"
+    path.startsWith("/v1/admin/mesh/keys/") && path.endsWith("/revoke") -> "POST"
+    path.startsWith("/v1/mesh/keys/") -> "GET"
     path == "/v1/rides/history" -> "GET"
     path.startsWith("/v1/rides/") && path.endsWith("/receipt") -> "GET"
     path.startsWith("/v1/rides/") -> "GET"
