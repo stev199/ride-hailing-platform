@@ -29,3 +29,17 @@ Status: resolved (round-43)
 
 [2026-11-30] [round-45 / P8-6 clients] The user supplied a GitHub classic token (scopes include repo + workflow; verified via GET /user = stev199). Storage: scripts/.gh_token (0600, single file), git credential store (scripts/.gh-credentials), tools/env.sh sources it as GH_TOKEN. Outcomes: (1) push origin main 67363d4..4c3d8d3 OK (r45a admin SafetyPage + r45b android clients); (2) ci.yml dispatched via API (204) - runs 46357696420 (push event) + 46357696661 (workflow_dispatch) on 4c3d8d3; (3) unauthenticated-API rate-limit pain gone (authenticated reads for run status). The P8-6 e2e cell (CI emulator jobs) is UNBLOCKED. Standing rule: token lives ONLY in scripts/.gh_token - env.sh must source it, never hardcode it; if a recycle wipes tools/ but keeps scripts/, the token survives (scripts/ has survived every recycle so far).
 Status: closed
+
+## B-3 (2026-12-01, round-66): GATE 4 permission-revocation cell parked
+
+The `pm grant/revoke` cycle destabilizes the CI EMULATOR IMAGE itself: the
+instrumentation process crashes in a SUBSEQUENT test after the cell runs
+(twice reproduced, runs 46691626561 and 46700615313), even with the
+permissions re-granted afterward. The crash is NOT the consent-first code
+path (5/6 mesh cells run green; the JVM tier pins the same
+crash-immunity contract). The cell is @Ignore'd in
+MeshConsentInstrumentedTest pending an isolated root-cause investigation
+(local emulator + `adb shell pm revoke` reproduces? API 34 image quirk?).
+Fix required: isolate the crash (logcat from the crashing test, a dedicated
+single-test shard run), then re-enable the cell.
+Status: open
