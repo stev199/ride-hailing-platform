@@ -49,6 +49,22 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // P11-2: release signing reads the -Prelease.keystore.* properties the
+            // release.yml pipeline passes (decoded from repo secrets - never logged,
+            // never committed). Debug/CI builds are unaffected: without the properties
+            // the release build falls back to the debug key (AGP default).
+            val ksFile = project.findProperty("release.keystore.file") as? String
+            if (ksFile != null) {
+                signingConfigs {
+                    create("release") {
+                        storeFile = file(ksFile)
+                        storePassword = project.findProperty("release.store.password") as? String
+                        keyAlias = project.findProperty("release.keystore.alias") as? String
+                        keyPassword = project.findProperty("release.key.password") as? String
+                    }
+                }
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

@@ -50,8 +50,20 @@ jobs:
           tags: ghcr.io/${{ github.repository }}/backend:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: SBOM (CycloneDX) + Trivy image scan
-        run: echo "::notice::wired with backend image (Phase 1)."
+      - name: "SBOM (CycloneDX) of the built image - real artifact, not a notice (P11-2)"
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          # The image exists in the local daemon (build-push built it before pushing);
+          # trivy reads it over the mounted docker.sock (the security job's pattern).
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" \
+            aquasec/trivy:0.58.2 image --format cyclonedx --output /out/backend-sbom.json \
+            ghcr.io/${{ github.repository }}/backend:${{ github.ref_name }}
+          python3 -c 'import json; d=json.load(open("backend-sbom.json")); print("backend SBOM components:", len(d.get("components", [])))'
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.guard.outputs.present == 'true'
+        with:
+          name: sbom-backend
+          path: backend-sbom.json
 
   admin-image:
     name: admin-image
@@ -73,6 +85,18 @@ jobs:
           context: admin-web
           push: true
           tags: ghcr.io/${{ github.repository }}/admin:${{ github.ref_name }}
+      - name: SBOM (CycloneDX) of the built image (P11-2)
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" \
+            aquasec/trivy:0.58.2 image --format cyclonedx --output /out/admin-sbom.json \
+            ghcr.io/${{ github.repository }}/admin:${{ github.ref_name }}
+          python3 -c 'import json; d=json.load(open("admin-sbom.json")); print("admin SBOM components:", len(d.get("components", [])))'
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.guard.outputs.present == 'true'
+        with:
+          name: sbom-admin
+          path: admin-sbom.json
 
   android-release:
     name: android-release-signed
@@ -104,17 +128,35 @@ jobs:
             echo "SIGNED=1" >> "$GITHUB_ENV"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
           fi
-      - run: |
+      - name: Publish mesh-core to mavenLocal (D78 - the android build resolves com.ridehailing:mesh-core from mavenLocal)
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          cd mesh-core
+          ./gradlew --no-daemon publishToMavenLocal -x test
+      - name: Release APKs + AABs (signed when the keystore secret decoded, else documented-unsigned)
+        if: steps.guard.outputs.present == 'true'
+        run: |
           cd android
           if [ "$SIGNED" = "1" ]; then
-            gradle --no-daemon :app-rider:assembleRelease :app-rider:bundleRelease \
+            ./gradlew --no-daemon :app-rider:assembleRelease :app-rider:bundleRelease \
               :app-driver:assembleRelease :app-driver:bundleRelease \
               -Prelease.keystore.file="$KEYSTORE_FILE" -Prelease.keystore.alias="$KEY_ALIAS" \
               -Prelease.store.password="$STORE_PASSWORD" -Prelease.key.password="$KEY_PASSWORD"
           else
-            gradle --no-daemon :app-rider:assembleRelease :app-driver:assembleRelease
+            ./gradlew --no-daemon :app-rider:assembleRelease :app-driver:assembleRelease
           fi
+      - name: Verify the APK signatures (fail-closed when the SIGNED path ran)
         if: steps.guard.outputs.present == 'true'
+        run: |
+          SDK_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          for apk in android/app-rider/build/outputs/apk/release/*.apk android/app-driver/build/outputs/apk/release/*.apk; do
+            [ -e "$apk" ] || continue
+            echo "== $apk"
+            "$SDK_TOOLS/apksigner" verify --print-certs "$apk" | head -3
+            if [ "$SIGNED" = "1" ]; then
+              "$SDK_TOOLS/apksigner" verify "$apk" || { echo "::error::$apk is NOT a valid signed APK"; exit 1; }
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: ${{ always() && steps.guard.outputs.present == 'true' }}
         with:
