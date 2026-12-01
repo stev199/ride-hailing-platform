@@ -30,4 +30,15 @@
     <uses-feature
         android:name="android.software.bluetooth_le"
         android:required="false" />
+
+    <application>
+        <!-- M-4c (Stage 4 services): the relay foreground service - type
+             connectedDevice per the manifest permission matrix above; exported
+             false (only the app process starts it); the notification copy is
+             honest about battery use per the consent copy rule. -->
+        <service
+            android:name="com.ridehailing.mesh.android.service.MeshForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+    </application>
 </manifest>
