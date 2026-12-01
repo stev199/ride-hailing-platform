@@ -1,9 +1,12 @@
 package com.ridehailing.core.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
@@ -126,7 +129,18 @@ fun ModeNavApp(
                     homeBody()
                 }
                 composable(TabRoutes.SETTINGS) {
-                    settingsBody()
+                    // M-4d fix: the settings surface grew to 7+ cards (mesh consent,
+                    // diagnostics, history, support...) - without a scroll container the
+                    // tail cards CLIP off-screen on small devices (the GATE 4 emulator
+                    // cells caught it: "component is not displayed"). One scrollable
+                    // pane for every app's settings slot.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        settingsBody()
+                    }
                 }
                 if (walletBody != null) {
                     composable(TabRoutes.WALLET) {

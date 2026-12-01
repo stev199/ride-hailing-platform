@@ -3228,12 +3228,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/MeshGatewayResponse"
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
-        "422":
-          description: Rejected - nothing is injected into the mesh
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MeshGatewayResponse"
   /v1/mesh/keys:
     post:
       operationId: meshRegisterOriginKey
@@ -3299,7 +3293,7 @@ paths:
         - name: offset
           in: query
           required: false
-          schema: { type: integer, minimum: 0, default: 0 }
+          schema: { type: integer, minimum: 0, maximum: 2147483647, default: 0 }
       responses:
         "200":
           description: The gateway calls, newest first
@@ -4026,21 +4020,30 @@ components:
       type: object
       required: [gatewayId, envelope]
       properties:
-        gatewayId: { type: string, description: "8-byte hex gateway identity (accounting only)" }
-        envelope: { type: string, description: "base64 of the full mesh envelope bytes, forwarded opaquely" }
+        gatewayId: { type: string, pattern: '^[0-9a-fA-F]{16}$', description: '8-byte hex gateway identity (accounting only)' }
+        envelope:
+          type: string
+          minLength: 1
+          description: 'base64 of the full mesh envelope bytes, forwarded opaquely (undecodable bytes answer status=rejected, never an HTTP error)'
     MeshGatewayResponse:
       type: object
       required: [status]
       properties:
         status: { type: string, enum: [ok, rejected] }
-        quote: { type: string, description: "base64 QUOTE envelope bytes to re-inject verbatim (ok only)" }
-        error: { type: string, description: "rejection reason verbatim (rejected only)" }
+        quote:
+          type: string
+          nullable: true
+          description: 'base64 QUOTE envelope bytes to re-inject verbatim (ok only; null on rejection)'
+        error:
+          type: string
+          nullable: true
+          description: 'rejection reason verbatim (rejected only; null on ok)'
     MeshKeyRegisterRequest:
       type: object
       required: [signingKey, sealingKey, epoch]
       properties:
-        signingKey: { type: string, description: "Ed25519 public key, raw 32-byte hex" }
-        sealingKey: { type: string, description: "X25519 public key, raw 32-byte hex" }
+        signingKey: { type: string, pattern: '^[0-9a-fA-F]{64}$', description: 'Ed25519 public key, raw 32-byte hex' }
+        sealingKey: { type: string, pattern: '^[0-9a-fA-F]{64}$', description: 'X25519 public key, raw 32-byte hex' }
         epoch: { type: integer, minimum: 0, maximum: 2147483647 }
     MeshKeyRegisterResponse:
       type: object

@@ -69,9 +69,15 @@ class MeshRideSource @Inject constructor() {
         if (_ride.value is OfflineRideState.QuoteReady) _ride.value = OfflineRideState.QuoteExpired
     }
 
-    /** No path/gateway in time, or refused upstream. */
+    /**
+     * No path/gateway in time, refused upstream, or a GATE rejection before the
+     * request left (consent_required / auth_required fire from Idle - the state
+     * machine must surface them, not swallow them).
+     */
     fun onRequestFailed(reason: String) {
-        if (_ride.value is OfflineRideState.RequestPending) _ride.value = OfflineRideState.Failed(reason)
+        if (_ride.value is OfflineRideState.RequestPending || _ride.value is OfflineRideState.Idle) {
+            _ride.value = OfflineRideState.Failed(reason)
+        }
     }
 
     /** Rider dismisses the offline surface / cancels a pending request (local-only v1). */

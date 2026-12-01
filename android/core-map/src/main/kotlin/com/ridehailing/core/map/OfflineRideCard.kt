@@ -21,18 +21,30 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ridehailing.core.data.network.ApiRequestException
+import com.ridehailing.core.data.network.AuthRepository
+import com.ridehailing.core.data.network.MeshGatewayRepository
+import com.ridehailing.core.data.network.MeshGatewayResult
+import com.ridehailing.core.data.prefs.SessionStore
 import com.ridehailing.core.data.pricing.FareEstimator
 import com.ridehailing.core.data.pricing.OfflineEstimateOutcome
+import com.ridehailing.mesh.android.ConsentStore
+import com.ridehailing.mesh.android.MeshBackendKeys
+import com.ridehailing.mesh.crypto.MeshCrypto
+import com.ridehailing.mesh.android.MeshGatewayCodec
+import com.ridehailing.mesh.android.MeshRideRequestPayload
 import com.ridehailing.mesh.android.MeshRideSource
 import com.ridehailing.mesh.android.OfflineRideState
 import com.ridehailing.mesh.android.QuoteCountdown
 import com.ridehailing.mesh.android.QuoteDifference
+import com.ridehailing.mesh.android.persist.MeshOriginKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -55,10 +67,22 @@ import kotlinx.coroutines.launch
 class OfflineRideViewModel @Inject constructor(
     private val meshRide: MeshRideSource,
     private val estimator: FareEstimator,
+    private val consent: ConsentStore,
+    private val identity: MeshOriginKeyStore,
+    private val gateway: MeshGatewayRepository,
+    private val sessionStore: SessionStore,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     /** Raw beacon markers passthrough (RiderMapScreen converts offsets to LatLng). */
     val meshBeacons: StateFlow<List<com.ridehailing.mesh.android.NearbyDriverMarker>> = meshRide.beacons
+
+    private val codec = MeshGatewayCodec()
+
+    private suspend fun gatewayBearer(): String = auth.accessToken()
+        ?: throw ApiRequestException(
+            com.ridehailing.core.data.network.ApiError("auth_required", "Sign in first", null),
+        )
 
     data class UiState(
         /** Aggregate nearby-driver count (markers carry no identity). */
@@ -95,6 +119,9 @@ class OfflineRideViewModel @Inject constructor(
 
     /** On-device estimate from the cached signed bundle (works fully offline). */
     fun estimate(pickup: BookingPlace?, dropoff: BookingPlace?, rideType: String?) {
+        bookingPickup = pickup
+        bookingDropoff = dropoff
+        bookingRideType = rideType
         viewModelScope.launch {
             if (pickup == null || dropoff == null) {
                 _state.value = _state.value.copy(
@@ -129,8 +156,103 @@ class OfflineRideViewModel @Inject constructor(
         }
     }
 
-    /** Move the local timeline to pending; the mesh leg goes live at Stage 5. */
-    fun request() = meshRide.onRequestSent()
+    /**
+     * M-4c timeline entry -> Stage 5 slice C-2: the REAL gateway leg. Consent-first
+     * enforcement at the ACTION level too (the mesh never runs without the rider's
+     * explicit opt-in); auth gate (the request payload binds the rider identity);
+     * then register/rotate the device mesh keys (idempotent upsert), build+seal+sign
+     * the RIDE_REQUEST, POST /v1/mesh/gateway, parse the QUOTE into the timeline.
+     * Rejections land as verbatim reasons (consent_required / auth_required /
+     * replay / signature_or_key_invalid / backend codes).
+     */
+    fun request() {
+        viewModelScope.launch {
+            val consented = runCatching { consent.consent.first().riderUseOfflineNetwork }.getOrDefault(false)
+            if (!consented) {
+                meshRide.onRequestFailed("consent_required")
+                return@launch
+            }
+            val riderId = sessionStore.sessionFlow.first().userId
+            if (riderId == null) {
+                meshRide.onRequestFailed("auth_required")
+                return@launch
+            }
+            val estimate = meshRide.ride.value as? OfflineRideState.EstimateReady
+            meshRide.onRequestSent()
+            try {
+                val signing = identity.ensureIdentity()
+                // v1: the sealing pair lives for the app session - the QUOTE returns
+                // within seconds (gateway round-trip); a persisted sealing key is the
+                // M-4d follow-up once the key store grows an X25519 blob.
+                val sealing = MeshCrypto.newX25519KeyPair()
+                val backend = gateway.backendKeys().let {
+                    MeshBackendKeys(
+                        signingKeyRaw = it.signingKey.unhexCompact(),
+                        sealingKeyRaw = it.sealingKey.unhexCompact(),
+                    )
+                }
+                val epoch = 1
+                val signingHex = MeshCrypto.rawEd25519(signing.public).hexCompact()
+                val sealingHex = MeshCrypto.rawX25519(sealing.public).hexCompact()
+                gateway.registerOriginKeys(
+                    bearer = gatewayBearer(),
+                    signingKeyHex = signingHex,
+                    sealingKeyHex = sealingHex,
+                    epoch = epoch,
+                )
+                val originId = MeshCrypto.rotatingOriginId(MeshCrypto.rawEd25519(signing.public), epoch)
+                val payload = MeshRideRequestPayload(
+                    riderId = riderId,
+                    pickupLat = bookingPickup?.lat ?: 0.0,
+                    pickupLon = bookingPickup?.lng ?: 0.0,
+                    dropoffLat = bookingDropoff?.lat ?: 0.0,
+                    dropoffLon = bookingDropoff?.lng ?: 0.0,
+                    city = com.ridehailing.core.map.MapConfig.DEFAULT_CITY,
+                    rideType = bookingRideType ?: "standard",
+                    paymentMethod = "CASH",
+                    nonce = java.util.UUID.randomUUID().toString(),
+                    createdAtSec = System.currentTimeMillis() / 1000,
+                )
+                val build = codec.buildRideRequest(signing, sealing, backend, payload, originId, epoch)
+                if (build !is com.ridehailing.mesh.android.GatewayRequestBuild.Ok) {
+                    meshRide.onRequestFailed("build_${(build as com.ridehailing.mesh.android.GatewayRequestBuild.Invalid).reason}")
+                    return@launch
+                }
+                when (val result = gateway.forward(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), build.envelopeBytes)) {
+                    is MeshGatewayResult.Quote -> {
+                        val parsed = codec.parseQuote(
+                            java.util.Base64.getDecoder().decode(result.envelopeBase64),
+                            sealing,
+                            backend.signingKeyRaw,
+                        )
+                        if (parsed is com.ridehailing.mesh.android.QuoteParse.Ok) {
+                            meshRide.onQuoteReceived(
+                                rideType = estimate?.rideType ?: payload.rideType,
+                                currency = parsed.quote.currency,
+                                amount = parsed.quote.amountMinor / 100.0,
+                                estimateLow = estimate?.lowTotal ?: 0.0,
+                                estimateHigh = estimate?.highTotal ?: 0.0,
+                                expiresAtMs = parsed.quote.validUntilEpochSec * 1000,
+                            )
+                        } else {
+                            meshRide.onRequestFailed((parsed as com.ridehailing.mesh.android.QuoteParse.Invalid).reason)
+                        }
+                    }
+                    is MeshGatewayResult.Accepted -> Unit // request left, no quote yet
+                    is MeshGatewayResult.Rejected -> meshRide.onRequestFailed(result.reason)
+                }
+            } catch (e: com.ridehailing.core.data.network.ApiRequestException) {
+                meshRide.onRequestFailed(e.error.code)
+            } catch (e: Exception) {
+                meshRide.onRequestFailed("gateway_unreachable")
+            }
+        }
+    }
+
+    /** The booking inputs the card renders with (assigned by RiderMapScreen). */
+    private var bookingPickup: com.ridehailing.core.map.BookingPlace? = null
+    private var bookingDropoff: com.ridehailing.core.map.BookingPlace? = null
+    private var bookingRideType: String? = null
 
     fun dismiss() = meshRide.reset()
 }
@@ -265,6 +387,14 @@ fun OfflineRideCard(
             }
         }
     }
+}
+
+private fun ByteArray.hexCompact(): String = joinToString("") { "%02x".format(it) }
+
+private fun String.unhexCompact(): ByteArray {
+    val out = ByteArray(length / 2)
+    for (i in out.indices) out[i] = substring(i * 2, i * 2 + 2).toInt(16).toByte()
+    return out
 }
 
 /** Timeline step token for the current state (rendered with the step copy). */

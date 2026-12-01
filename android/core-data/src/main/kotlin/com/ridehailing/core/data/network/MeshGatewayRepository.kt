@@ -2,6 +2,7 @@ package com.ridehailing.core.data.network
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -39,6 +40,13 @@ data class MeshGatewayForwardResponse(
 )
 
 @Serializable
+data class MeshKeyRegisterRequestDto(
+    val signingKey: String,
+    val sealingKey: String,
+    val epoch: Int,
+)
+
+@Serializable
 data class MeshBackendKeysDto(
     /** Backend Ed25519 public key, raw 32-byte hex. */
     val signingKey: String,
@@ -55,10 +63,33 @@ sealed class MeshGatewayResult {
     data class Rejected(val reason: String) : MeshGatewayResult()
 }
 
-class MeshGatewayRepository(private val client: HttpClient) {
+@javax.inject.Singleton
+class MeshGatewayRepository @javax.inject.Inject constructor(
+    @ApiClient private val client: HttpClient,
+) {
 
     /** GET /v1/mesh/keys/backend - the apps need it to seal/verify. */
     suspend fun backendKeys(): MeshBackendKeysDto = client.getTyped("/v1/mesh/keys/backend")
+
+    /**
+     * POST /v1/mesh/keys - register/rotate the device's mesh origin keys while
+     * ONLINE (the mesh path verifies against them later). JWT-authenticated;
+     * 400 invalid_key verbatim. Idempotent upsert per (owner, epoch) server-side.
+     */
+    suspend fun registerOriginKeys(
+        bearer: String,
+        signingKeyHex: String,
+        sealingKeyHex: String,
+        epoch: Int,
+    ) {
+        client.post("/v1/mesh/keys") {
+            contentType(ContentType.Application.Json)
+            header("Authorization", "Bearer $bearer")
+            setBody(MeshKeyRegisterRequestDto(signingKeyHex, sealingKeyHex, epoch))
+        }.let { response ->
+            if (!response.status.isSuccess()) throw ApiRequestException(apiErrorFrom(response))
+        }
+    }
 
     /**
      * POST /v1/mesh/gateway. 200 -> Quote/Accepted; 422 -> Rejected(reason -

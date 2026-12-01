@@ -290,14 +290,17 @@ class MeshGatewayTest {
 
         // Wrong epoch (registered 3, envelope says 2) -> rejected.
         val wrongEpoch = buildRideRequest(riderSigning, riderSealing.public, backendSealingKey, riderUser.id, nowSec, epoch = 2)
-        assertEquals(HttpStatusCode.UnprocessableEntity, client.postGateway(wrongEpoch).status)
+        val wrongEpochResponse = client.postGateway(wrongEpoch)
+        assertEquals(HttpStatusCode.OK, wrongEpochResponse.status)
+        assertEquals("rejected", wrongEpochResponse.json()["status"]!!.jsonPrimitive.content)
 
         // Correct epoch -> accepted.
         val envelope = buildRideRequest(riderSigning, riderSealing.public, backendSealingKey, riderUser.id, nowSec, epoch = 3)
         assertEquals(HttpStatusCode.OK, client.postGateway(envelope).status)
-        // SAME envelope again -> replay (durable).
+        // SAME envelope again -> replay (durable; rejections are 200 + status=rejected).
         val replay = client.postGateway(envelope)
-        assertEquals(HttpStatusCode.UnprocessableEntity, replay.status)
+        assertEquals(HttpStatusCode.OK, replay.status)
+        assertEquals("rejected", replay.json()["status"]!!.jsonPrimitive.content)
         assertEquals("replay", replay.json()["error"]!!.jsonPrimitive.content)
 
         // Revocation (admin route, audited) -> every subsequent request rejected.
@@ -313,7 +316,9 @@ class MeshGatewayTest {
             client.post("/v1/admin/mesh/keys/${riderUser.id}/revoke") { header(HttpHeaders.Authorization, "Bearer $adminToken") }.status,
         )
         val afterRevoke = buildRideRequest(riderSigning, riderSealing.public, backendSealingKey, riderUser.id, nowSec + 5, epoch = 3)
-        assertEquals(HttpStatusCode.UnprocessableEntity, client.postGateway(afterRevoke).status)
+        val afterRevokeResponse = client.postGateway(afterRevoke)
+        assertEquals(HttpStatusCode.OK, afterRevokeResponse.status)
+        assertEquals("signature_or_key_invalid", afterRevokeResponse.json()["error"]!!.jsonPrimitive.content)
     }
 
     @Test

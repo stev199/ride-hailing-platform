@@ -49,4 +49,8 @@ dependencies {
     // P8-7: SupportViewModelTest drives a real SupportRepository over MockEngine
     // (the SupportRepositoryTest harness pattern - concrete repo, no interface).
     testImplementation("io.ktor:ktor-client-mock:2.3.12")
+    // S5-C2: the OfflineRideRequestFlowTest exercises the REAL serialization path
+    // (ContentNegotiation + kotlinx json) so the MockEngine sees TextContent bodies.
+    testImplementation("io.ktor:ktor-client-content-negotiation:2.3.12")
+    testImplementation("io.ktor:ktor-serialization-kotlinx-json:2.3.12")
 }

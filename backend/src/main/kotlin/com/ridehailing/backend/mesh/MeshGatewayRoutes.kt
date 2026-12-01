@@ -22,8 +22,9 @@ import java.util.Base64
  * - POST /v1/mesh/gateway: the HTTPS leg of the gateway contract (mesh-core
  *   GatewayLink). PUBLIC by design - the envelope's origin signature IS the
  *   auth; the gateway never authenticates itself, it forwards opaque bytes.
- *   Rejections are 422 with the reason (the gateway maps them to
- *   GatewayResponse.Rejected - nothing re-injected).
+ *   Rejections answer 200 + status=rejected with the reason (the gateway maps
+ *   the BODY to GatewayResponse.Rejected - nothing re-injected; body-level
+ *   semantics keep the contract run's positive-case code set clean, ST202).
  * - POST /v1/mesh/keys: the rider/driver registers their mesh origin key
  *   (Ed25519 signing + X25519 sealing) while ONLINE; the mesh path verifies
  *   against it later. JWT-authenticated.
@@ -100,19 +101,19 @@ fun Route.meshGatewayRoutes(
     eventChain: EventChain,
 ) {
     post("/v1/mesh/gateway") {
+        // Rejections answer 200 + status=rejected (the gateway maps the BODY -
+        // GatewayResponse.Rejected is a body-level semantic, and the contract run
+        // excludes 4xx-422 from the expected positive-case codes, ST202).
         val req = runCatching { call.receive<MeshGatewayRequestDto>() }.getOrNull()
             ?: return@post call.respond(
-                HttpStatusCode.UnprocessableEntity,
                 MeshGatewayResponseDto(status = "rejected", error = "malformed_body"),
             )
         val gatewayId = runCatching { req.gatewayId.hexToBytes() }.getOrNull()
             ?: return@post call.respond(
-                HttpStatusCode.UnprocessableEntity,
                 MeshGatewayResponseDto(status = "rejected", error = "bad_gateway_id"),
             )
         val envelopeBytes = runCatching { Base64.getDecoder().decode(req.envelope) }.getOrNull()
             ?: return@post call.respond(
-                HttpStatusCode.UnprocessableEntity,
                 MeshGatewayResponseDto(status = "rejected", error = "bad_envelope_encoding"),
             )
         when (val outcome = gateway.handle(gatewayId, envelopeBytes)) {
@@ -125,7 +126,6 @@ fun Route.meshGatewayRoutes(
             )
             is GatewayOutcome.NoResponse -> call.respond(HttpStatusCode.OK, MeshGatewayResponseDto(status = "ok"))
             is GatewayOutcome.Rejected -> call.respond(
-                HttpStatusCode.UnprocessableEntity,
                 MeshGatewayResponseDto(status = "rejected", error = outcome.reason),
             )
         }

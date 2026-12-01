@@ -44,6 +44,22 @@ object MeshDataModule {
     @Singleton
     fun consentStore(@MeshDataStore store: DataStore<Preferences>): ConsentStore =
         ConsentStore(store)
+
+    /** M-4c slice 1 identity storage (atomic private-dir files). */
+    @Provides
+    @Singleton
+    fun meshStateStore(@ApplicationContext context: android.content.Context): com.ridehailing.mesh.android.persist.MeshStateStore =
+        com.ridehailing.mesh.android.persist.AndroidMeshFiles.stateStore(context)
+
+    /** The device mesh identity (AndroidKeyStore-wrapped blob, D79). */
+    @Provides
+    @Singleton
+    fun meshOriginKeyStore(
+        store: com.ridehailing.mesh.android.persist.MeshStateStore,
+    ): com.ridehailing.mesh.android.persist.MeshOriginKeyStore {
+        val (wrap, unwrap) = com.ridehailing.mesh.android.persist.AndroidMeshFiles.keyWrap()
+        return com.ridehailing.mesh.android.persist.MeshOriginKeyStore(store, wrap, unwrap)
+    }
 }
 
 /**

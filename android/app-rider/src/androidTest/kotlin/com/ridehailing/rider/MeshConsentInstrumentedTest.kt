@@ -8,7 +8,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ridehailing.core.map.R as MapR
 import com.ridehailing.core.ui.R
@@ -82,6 +85,12 @@ class MeshConsentInstrumentedTest {
             if (there) break
         }
         check(there) { "settings tab never showed the mesh consent card" }
+        // The settings pane is a scrollable Column (M-4d fix): the mesh cards sit
+        // BELOW the fold on the emulator - bring the toggle on-screen.
+        composeRule.onAllNodesWithTag("mesh_toggle_rider_use")
+            .fetchSemanticsNodes().isNotEmpty()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_toggle_rider_use"))
+        composeRule.waitForIdle()
     }
 
     @Test
@@ -135,6 +144,8 @@ class MeshConsentInstrumentedTest {
     fun diagnosticsCard_isAggregateOnly_andShowsOfflineBadge() {
         storyboard.step("Diagnostics card renders with the OFFLINE_NO_PEERS badge") {
             openSettings()
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_health_badge"))
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("mesh_health_badge").assertIsDisplayed()
             val badge = composeRule.activity.getString(MapR.string.mesh_diag_health_offline)
             composeRule.onNodeWithText(badge).assertIsDisplayed()
@@ -173,6 +184,8 @@ class MeshConsentInstrumentedTest {
         storyboard.step("Offline-ride surface counts 3 drivers heard") {
             composeRule.waitForIdle()
             val activity = composeRule.activity
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_beacon_count"))
+            composeRule.waitForIdle()
             val expected = activity.getString(MapR.string.mesh_ride_beacons, 3)
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 composeRule.onAllNodesWithTag("mesh_beacon_count").fetchSemanticsNodes().any {
