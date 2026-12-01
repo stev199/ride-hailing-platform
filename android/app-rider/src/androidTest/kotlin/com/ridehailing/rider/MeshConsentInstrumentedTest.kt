@@ -175,8 +175,6 @@ class MeshConsentInstrumentedTest {
         storyboard.step("Offline-ride surface counts 3 drivers heard") {
             composeRule.waitForIdle()
             val activity = composeRule.activity
-            composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_beacon_count"))
-            composeRule.waitForIdle()
             val expected = activity.getString(MapR.string.mesh_ride_beacons, 3)
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 composeRule.onAllNodesWithTag("mesh_beacon_count").fetchSemanticsNodes().any {
@@ -204,6 +202,7 @@ class MeshConsentInstrumentedTest {
             )) {
                 ui.executeShellCommand("pm grant $pkg $perm").close()
                 ui.executeShellCommand("pm revoke $pkg $perm").close()
+                ui.executeShellCommand("pm grant $pkg $perm").close()
             }
         }
         storyboard.step("The app survives - navigation still works, card still interactive") {
