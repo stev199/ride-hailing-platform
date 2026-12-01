@@ -86,9 +86,13 @@ export function setup() {
   // One dedicated rider per planned VU (peak 16) + spares: unique phones, so
   // the P8-4 concurrent-trip cap never throttles the mix, and every response
   // code in the run is a TRUE signal (no expected 409 noise).
-  const now = Math.floor(Date.now() / 1000);
+  // Phone budget: E.164 max 15 digits - the booking cell's shape (+3776 + 10)
+  // is proven; a compact 6-digit seed + 2-digit index keeps the same envelope
+  // (run 46740012526 lesson: a 16-digit phone dies 400 invalid_phone in setup).
+  const seed = Math.floor(Date.now() / 1000) % 1000000;
   for (let i = 0; i < 24; i++) {
-    riders.push({ phone: `+3775${now}${i}`, token: registerRider(`+3775${now}${i}`) });
+    const phone = `+3776${seed}${String(i).padStart(2, '0')}`;
+    riders.push({ phone, token: registerRider(phone) });
   }
   return { riders };
 }

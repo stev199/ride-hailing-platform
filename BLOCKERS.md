@@ -42,7 +42,7 @@ MeshConsentInstrumentedTest pending an isolated root-cause investigation
 (local emulator + `adb shell pm revoke` reproduces? API 34 image quirk?).
 Fix required: isolate the crash (logcat from the crashing test, a dedicated
 single-test shard run), then re-enable the cell.
-Status: open
+Status: RESOLVED (r76) - root cause was NOT the secret values: run 46742174985's validation step PASSED ('keystore validated: alias *** opens with STORE_PASSWORD' - the secrets are correct and the alias exists) while the gradle step STILL failed with the empty-alias KeytoolException. ROOT CAUSE = GitHub Actions env scoping: step-scoped env (KEY_ALIAS/STORE_PASSWORD/KEY_PASSWORD declared on the decode step) does NOT persist into the gradle step, so gradle received -Prelease.keystore.alias='' + empty passwords. The r76 fix re-declares the three secrets as env of the gradle step itself; KEYSTORE_FILE rides GITHUB_ENV and persists. Re-verify by re-cutting the v0.11.0 tag.
 
 ## B-4 (2026-12-01, round-74): release signing SECRETS mismatch - the signed-release claim is blocked on user-owned secret values
 

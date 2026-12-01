@@ -160,6 +160,18 @@ jobs:
           ./gradlew --no-daemon publishToMavenLocal -x test
       - name: Release APKs + AABs (signed when the keystore secret decoded, else documented-unsigned)
         if: steps.guard.outputs.present == 'true'
+        env:
+          # B-4 ROOT CAUSE (runs 46738469469/46739907613/46742174985): step-scoped
+          # env does NOT persist across steps - the decode step's KEY_ALIAS/
+          # STORE_PASSWORD/KEY_PASSWORD were EMPTY here, so gradle received
+          # -Prelease.keystore.alias="" and empty passwords -> "Failed to read key
+          #  from store ... keystore password was incorrect" (empty alias in the
+          # message). The SECRETS were always fine (the validation step re-declares
+          # its own env and passed). Re-declare them here; KEYSTORE_FILE rides
+          # GITHUB_ENV and persists.
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
           cd android
           if [ "$SIGNED" = "1" ]; then
