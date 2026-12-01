@@ -1455,6 +1455,71 @@ paths:
                 $ref: "#/components/schemas/RideDto"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/rides/history:
+    get:
+      operationId: listMyRideHistory
+      description: >-
+        P9-5 filterable ride history for THIS rider, newest first. All filters
+        optional: status (unknown = 400 invalid_status), type (exact ride-type
+        string, 1..32 = 400 invalid_type), from/to (non-negative epoch seconds
+        bounding createdAtEpochSec inclusively, malformed/negative = 400
+        invalid_date_range) + D49-style offset pagination (limit 1..100 default
+        20). The rebook shortcut is client-side prefill from the ride detail -
+        no backend surface, honestly.
+      summary: My filterable ride history
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [REQUESTED, ACCEPTED, ARRIVED, IN_PROGRESS, COMPLETED, CANCELLED_BY_RIDER, CANCELLED_BY_DRIVER, CANCELLED_BY_ADMIN, CANCELLED_TIMEOUT, EXPIRED] } }
+        - { name: type, in: query, required: false, schema: { type: string, maxLength: 32 } }
+        - { name: from, in: query, required: false, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: to, in: query, required: false, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RideListDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/rides/{id}/receipt:
+    get:
+      operationId: downloadMyReceipt
+      description: >-
+        P9-5 PDF receipt re-download: participant-only (rider or driver of THIS
+        ride; 403 receipt_forbidden) and COMPLETED-only (409 receipt_not_ready -
+        a REQUESTED ride has no fare to receipt). Self-hosted hand-assembled PDF
+        1.4 (no third-party processors, no PDF library); ASCII text (base-14
+        Helvetica): names sanitize per non-ASCII code point. 404 ride_not_found
+        for unknown AND not-owned.
+      summary: Download the PDF receipt
+      tags: [rides]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The PDF receipt
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: receipt_forbidden (not a participant)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: receipt_not_ready (ride not COMPLETED)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/rides/{id}/cancel:
     post:
       operationId: cancelMyRide
@@ -1839,6 +1904,34 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "400": { $ref: "#/components/responses/ValidationError" }
+  /v1/driver/rides/history:
+    get:
+      operationId: listMyDriverRideHistory
+      description: >-
+        P9-5 filterable ride history for THIS driver, newest first - the same
+        optional status/type/from/to filters and pagination as the rider history
+        (same error codes verbatim).
+      summary: My filterable driver ride history
+      tags: [driver]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [REQUESTED, ACCEPTED, ARRIVED, IN_PROGRESS, COMPLETED, CANCELLED_BY_RIDER, CANCELLED_BY_DRIVER, CANCELLED_BY_ADMIN, CANCELLED_TIMEOUT, EXPIRED] } }
+        - { name: type, in: query, required: false, schema: { type: string, maxLength: 32 } }
+        - { name: from, in: query, required: false, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: to, in: query, required: false, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverRideListDto"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/rides/{id}/accept:
     post:
       operationId: acceptRide

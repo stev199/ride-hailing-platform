@@ -97,6 +97,27 @@ interface RideStore {
      */
     fun listAll(status: RideStatus?, city: String?, limit: Int, offset: Int): List<Ride>
 
+    /** P9-5 history scope: whose rides the filterable history query reads. */
+    enum class HistoryScope { RIDER, DRIVER }
+
+    /**
+     * P9-5 filterable ride history (spec: filterable history w/ date/type/status
+     * filters), newest first, all filters optional (null = no filter):
+     * scope selects rider_id / driver_id, [rideType] is the exact ride-type
+     * string, [fromSec]/[toSec] bound created_at inclusively. Offset pagination,
+     * same contract as forRider. Read-only.
+     */
+    fun history(
+        scope: HistoryScope,
+        userId: String,
+        status: RideStatus?,
+        rideType: String?,
+        fromSec: Long?,
+        toSec: Long?,
+        limit: Int,
+        offset: Int,
+    ): List<Ride>
+
     /** P7-6: how many rides THIS rider already booked with THIS promo code (per-user limit). */
     fun countPromoUses(code: String, riderId: String): Int
 

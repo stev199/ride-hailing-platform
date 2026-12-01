@@ -205,6 +205,49 @@ class PgRideStore(private val connect: () -> Connection) : RideStore {
         }
     }
 
+    override fun history(
+        scope: RideStore.HistoryScope,
+        userId: String,
+        status: RideStatus?,
+        rideType: String?,
+        fromSec: Long?,
+        toSec: Long?,
+        limit: Int,
+        offset: Int,
+    ): List<Ride> = connect().use { c ->
+        // Dynamic WHERE - the only user-supplied fragments are bound parameters
+        // (created_at bounds go through to_timestamp(?), the V5/V11 column shape).
+        val where = buildList {
+            add(
+                when (scope) {
+                    RideStore.HistoryScope.RIDER -> "rider_id = ?::uuid"
+                    RideStore.HistoryScope.DRIVER -> "driver_id = ?::uuid"
+                },
+            )
+            if (status != null) add("status = ?")
+            if (rideType != null) add("ride_type = ?")
+            if (fromSec != null) add("created_at >= to_timestamp(?)")
+            if (toSec != null) add("created_at <= to_timestamp(?)")
+        }.joinToString(" AND ").let { "WHERE $it" }
+        c.prepareStatement(
+            "SELECT * FROM rides $where ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
+        ).use { ps ->
+            var i = 1
+            ps.setString(i++, userId)
+            if (status != null) ps.setString(i++, status.name)
+            if (rideType != null) ps.setString(i++, rideType)
+            if (fromSec != null) ps.setLong(i++, fromSec)
+            if (toSec != null) ps.setLong(i++, toSec)
+            ps.setInt(i++, limit)
+            ps.setInt(i, offset)
+            ps.executeQuery().use { rs ->
+                val out = mutableListOf<Ride>()
+                while (rs.next()) out.add(rs.toRide())
+                out
+            }
+        }
+    }
+
     override fun forDriver(driverId: String, limit: Int, offset: Int): List<Ride> = connect().use { c ->
         c.prepareStatement(
             "SELECT * FROM rides WHERE driver_id = ?::uuid ORDER BY created_at DESC, id LIMIT ? OFFSET ?",

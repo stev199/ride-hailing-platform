@@ -169,6 +169,9 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/privacy/requests" to "GET",
     "/v1/admin/security/events" to "GET",
     "/v1/admin/security/doc-rechecks" to "POST",
+    // P9-5 history + receipt.
+    "/v1/rides/history" to "GET",
+    "/v1/driver/rides/history" to "GET",
 )
 
 internal fun allowFor(path: String): String = when {
@@ -220,7 +223,11 @@ internal fun allowFor(path: String): String = when {
     path.startsWith("/v1/driver/rides/available") -> "GET"
     // P8-5b mid-trip position ping (POST) must precede the generic driver-rides GET.
     path.startsWith("/v1/driver/rides/") && path.endsWith("/position") -> "POST"
+    // P9-5 history + receipt GETs (must precede the generic rides/driver rules).
+    path == "/v1/driver/rides/history" -> "GET"
     path.startsWith("/v1/driver/rides") -> "GET"
+    path == "/v1/rides/history" -> "GET"
+    path.startsWith("/v1/rides/") && path.endsWith("/receipt") -> "GET"
     path.startsWith("/v1/rides/") -> "GET"
     path == "/v1/rides" -> "GET, POST"
     path.startsWith("/v1/admin/verification/") && path.endsWith("/approve") -> "POST"
@@ -451,6 +458,9 @@ class AuthGraph(
     /** P9-3 analytics: windowed platform aggregates over the V20 views (PG) / in-memory facts. */
     val analyticsService = com.ridehailing.backend.analytics.AnalyticsService(analyticsStore)
 
+    /** P9-5 ride receipt (COMPLETED-only, participant-only, hand-assembled PDF). */
+    val receiptService = com.ridehailing.backend.rides.ReceiptService(rides = rideStore)
+
     /** P9-4 security center: auth-side detection (NEW_DEVICE/NEW_IP/spike). */
     val securityCenter = com.ridehailing.backend.security.SecurityCenter(
         events = securityEventStore,
@@ -671,7 +681,7 @@ fun Application.module(
         adminRoutes(auth.service, auth.admin, auth.eventChain)
         configRoutes(auth.config, auth.service)
         fareRoutes(auth.service, auth.fareService, auth.config)
-        rideRoutes(auth.service, auth.rideService, auth.config.publicKeyHex(), auth.ratingsService)
+        rideRoutes(auth.service, auth.rideService, auth.config.publicKeyHex(), auth.ratingsService, auth.receiptService, auth.rideStore)
         ratingRoutes(auth.service, auth.ratingsService)
         chatRoutes(auth.service, auth.chatService)
         chatWsRoutes(auth.service, auth.chatService)
@@ -679,7 +689,7 @@ fun Application.module(
         adminReportRoutes(auth.service, auth.ratingsService)
         safetyRoutes(auth.service, auth.safetyService)
         adminSafetyRoutes(auth.service, auth.safetyService)
-        driverRoutes(auth.service, auth.rideService)
+        driverRoutes(auth.service, auth.rideService, auth.rideStore)
         adminTripRoutes(auth.service, auth.rideStore, auth.eventChain, auth.rideService, auth.walletService, auth.chatService)
         adminLiveRoutes(auth.service, auth.rideService, auth.rideStore)
         verificationRoutes(auth.service, auth.verification)

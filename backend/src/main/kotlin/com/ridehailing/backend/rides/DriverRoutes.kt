@@ -172,7 +172,7 @@ internal suspend fun respondDriverCancel(
     }
 }
 
-fun Route.driverRoutes(service: AuthService, rides: RideService) {
+fun Route.driverRoutes(service: AuthService, rides: RideService, store: RideStore) {
     route("/v1/driver") {
         post("/duty") {
             call.withUser(service) { driver ->
@@ -226,6 +226,47 @@ fun Route.driverRoutes(service: AuthService, rides: RideService) {
                 }
                 val list = rides.forDriver(driver.id, lim, off)
                 call.respond(HttpStatusCode.OK, DriverRideListDto(list.map { it.toDriverDto() }, lim, off))
+            }
+        }
+        get("/rides/history") {
+            // P9-5 filterable driver history (same filters as the rider history).
+            call.withUser(service) { driver ->
+                val limitRaw = call.request.queryParameters["limit"]
+                val offsetRaw = call.request.queryParameters["offset"]
+                val limit = limitRaw?.toIntOrNull() ?: 20
+                val offset = offsetRaw?.toIntOrNull() ?: 0
+                if ((limitRaw != null && limitRaw.toIntOrNull() == null) ||
+                    (offsetRaw != null && offsetRaw.toIntOrNull() == null) ||
+                    limit !in 1..100 || offset < 0
+                ) {
+                    call.respond(HttpStatusCode.BadRequest, err("invalid_pagination", "limit must be an integer in 1..100, offset must be an integer >= 0"))
+                    return@withUser
+                }
+                val statusRaw = call.request.queryParameters["status"]
+                if (statusRaw != null && RideStatus.entries.none { it.name == statusRaw }) {
+                    call.respond(HttpStatusCode.BadRequest, err("invalid_status", "Unknown ride status: $statusRaw"))
+                    return@withUser
+                }
+                val typeRaw = call.request.queryParameters["type"]?.trim()?.takeIf { it.isNotEmpty() }
+                if (typeRaw != null && typeRaw.length > 32) {
+                    call.respond(HttpStatusCode.BadRequest, err("invalid_type", "type must be at most 32 characters"))
+                    return@withUser
+                }
+                val fromRaw = call.request.queryParameters["from"]
+                val toRaw = call.request.queryParameters["to"]
+                val from = fromRaw?.toLongOrNull()
+                val to = toRaw?.toLongOrNull()
+                if ((fromRaw != null && from == null) || (toRaw != null && to == null) ||
+                    (from != null && from < 0) || (to != null && to < 0)
+                ) {
+                    call.respond(HttpStatusCode.BadRequest, err("invalid_date_range", "from/to must be non-negative epoch seconds"))
+                    return@withUser
+                }
+                val rows = store.history(
+                    RideStore.HistoryScope.DRIVER, driver.id,
+                    statusRaw?.let { RideStatus.valueOf(it) }, typeRaw, from, to, limit, offset,
+                )
+                call.respond(HttpStatusCode.OK, DriverRideListDto(rows.map { it.toDriverDto() }, limit, offset))
             }
         }
     }

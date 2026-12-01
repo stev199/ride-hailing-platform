@@ -77,6 +77,32 @@ class InMemoryRideStore : RideStore {
                 .take(limit)
         }
 
+    override fun history(
+        scope: RideStore.HistoryScope,
+        userId: String,
+        status: RideStatus?,
+        rideType: String?,
+        fromSec: Long?,
+        toSec: Long?,
+        limit: Int,
+        offset: Int,
+    ): List<Ride> = synchronized(lock) {
+        rides.values
+            .filter {
+                when (scope) {
+                    RideStore.HistoryScope.RIDER -> it.riderId == userId
+                    RideStore.HistoryScope.DRIVER -> it.driverId == userId
+                }
+            }
+            .filter { status == null || it.status == status }
+            .filter { rideType == null || it.rideType == rideType }
+            .filter { fromSec == null || it.createdAtEpochSec >= fromSec }
+            .filter { toSec == null || it.createdAtEpochSec <= toSec }
+            .sortedWith(compareByDescending<Ride> { it.createdAtEpochSec }.thenByDescending { seq[it.id] ?: 0L })
+            .drop(offset)
+            .take(limit)
+    }
+
     override fun countPromoUses(code: String, riderId: String): Int = synchronized(lock) {
         rides.values.count { it.promoCode == code && it.riderId == riderId }
     }

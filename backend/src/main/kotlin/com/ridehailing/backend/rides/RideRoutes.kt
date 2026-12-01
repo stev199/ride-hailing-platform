@@ -5,12 +5,15 @@ import com.ridehailing.backend.auth.AuthService
 import com.ridehailing.backend.auth.Role
 import com.ridehailing.backend.auth.User
 import com.ridehailing.backend.auth.withUser
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -180,7 +183,14 @@ private suspend fun ApplicationCall.decodeCancelBody(): CancelBody {
     }
 }
 
-fun Route.rideRoutes(service: AuthService, rides: RideService, publicKeyHex: String, ratings: RatingsService) {
+fun Route.rideRoutes(
+    service: AuthService,
+    rides: RideService,
+    publicKeyHex: String,
+    ratings: RatingsService,
+    receipt: ReceiptService,
+    store: RideStore,
+) {
     post("/v1/rides") {
         call.withUser(service) { user ->
             val req = call.receive<RideCreateRequest>()
@@ -227,6 +237,50 @@ fun Route.rideRoutes(service: AuthService, rides: RideService, publicKeyHex: Str
             call.respond(HttpStatusCode.OK, RideListDto(rides = list, limit = limit, offset = offset))
         }
     }
+    get("/v1/rides/history") {
+        // P9-5 filterable ride history (spec: date/type/status filters; the rebook
+        // shortcut is client-side prefill from the ride detail - no backend). MUST be
+        // registered before /v1/rides/{id} (Ktor resolves the FIRST route at equal
+        // quality - the literal segment wins).
+        call.withUser(service) { user ->
+            val limitRaw = call.request.queryParameters["limit"]
+            val offsetRaw = call.request.queryParameters["offset"]
+            val limit = limitRaw?.toIntOrNull() ?: 20
+            val offset = offsetRaw?.toIntOrNull() ?: 0
+            if ((limitRaw != null && limitRaw.toIntOrNull() == null) ||
+                (offsetRaw != null && offsetRaw.toIntOrNull() == null) ||
+                limit !in 1..100 || offset < 0
+            ) {
+                call.respond(HttpStatusCode.BadRequest, err("invalid_pagination", "limit must be an integer in 1..100, offset must be an integer >= 0"))
+                return@withUser
+            }
+            val statusRaw = call.request.queryParameters["status"]
+            if (statusRaw != null && RideStatus.entries.none { it.name == statusRaw }) {
+                call.respond(HttpStatusCode.BadRequest, err("invalid_status", "Unknown ride status: $statusRaw"))
+                return@withUser
+            }
+            val typeRaw = call.request.queryParameters["type"]?.trim()?.takeIf { it.isNotEmpty() }
+            if (typeRaw != null && typeRaw.length > 32) {
+                call.respond(HttpStatusCode.BadRequest, err("invalid_type", "type must be at most 32 characters"))
+                return@withUser
+            }
+            val fromRaw = call.request.queryParameters["from"]
+            val toRaw = call.request.queryParameters["to"]
+            val from = fromRaw?.toLongOrNull()
+            val to = toRaw?.toLongOrNull()
+            if ((fromRaw != null && from == null) || (toRaw != null && to == null) ||
+                (from != null && from < 0) || (to != null && to < 0)
+            ) {
+                call.respond(HttpStatusCode.BadRequest, err("invalid_date_range", "from/to must be non-negative epoch seconds"))
+                return@withUser
+            }
+            val rows = store.history(
+                RideStore.HistoryScope.RIDER, user.id,
+                statusRaw?.let { RideStatus.valueOf(it) }, typeRaw, from, to, limit, offset,
+            ).map { it.toDto(publicKeyHex) }
+            call.respond(HttpStatusCode.OK, RideListDto(rides = rows, limit = limit, offset = offset))
+        }
+    }
     get("/v1/rides/{id}") {
         call.withUser(service) { user ->
             val id = call.parameters["id"] ?: ""
@@ -242,6 +296,23 @@ fun Route.rideRoutes(service: AuthService, rides: RideService, publicKeyHex: Str
                 // P8-5c: the pickup PIN is the RIDER's display-only surface (the driver
                 // presents it BACK at start - rider-gated, never on the driver DTO).
                 call.respond(HttpStatusCode.OK, ride.toDto(publicKeyHex, mine, ride.pickupPin))
+            }
+        }
+    }
+    get("/v1/rides/{id}/receipt") {
+        // P9-5 PDF receipt re-download: participant-only, COMPLETED only, hand-assembled
+        // PDF (self-hosted, no paid services, no PDF library - ReceiptService).
+        call.withUser(service) { user ->
+            when (val r = receipt.receiptFor(user, call.parameters["id"] ?: "")) {
+                is ReceiptService.ReceiptResult.Pdf -> {
+                    call.response.header(
+                        "Content-Disposition",
+                        "attachment; filename=\"ride-${r.ride.id.slice(0..7)}.pdf\"",
+                    )
+                    call.respondBytes(r.bytes, ContentType.Application.Pdf, HttpStatusCode.OK)
+                }
+                is ReceiptService.ReceiptResult.Error ->
+                    call.respond(HttpStatusCode.fromValue(r.status), err(r.code, "Receipt refused: ${r.code}"))
             }
         }
     }
