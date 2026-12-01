@@ -16,6 +16,7 @@ import ReportsPage from './pages/ReportsPage';
 import SafetyPage from './pages/SafetyPage';
 import SecurityPage from './pages/SecurityPage';
 import AnalyticsPage from './pages/AnalyticsPage';
+import MeshPage from './pages/MeshPage';
 import SupportPage from './pages/SupportPage';
 import LiveMapPage from './pages/LiveMapPage';
 
@@ -63,6 +64,7 @@ export default function App() {
             <Route path="/wallet" element={<WalletCreditPage />} />
             <Route path="/verification" element={<VerificationPage />} />
             <Route path="/live" element={<LiveMapPage />} />
+            <Route path="/mesh" element={<MeshPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

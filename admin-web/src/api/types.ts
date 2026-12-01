@@ -358,3 +358,27 @@ export interface SupportTicketList {
   limit: number;
   offset: number;
 }
+
+// ---- Part C Stage 5: mesh gateway admin surface (openapi MeshGatewayCall) ----
+
+/** One accepted mesh gateway call (admin-only table, MESH_READ). */
+export interface MeshGatewayCall {
+  id: string;
+  /** Mesh msgId hex (the durable replay guard). */
+  msgId: string;
+  /** mesh:direct | mesh:gateway_relay */
+  originChannel: string;
+  gatewayId: string;
+  hopCount: number;
+  /** Ordered breadcrumb hop hashes (hex). */
+  path: string[];
+  retries: number;
+  failovers: number;
+  rideId: string | null;
+  createdAtEpochSec: number;
+}
+
+/** GET /v1/admin/mesh/gateway-calls 200 (D49 offset pagination). */
+export interface MeshGatewayCallList {
+  items: MeshGatewayCall[];
+}

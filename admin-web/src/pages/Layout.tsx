@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
   { to: '/wallet', labelKey: 'nav.wallet', perm: Perm.MONEY_READ },
   { to: '/verification', labelKey: 'nav.verification', perm: Perm.VERIFICATION_READ },
   { to: '/live', labelKey: 'nav.live', perm: Perm.TRIPS_READ },
+  { to: '/mesh', labelKey: 'nav.mesh', perm: Perm.MESH_READ },
 ];
 
 export function useTheme(): [string, () => void] {

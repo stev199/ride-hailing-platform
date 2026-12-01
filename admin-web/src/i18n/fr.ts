@@ -29,6 +29,7 @@ const fr = {
     wallet: 'Portefeuille',
     promos: 'Promos',
     live: 'Carte en direct',
+    mesh: 'Maillage',
   },
   auth: {
     subtitle: 'Connectez-vous avec votre compte opérateur (téléphone ou e-mail + mot de passe).',
@@ -467,6 +468,28 @@ const fr = {
     creditedMinor: 'Crédité (minor)',
     transactions: 'Transactions',
     driverId: 'Chauffeur',
+  },
+
+  mesh: {
+    title: 'Réseau maillage',
+    subtitle: 'Appels passerelle du réseau Bluetooth hors ligne - canal d\'origine, passerelle, chemin de sauts (tables admin uniquement).',
+    empty: 'Aucun appel passerelle mesh enregistré.',
+    colChannel: 'Canal d\'origine',
+    colGateway: 'Passerelle',
+    colHops: 'Sauts',
+    colRide: 'Course',
+    channel: { direct: 'Direct depuis le maillage', relay: 'Via relais passerelle' },
+    pathTitle: 'Chemin mesh (breadcrumbs, ordonnés)',
+    pathPrivacy: 'Sauts agrégés uniquement - les tables admin ne portent jamais d\'adresse passager.',
+    prev: 'Précédent',
+    next: 'Suivant',
+    cancel: 'Annuler',
+    revokeTitle: 'Révoquer une identité mesh',
+    revokeOwnerLabel: 'Id propriétaire (uuid utilisateur)',
+    revoke: 'Révoquer',
+    revokeBody: 'Chaque enveloppe passerelle signée par ce propriétaire sera rejetée (signature_or_key_invalid). Audité.',
+    revokeConfirm: 'Confirmer la révocation',
+    revokeDone: 'Identité mesh révoquée pour {{ownerId}}.',
   },
 
 };

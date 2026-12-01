@@ -1,5 +1,6 @@
 import type {
   AnalyticsSummary,
+  MeshGatewayCallList,
   AdminReport,
   AdminReportList,
   ApiError,
@@ -173,6 +174,18 @@ export class ApiClient {
   /** POST /v1/admin/safety-incidents/{id}/resolve {resolution} - 409 already_resolved verbatim. */
   resolveSafetyIncident(id: string, resolution: string): Promise<SafetyIncident> {
     return this.post<SafetyIncident>(`/v1/admin/safety-incidents/${id}/resolve`, { resolution });
+  }
+
+  // ---- Part C Stage 5: mesh gateway admin surface (MESH_READ / MESH_ADMIN) ----
+
+  /** GET /v1/admin/mesh/gateway-calls - newest first, D49 offset pagination (limit 1..500, server default 25). */
+  listMeshGatewayCalls(limit: number, offset: number): Promise<MeshGatewayCallList> {
+    return this.get<MeshGatewayCallList>(`/v1/admin/mesh/gateway-calls?limit=${limit}&offset=${offset}`);
+  }
+
+  /** POST /v1/admin/mesh/keys/{ownerId}/revoke - 404 mesh_key_not_found verbatim, audited server-side. */
+  revokeMeshKey(ownerId: string): Promise<{ status: string; ownerId: string }> {
+    return this.post(`/v1/admin/mesh/keys/${ownerId}/revoke`, {});
   }
 
   // ---- P9-4 security center (SECURITY_READ / SECURITY_WRITE surfaces) ----

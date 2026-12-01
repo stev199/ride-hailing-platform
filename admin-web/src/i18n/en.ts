@@ -33,6 +33,7 @@ const en = {
     wallet: 'Wallet',
     promos: 'Promos',
     live: 'Live map',
+    mesh: 'Mesh',
   },
   auth: {
     subtitle: 'Sign in with your operator account (phone or email + password).',
@@ -470,6 +471,28 @@ const en = {
     creditedMinor: 'Credited (minor)',
     transactions: 'Transactions',
     driverId: 'Driver',
+  },
+
+  mesh: {
+    title: 'Mesh network',
+    subtitle: 'Gateway calls from the offline Bluetooth network - origin channel, gateway, hop path (admin-only tables).',
+    empty: 'No mesh gateway calls recorded yet.',
+    colChannel: 'Origin channel',
+    colGateway: 'Gateway',
+    colHops: 'Hops',
+    colRide: 'Ride',
+    channel: { direct: 'Direct from mesh', relay: 'Via gateway relay' },
+    pathTitle: 'Mesh path (breadcrumbs, ordered)',
+    pathPrivacy: 'Aggregate hops only - the admin tables never carry rider addresses.',
+    prev: 'Previous',
+    next: 'Next',
+    cancel: 'Cancel',
+    revokeTitle: 'Revoke a mesh identity',
+    revokeOwnerLabel: 'Owner id (user uuid)',
+    revoke: 'Revoke',
+    revokeBody: 'Every gateway envelope signed by this owner will be rejected (signature_or_key_invalid). Audited.',
+    revokeConfirm: 'Confirm revoke',
+    revokeDone: 'Mesh identity revoked for {{ownerId}}.',
   },
 
 };
