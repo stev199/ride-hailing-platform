@@ -60,6 +60,15 @@ data class MeshRideRequest(
     val createdAtSec: Long,
 )
 
+/** The sealed QUOTE_ACCEPT payload (rider -> backend) and TRIP_UPDATE echo. */
+@Serializable
+data class MeshQuoteAcceptPayload(
+    val riderId: String,
+    val rideId: String,
+    val nonce: String,
+    val createdAtSec: Long,
+)
+
 /** The sealed QUOTE return payload (backend -> rider). */
 @Serializable
 data class MeshQuoteResponse(
@@ -205,9 +214,11 @@ class MeshGatewayService(
     private val keys: MeshOriginKeyStore,
     private val calls: MeshGatewayCallStore,
     private val rideService: RideService,
+    private val rides: com.ridehailing.backend.rides.RideStore,
     private val users: UserStore,
     private val identity: MeshBackendIdentity,
     private val clock: Clock,
+    private val eventRecorder: (String, Map<String, Any?>) -> Unit = { _, _ -> },
     private val replay: ReplayCache = ReplayCache(),
     private val replayGraceSec: Long = 300,
 ) {
@@ -229,6 +240,9 @@ class MeshGatewayService(
             unwrapped to true
         } else {
             envelope to false
+        }
+        if (inner.type == MessageType.QUOTE_ACCEPT) {
+            return handleQuoteAccept(envelope, inner, gatewayId, receivedAt)
         }
         if (inner.type != MessageType.RIDE_REQUEST) return GatewayOutcome.Rejected("not_a_ride_request")
 
@@ -342,6 +356,97 @@ class MeshGatewayService(
             createdAtSec = clock.instant().epochSecond.toInt(),
         )
         return Codec.encode(wrapper)
+    }
+
+    /**
+     * GATE 5: the rider's QUOTE_ACCEPT leg. The ride already EXISTS (the mesh
+     * booking rides the SAME RideService - slice A) and sits REQUESTED waiting
+     * for dispatch; the accept CONFIRMS it: verified + decrypted (same trust
+     * chain), ownership + status checked, audited (mesh_quote_accepted), and a
+     * TRIP_UPDATE envelope (sealed to the rider) returns for the mesh leg.
+     */
+    private fun handleQuoteAccept(
+        wrapper: Envelope,
+        accept: Envelope,
+        gatewayId: ByteArray,
+        receivedAt: Long,
+    ): GatewayOutcome {
+        if (abs(receivedAt - accept.createdAtSec) > replayGraceSec) {
+            return GatewayOutcome.Rejected("stale_request")
+        }
+        val signed = Codec.immutableRegion(accept)
+        val owner = keys.all().firstOrNull { key ->
+            !key.revoked && key.epoch == accept.originEpoch && runCatching {
+                MeshCrypto.verify(MeshCrypto.ed25519PublicKeyFromRaw(key.publicKeyRaw), signed, accept.originSignature)
+            }.getOrDefault(false)
+        } ?: return GatewayOutcome.Rejected("signature_or_key_invalid")
+        if (!replay.firstSeen(accept.msgId.toHex())) return GatewayOutcome.Rejected("replay")
+        val plaintext = runCatching {
+            MeshCrypto.open(identity.sealing.private, identity.sealing.public, accept.payload)
+        }.getOrNull() ?: return GatewayOutcome.Rejected("undecryptable_payload")
+        val request = runCatching { meshJson.decodeFromString<MeshQuoteAcceptPayload>(plaintext.decodeToString()) }
+            .getOrNull() ?: return GatewayOutcome.Rejected("bad_request_payload")
+        if (request.riderId != owner.ownerId) return GatewayOutcome.Rejected("owner_mismatch")
+
+        val ride = rides.byId(request.rideId)
+            ?: return GatewayOutcome.Rejected("ride_not_found")
+        if (ride.riderId != request.riderId) return GatewayOutcome.Rejected("owner_mismatch")
+        if (ride.status != com.ridehailing.backend.rides.RideStatus.REQUESTED) {
+            return GatewayOutcome.Rejected("not_requestable")
+        }
+        eventRecorder(
+            "mesh_quote_accepted",
+            mapOf(
+                "rideId" to ride.id,
+                "riderId" to request.riderId,
+                "msgId" to accept.msgId.toHex(),
+                "gatewayId" to gatewayId.toHex(),
+            ),
+        )
+        calls.record(
+            MeshGatewayCall(
+                id = UUID.randomUUID().toString(),
+                msgId = accept.msgId.toHex(),
+                originChannel = if (wrapper.type == MessageType.GATEWAY_RELAY) "mesh:gateway_relay" else "mesh:direct",
+                gatewayId = gatewayId.toHex(),
+                hopCount = accept.hopSection.hopCount,
+                path = accept.hopSection.breadcrumbs.map { it.hopIdHash.toHex() },
+                retries = 0,
+                failovers = 0,
+                rideId = ride.id,
+                createdAtEpochSec = receivedAt,
+            ),
+        )
+        val key = keys.findLatest(request.riderId)
+        val updateJson = meshJson.encodeToString(
+            MeshQuoteAcceptPayload.serializer(),
+            MeshQuoteAcceptPayload(
+                riderId = request.riderId,
+                rideId = ride.id,
+                nonce = "trip-update-${request.nonce}",
+                createdAtSec = receivedAt,
+            ),
+        )
+        val payload = if (key != null && key.sealingKeyRaw.size == 32) {
+            runCatching {
+                MeshCrypto.seal(MeshCrypto.x25519PublicFromRaw(key.sealingKeyRaw), updateJson.toByteArray())
+            }.getOrDefault(updateJson.toByteArray())
+        } else {
+            updateJson.toByteArray()
+        }
+        val response = Validator.buildEnvelope(
+            type = MessageType.TRIP_UPDATE,
+            flags = Flags.CRITICAL or Flags.ENCRYPTED,
+            destination = Destination(DestKind.NODE, accept.originId),
+            payload = payload,
+            maxHops = accept.maxHops,
+            ttlSec = accept.ttlSec,
+            identity = identity.signing,
+            originId = backendOriginId(),
+            originEpoch = 1,
+            createdAtSec = receivedAt.toInt(),
+        )
+        return GatewayOutcome.Payload(Codec.encode(response))
     }
 
     /** Stable non-rotating backend origin id (hash of the signing public key). */

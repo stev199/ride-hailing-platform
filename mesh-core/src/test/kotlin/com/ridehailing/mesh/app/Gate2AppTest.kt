@@ -424,8 +424,20 @@ class Gate2AppTest {
             originId = MeshCrypto.sha256("r".toByteArray()).copyOf(8), originEpoch = 1, createdAtSec = 0,
         )
         assertEquals(GatewayRelayResult.NotRelayable, svc.onEnvelope(wrongDest))
-        assertTrue(injected.isEmpty())
-        assertTrue(backendLink.forwarded.isEmpty())
+        // QUOTE_ACCEPT IS relayable now (GATE 5: the rider's accept leg rides the
+        // same opaque path - backend processes it, TRIP_UPDATE returns wrapped).
+        val accept = Validator.buildEnvelope(
+            type = MessageType.QUOTE_ACCEPT, flags = Flags.ENCRYPTED,
+            destination = Destination(DestKind.GATEWAY_ANY), payload = "a".toByteArray(),
+            maxHops = 3, ttlSec = 30, identity = rider,
+            originId = MeshCrypto.sha256("r".toByteArray()).copyOf(8), originEpoch = 1, createdAtSec = 0,
+        )
+        val acceptResult = svc.onEnvelope(accept)
+        assertTrue(
+            acceptResult == GatewayRelayResult.Forwarded || acceptResult == GatewayRelayResult.BackendRejected,
+            "QUOTE_ACCEPT must be forwarded (opaque) - got $acceptResult",
+        )
+        assertTrue(backendLink.forwarded.isNotEmpty())
     }
 
     @Test

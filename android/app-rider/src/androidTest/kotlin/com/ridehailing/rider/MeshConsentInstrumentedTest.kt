@@ -89,7 +89,7 @@ class MeshConsentInstrumentedTest {
         // BELOW the fold on the emulator - bring the toggle on-screen.
         composeRule.onAllNodesWithTag("mesh_toggle_rider_use")
             .fetchSemanticsNodes().isNotEmpty()
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_toggle_rider_use"))
+        composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_toggle_rider_use"))
         composeRule.waitForIdle()
     }
 
@@ -144,7 +144,7 @@ class MeshConsentInstrumentedTest {
     fun diagnosticsCard_isAggregateOnly_andShowsOfflineBadge() {
         storyboard.step("Diagnostics card renders with the OFFLINE_NO_PEERS badge") {
             openSettings()
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_health_badge"))
+            composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_health_badge"))
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("mesh_health_badge").assertIsDisplayed()
             val badge = composeRule.activity.getString(MapR.string.mesh_diag_health_offline)
@@ -184,7 +184,7 @@ class MeshConsentInstrumentedTest {
         storyboard.step("Offline-ride surface counts 3 drivers heard") {
             composeRule.waitForIdle()
             val activity = composeRule.activity
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_beacon_count"))
+            composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_beacon_count"))
             composeRule.waitForIdle()
             val expected = activity.getString(MapR.string.mesh_ride_beacons, 3)
             composeRule.waitUntil(timeoutMillis = 10_000) {

@@ -113,8 +113,11 @@ class GatewayRelayService(
     fun onEnvelope(env: Envelope): GatewayRelayResult {
         // PRESENCE relays to the gateway too (spec: "relayed to gateways ... encrypted
         // to the backend only"); the gateway handles it exactly as opaquely.
+        // QUOTE_ACCEPT relays as well (GATE 5: the rider's accept leg rides the
+        // same opaque path back - the backend processes it, the TRIP_UPDATE
+        // returns wrapped exactly like the QUOTE).
         val relayable = env.type == MessageType.GATEWAY_RELAY || env.type == MessageType.RIDE_REQUEST ||
-            env.type == MessageType.PRESENCE
+            env.type == MessageType.PRESENCE || env.type == MessageType.QUOTE_ACCEPT
         val forGateway = env.destination.kind == DestKind.GATEWAY_ANY ||
             (env.destination.kind == DestKind.NODE && env.destination.id?.contentEquals(gatewayId) == true)
         if (!relayable || !forGateway) return GatewayRelayResult.NotRelayable

@@ -258,7 +258,12 @@ class MeshGatewayTest {
             )
         }
         val envelopeBytes = buildRideRequest(riderSigning, riderSealing.public, backendSealingKey, riderUser.id, nowSec)
-        client.postGateway(envelopeBytes)
+        val meshResponse = client.postGateway(envelopeBytes)
+        assertEquals(HttpStatusCode.OK, meshResponse.status)
+        assertEquals(
+            "ok", meshResponse.json()["status"]!!.jsonPrimitive.content,
+            "the mesh booking must succeed (a rejection here is a silent regression)",
+        )
 
         val history = client.get("/v1/rides/history") { header(HttpHeaders.Authorization, "Bearer $riderToken") }
         val rides = history.json()["rides"]!!.jsonArray

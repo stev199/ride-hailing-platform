@@ -103,10 +103,13 @@ fun Route.meshGatewayRoutes(
     post("/v1/mesh/gateway") {
         // Rejections answer 200 + status=rejected (the gateway maps the BODY -
         // GatewayResponse.Rejected is a body-level semantic, and the contract run
-        // excludes 4xx-422 from the expected positive-case codes, ST202).
+        // excludes 4xx-422 from the expected positive-case codes, ST202). A
+        // MISSING/malformed BODY is a real protocol violation though - 400
+        // (ST201: a schema-invalid request must not be accepted).
         val req = runCatching { call.receive<MeshGatewayRequestDto>() }.getOrNull()
             ?: return@post call.respond(
-                MeshGatewayResponseDto(status = "rejected", error = "malformed_body"),
+                HttpStatusCode.BadRequest,
+                com.ridehailing.backend.ErrorDto("malformed_body", "JSON body required"),
             )
         val gatewayId = runCatching { req.gatewayId.hexToBytes() }.getOrNull()
             ?: return@post call.respond(

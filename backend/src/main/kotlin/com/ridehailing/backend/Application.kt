@@ -487,9 +487,11 @@ class AuthGraph(
         keys = meshKeyStore,
         calls = meshCallStore,
         rideService = rideService,
+        rides = rideStore,
         users = users,
         identity = meshIdentity,
         clock = java.time.Clock.systemUTC(),
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
     )
 
     /** P9-4 security center: auth-side detection (NEW_DEVICE/NEW_IP/spike). */

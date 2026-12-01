@@ -3222,11 +3222,12 @@ paths:
               $ref: "#/components/schemas/MeshGatewayRequest"
       responses:
         "200":
-          description: The QUOTE envelope to re-inject verbatim (status ok)
+          description: The QUOTE envelope to re-inject verbatim (status ok) - or status=rejected with the verbatim reason (nothing is injected)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/MeshGatewayResponse"
+        "400": { $ref: "#/components/responses/ValidationError" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /v1/mesh/keys:
     post:

@@ -69,7 +69,7 @@ class MeshConsentInstrumentedTest {
         }
         check(there) { "settings tab never showed the driver mesh consent card" }
         // Scrollable pane (M-4d fix): the driver consent card sits BELOW the fold.
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_toggle_driver_accept"))
+        composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_toggle_driver_accept"))
         composeRule.waitForIdle()
     }
 
@@ -130,7 +130,7 @@ class MeshConsentInstrumentedTest {
     fun diagnosticsCard_onDriverSettings_showsOfflineBadge() {
         storyboard.step("Driver diagnostics card + offline badge") {
             openSettings()
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("mesh_health_badge"))
+            composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_health_badge"))
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("mesh_health_badge").assertIsDisplayed()
             composeRule.onNodeWithText(composeRule.activity.getString(MapR.string.mesh_diag_health_offline))

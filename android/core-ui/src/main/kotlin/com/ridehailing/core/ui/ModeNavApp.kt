@@ -137,7 +137,8 @@ fun ModeNavApp(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .semantics { testTag = "settings_pane_scroll" },
                     ) {
                         settingsBody()
                     }
