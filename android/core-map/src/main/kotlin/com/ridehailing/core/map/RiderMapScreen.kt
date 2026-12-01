@@ -17,6 +17,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -37,13 +38,31 @@ fun RiderMapScreen(
 ) {
     val placesVm: PlacesViewModel = hiltViewModel()
     val bookingVm: BookingViewModel = hiltViewModel()
+    val offlineVm: OfflineRideViewModel = hiltViewModel()
     val recents by placesVm.recentPlaces.collectAsState()
     val query by placesVm.query.collectAsState()
     val results by placesVm.results.collectAsState()
     val booking by bookingVm.state.collectAsState()
+    val meshBeacons by offlineVm.meshBeacons.collectAsState()
+
+    // M-4c slice 3: beacon markers on the cached map. Georeferencing v1 assumes the
+    // rider sits at the map camera center (the city extract center) - real GPS offsets
+    // land with the location work; the beacons are RELATIVE meter offsets by privacy
+    // design, so the conversion is one linear deg-per-meter step.
+    val beaconMarkers = remember(config, meshBeacons) {
+        meshBeacons.map { b ->
+            val latDeg = b.latOffsetM / 111_320.0
+            val lngDeg = b.lonOffsetM / (111_320.0 * Math.cos(Math.toRadians(config.centerLat)))
+            BeaconMapMarker(config.centerLat + latDeg, config.centerLng + lngDeg)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        MapScreen(config = config, modifier = Modifier.fillMaxSize())
+        MapScreen(
+            config = config,
+            beaconMarkers = beaconMarkers,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         Column(modifier = Modifier.fillMaxSize()) {
             TextField(
@@ -149,6 +168,15 @@ fun RiderMapScreen(
                             onToggleSchedule = bookingVm::toggleScheduleLater,
                             onScheduleMinutes = bookingVm::setScheduleMinutes,
                             onSchedule = bookingVm::schedule,
+                        )
+                        // M-4c slice 3: the offline-ride surface (beacons + estimate +
+                        // quote timeline). Rides the SAME pickup/dropoff/ride-type the
+                        // online booking holds; the on-device estimator does the math
+                        // offline from the cached signed bundle.
+                        OfflineRideCard(
+                            pickup = booking.pickup,
+                            dropoff = booking.dropoff,
+                            rideType = booking.selectedRideType,
                         )
                         // P8-3: the rider's booking intents (empty list renders nothing).
                         ScheduledTripsCard(

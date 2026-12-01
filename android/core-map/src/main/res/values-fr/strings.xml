@@ -342,4 +342,29 @@
     <string name="mesh_diag_routes">Routes connues</string>
     <string name="mesh_diag_gateways">Passerelles joignables</string>
     <string name="mesh_diag_privacy">Compteurs agrégés uniquement - jamais de données par passager.</string>
+
+    <!-- M-4c slice 3 : surface course hors ligne côté passager -->
+    <string name="mesh_ride_title">Course hors ligne (maillage Bluetooth)</string>
+    <string name="mesh_ride_beacons">%1$d chauffeurs détectés à proximité</string>
+    <string name="mesh_ride_idle">Définissez départ et destination pour obtenir une estimation hors ligne.</string>
+    <string name="mesh_ride_estimate">Estimation : %1$s–%2$s %3$s</string>
+    <string name="mesh_ride_not_final">Estimation sur l\'appareil - PAS le prix final. Le devis final revient via le maillage.</string>
+    <string name="mesh_ride_pending">Demande envoyée via le maillage - devis en attente.</string>
+    <string name="mesh_ride_quote">Devis final : %1$s %2$s</string>
+    <string name="mesh_ride_quote_expiry">Expire dans %1$d s</string>
+    <string name="mesh_ride_diff_same">Le devis final correspond à l\'estimation sur l\'appareil.</string>
+    <string name="mesh_ride_diff_minor">Le devis final diffère légèrement de l\'estimation sur l\'appareil.</string>
+    <string name="mesh_ride_diff_major">Le devis final diffère nettement de l\'estimation sur l\'appareil.</string>
+    <string name="mesh_ride_expired">Devis expiré - vous pouvez redemander.</string>
+    <string name="mesh_ride_failed">Échec de la demande : %1$s</string>
+    <string name="mesh_ride_timeline">Chronologie : %1$s</string>
+    <string name="mesh_ride_step_idle">en attente du départ/destination</string>
+    <string name="mesh_ride_step_estimate">estimation prête</string>
+    <string name="mesh_ride_step_pending">demande envoyée</string>
+    <string name="mesh_ride_step_quote">devis reçu</string>
+    <string name="mesh_ride_step_expired">devis expiré</string>
+    <string name="mesh_ride_step_failed">demande échouée</string>
+    <string name="mesh_ride_no_config">Pas de tarifs en cache - ouvrez l\'app une fois en ligne pour les mettre en cache, ensuite les estimations marchent hors ligne.</string>
+    <string name="mesh_ride_request">Demander via le réseau hors ligne</string>
+    <string name="mesh_ride_reset">Revenir au début</string>
 </resources>

@@ -342,4 +342,29 @@
     <string name="mesh_diag_routes">Known routes</string>
     <string name="mesh_diag_gateways">Reachable gateways</string>
     <string name="mesh_diag_privacy">Aggregate counters only - never per-rider data.</string>
+
+    <!-- M-4c slice 3: rider offline-ride surface -->
+    <string name="mesh_ride_title">Offline ride (Bluetooth mesh)</string>
+    <string name="mesh_ride_beacons">%1$d drivers heard nearby</string>
+    <string name="mesh_ride_idle">Assign pickup and drop-off to get an offline estimate.</string>
+    <string name="mesh_ride_estimate">Estimate: %1$s–%2$s %3$s</string>
+    <string name="mesh_ride_not_final">On-device estimate - NOT the final price. The final quote comes back over the mesh.</string>
+    <string name="mesh_ride_pending">Request sent over the mesh - waiting for a quote.</string>
+    <string name="mesh_ride_quote">Final quote: %1$s %2$s</string>
+    <string name="mesh_ride_quote_expiry">Expires in %1$d s</string>
+    <string name="mesh_ride_diff_same">The final quote matches the on-device estimate.</string>
+    <string name="mesh_ride_diff_minor">The final quote differs slightly from the on-device estimate.</string>
+    <string name="mesh_ride_diff_major">The final quote differs noticeably from the on-device estimate.</string>
+    <string name="mesh_ride_expired">Quote expired - you can request again.</string>
+    <string name="mesh_ride_failed">Request failed: %1$s</string>
+    <string name="mesh_ride_timeline">Timeline: %1$s</string>
+    <string name="mesh_ride_step_idle">waiting for pickup/drop-off</string>
+    <string name="mesh_ride_step_estimate">estimate ready</string>
+    <string name="mesh_ride_step_pending">request sent</string>
+    <string name="mesh_ride_step_quote">quote received</string>
+    <string name="mesh_ride_step_expired">quote expired</string>
+    <string name="mesh_ride_step_failed">request failed</string>
+    <string name="mesh_ride_no_config">No cached fare config - open the app once online to cache it, then estimates work offline.</string>
+    <string name="mesh_ride_request">Request over offline network</string>
+    <string name="mesh_ride_reset">Back to start</string>
 </resources>

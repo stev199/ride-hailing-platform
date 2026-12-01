@@ -342,4 +342,29 @@
     <string name="mesh_diag_routes">المسارات المعروفة</string>
     <string name="mesh_diag_gateways">البوابات المتاحة</string>
     <string name="mesh_diag_privacy">عدّادات مجمعة فقط - لا بيانات لكل راكب أبداً.</string>
+
+    <!-- M-4c slice 3: واجهة الرحلة دون اتصال للراكب -->
+    <string name="mesh_ride_title">رحلة دون اتصال (شبكة البلوتوث)</string>
+    <string name="mesh_ride_beacons">تم رصد %1$d من السائقين القريبين</string>
+    <string name="mesh_ride_idle">حدد نقطة الانطلاق والوجهة للحصول على تقدير دون اتصال.</string>
+    <string name="mesh_ride_estimate">التقدير: %1$s–%2$s %3$s</string>
+    <string name="mesh_ride_not_final">تقدير على الجهاز - ليس السعر النهائي. العرض النهائي يعود عبر الشبكة المتداخلة.</string>
+    <string name="mesh_ride_pending">تم إرسال الطلب عبر الشبكة - في انتظار العرض.</string>
+    <string name="mesh_ride_quote">العرض النهائي: %1$s %2$s</string>
+    <string name="mesh_ride_quote_expiry">ينتهي خلال %1$d ثانية</string>
+    <string name="mesh_ride_diff_same">العرض النهائي يطابق التقدير على الجهاز.</string>
+    <string name="mesh_ride_diff_minor">العرض النهائي يختلف قليلاً عن التقدير على الجهاز.</string>
+    <string name="mesh_ride_diff_major">العرض النهائي يختلف بشكل ملحوظ عن التقدير على الجهاز.</string>
+    <string name="mesh_ride_expired">انتهى العرض - يمكنك الطلب مجدداً.</string>
+    <string name="mesh_ride_failed">فشل الطلب: %1$s</string>
+    <string name="mesh_ride_timeline">الجدول الزمني: %1$s</string>
+    <string name="mesh_ride_step_idle">في انتظار الانطلاق/الوجهة</string>
+    <string name="mesh_ride_step_estimate">التقدير جاهز</string>
+    <string name="mesh_ride_step_pending">تم إرسال الطلب</string>
+    <string name="mesh_ride_step_quote">تم استلام العرض</string>
+    <string name="mesh_ride_step_expired">انتهى العرض</string>
+    <string name="mesh_ride_step_failed">فشل الطلب</string>
+    <string name="mesh_ride_no_config">لا توجد أسعار مخزنة - افتح التطبيق مرة واحدة أثناء الاتصال لتخزينها، بعدها تعمل التقديرات دون اتصال.</string>
+    <string name="mesh_ride_request">اطلب عبر الشبكة دون اتصال</string>
+    <string name="mesh_ride_reset">العودة إلى البداية</string>
 </resources>
