@@ -794,9 +794,20 @@ jobs:
           # google_apis, so root+date works here.
           adb root || echo "[warn] adb root unavailable - clock sync skipped"
           sleep 3; adb wait-for-device
-          adb shell date -s "$(date -u +%Y%m%d.%H%M%S)" && echo "[ok] emulator clock synced to the runner (UTC)" \
+          # RUN 46761025580 ROOT CAUSE (the log: "Fri Feb  2 06:12:22 UTC 2001"):
+          # toybox date -s does NOT parse "YYYYMMDD.HHMMSS" (busybox MMDDhhmm[YY][.ss]
+          # semantics garbled it into year 2001) - use the unambiguous @epoch form.
+          adb shell date -s @$(date -u +%s) >/dev/null && echo "[ok] emulator clock synced to the runner (epoch $(date -u +%s))" \
             || echo "[warn] clock sync failed - relying on the device clock"
+          adb shell date || true
           adb reverse tcp:7070 tcp:7070 || echo "[warn] adb reverse tcp:7070 failed - POSTs fall back to 10.0.2.2"
+          # BOTH reversals must be REGISTERED after the adb root adbd restart (a
+          # cleared reversal looks "fine" from the host side and only breaks the
+          # DEVICE-side connects) - assert the table, not just the exit code.
+          adb reverse --list | tee /tmp/reversals.txt
+          grep -q "tcp:7300" /tmp/reversals.txt || adb reverse tcp:7300 tcp:7300
+          grep -q "tcp:7070" /tmp/reversals.txt || adb reverse tcp:7070 tcp:7070
+          adb reverse --list | tee /tmp/reversals-final.txt
           node tools/report/step-collector.js --port 7070 --out gate5-art >/dev/null 2>&1 &
           echo $! > /tmp/collector.pid
           for i in $(seq 1 10); do
@@ -820,17 +831,24 @@ jobs:
             -e e2eAdminPassword "contract-admin-pass-42" \
             -e viewerUrl http://127.0.0.1:7070 \
             com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee artifacts-gate5.log
+          # Evidence dump runs ALWAYS (the r82 lesson: 0 pngs with an OK test was
+          # undebuggable without the app-side [storyboard] POST lines in logcat).
+          adb logcat -d > logcat-gate5.txt
           # Fail-closed gates (round-12 policy, same as e2e-booking): JUnit OK line AND
           # real storyboard evidence - a skip produces 0 pngs and must fail the cell.
           grep -qE '^OK \([0-9]+ tests?\)' artifacts-gate5.log || {
             adb logcat -d | grep -iE 'AndroidRuntime|FATAL|Ktor| okhttp|CIO|ridehailing|System.out|bridge|MeshBridge|MeshRide|10\.0\.2\.2' | grep -v AppsFilter | tail -100 || true
-            adb logcat -d > logcat-gate5.txt
             tail -40 bridge.log || true
             docker compose -f infra/docker-compose.yml --profile infra --profile app --profile test logs backend 2>/dev/null | grep -iE 'mesh|gateway|login|rides|POST|GET' | tail -30 || true
             echo "::error::instrumentation did not report OK"; exit 1
           }
           PNGS=$(find gate5-art -name '*.png' 2>/dev/null | wc -l)
-          [ "$PNGS" -ge 3 ] || { echo "::error::gate5 flow captured $PNGS storyboard pngs (<3) - fail-closed"; exit 1; }
+          [ "$PNGS" -ge 3 ] || {
+            # 0-pngs diagnosis: the app-side [storyboard] POST lines + the reversal table
+            grep -E "storyboard|POST" logcat-gate5.txt | tail -20 || true
+            adb reverse --list || true
+            echo "::error::gate5 flow captured $PNGS storyboard pngs (<3) - fail-closed"; exit 1
+          }
           echo "gate5 evidence: $PNGS storyboard pngs"
       - name: Stop the bridge + collector (job hygiene)
         if: always()
