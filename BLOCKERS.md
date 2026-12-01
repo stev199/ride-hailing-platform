@@ -32,6 +32,41 @@ Status: closed
 
 ## B-3 (2026-12-01, round-66): GATE 4 permission-revocation cell parked
 
+UPDATE (2026-12-01, round-78): ROOT CAUSE ISOLATED FROM PRIMARY EVIDENCE - the
+r66 "emulator IMAGE instability" hypothesis was WRONG. Artifact logcat of the
+reproduction run 46700615313 (ui-rider-0, emulator-5554.log line ~80700):
+
+    17:29:36.535  ActivityManager: Killing 6681:com.ridehailing.rider/u0a192 (adj 0): permissions revoked
+
+The PLATFORM force-stops the app-under-test when its runtime permissions are
+revoked - that is Android's by-design security behavior (a runtime-permission
+revocation kills the target app so it cannot keep stale grants), independent
+of the pm grant/revoke mechanism (the cell's own log shows UiAutomation
+warning the shell pm path is "less robust", but the kill is PackageManager
+behavior either way). AndroidJUnitRunner then reports the TARGET process as
+crashed ("Test run failed to complete. Instrumentation run failed due to
+Process crashed") and ABORTS the remaining shard - the deterministic 5/12
+stop in both reproduced runs. NOT an app defect: the consent-first code path
+never runs into the kill (the kill precedes any app-level handling); the
+final "deletePackageX" kills in the log are AGP's normal post-run uninstall.
+
+Consequences:
+1. The cell's survival premise is untestable as written: "the app survives a
+   revocation mid-session" contradicts the platform model - the app DOESN'T
+   survive it BY DESIGN (the platform kills it).
+2. The REAL contracts are already pinned elsewhere: crash-immunity of the
+   app's own path (JVM tier, consent-first gates) + consent persistence
+   across process death (M-4d activity-recreation cell + the JVM
+   MeshStateStore/SnapshotCodec tier).
+3. RE-ENABLE PATH (designed, not yet landed): rewrite the cell as a
+   RECOVERY cell - revoke, then RELAUNCH via ActivityScenario and assert the
+   app comes back healthy (activity RESUMED, consent choice survived in the
+   REAL DataStore, no crash loop) - and run it in a DEDICATED lane (nightly,
+   am-instrument with a per-test-status gate) because the platform kill still
+   ends a shared gradle shard by "Process crashed" run-abort semantics.
+
+## B-3 (2026-12-01, round-66): GATE 4 permission-revocation cell parked
+
 The `pm grant/revoke` cycle destabilizes the CI EMULATOR IMAGE itself: the
 instrumentation process crashes in a SUBSEQUENT test after the cell runs
 (twice reproduced, runs 46691626561 and 46700615313), even with the

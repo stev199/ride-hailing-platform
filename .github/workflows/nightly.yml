@@ -179,10 +179,14 @@ jobs:
             -v "$PWD/tests/load:/scripts" -e BASE_URL=http://localhost:8080 \
             grafana/k6:0.54.0 run /scripts/k6-booking-chat-ws.js --summary-export load-summary.json \
             | tee load-test.log
-          # Fail-closed: the log must carry the k6 exit summary AND no threshold breach
-          grep -q "THRESHOLDS" load-test.log || { echo "::error::k6 produced no threshold summary"; exit 1; }
-          if grep -qE "✗ (thresholds|checks)" load-test.log || grep -q "thresholds.*✗" load-test.log; then
-            echo "::error::load thresholds breached - see load-test.log"; exit 1
+          # Fail-closed (round-78): k6 exits NON-ZERO (99) on any threshold breach -
+          # the docker run above already failed the step then. Belt and braces for
+          # the log gate: the end-of-test summary must exist, and k6 v0.5x prints
+          # each threshold inline with ✓/✗ (no "THRESHOLDS" header) - a ✗ anywhere
+          # in the summary block is a breach even if the exit code were swallowed.
+          grep -q "checks" load-test.log || { echo "::error::k6 produced no end-of-test summary"; exit 1; }
+          if grep -qE "✗" load-test.log; then
+            echo "::error::load threshold/check breached - see load-test.log"; exit 1
           fi
       - uses: actions/upload-artifact@v4
         if: always()
