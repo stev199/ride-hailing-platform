@@ -40,6 +40,10 @@ export enum Perm {
   SUPPORT_WRITE = 'SUPPORT_WRITE',
   /** P9-3: read the admin analytics summary - mirror of Rbac.kt ANALYTICS_READ. */
   ANALYTICS_READ = 'ANALYTICS_READ',
+  /** P9-4: read the security center (anomalies, fraud signals, privacy queue) - mirror of Rbac.kt SECURITY_READ. */
+  SECURITY_READ = 'SECURITY_READ',
+  /** P9-4: resolve/fulfill security events (incl. GDPR delete fulfillment) - mirror of Rbac.kt SECURITY_WRITE. */
+  SECURITY_WRITE = 'SECURITY_WRITE',
 }
 
 export const ALL_PERMS: Perm[] = [
@@ -66,6 +70,8 @@ export const ALL_PERMS: Perm[] = [
   Perm.SUPPORT_READ,
   Perm.SUPPORT_WRITE,
   Perm.ANALYTICS_READ,
+  Perm.SECURITY_READ,
+  Perm.SECURITY_WRITE,
 ];
 
 const READ_ONLY: Perm[] = [
@@ -107,6 +113,8 @@ export const PERMISSIONS_BY_ROLE: Record<Role, Perm[]> = {
     Perm.SUPPORT_READ,
     Perm.SUPPORT_WRITE,
     Perm.ANALYTICS_READ,
+    Perm.SECURITY_READ,
+    Perm.SECURITY_WRITE,
   ],
   ADMIN_SUPPORT: [
     Perm.USERS_READ,

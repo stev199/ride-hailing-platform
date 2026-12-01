@@ -19,6 +19,8 @@ import com.ridehailing.backend.auth.UserStatus
 import com.ridehailing.backend.auth.Role
 import com.ridehailing.backend.auth.DeviceStore
 import com.ridehailing.backend.auth.authRoutes
+import com.ridehailing.backend.security.adminSecurityRoutes
+import com.ridehailing.backend.security.privacyRoutes
 import com.ridehailing.backend.config.ConfigService
 import com.ridehailing.backend.config.SignedConfigBundle
 import com.ridehailing.backend.config.configRoutes
@@ -161,6 +163,12 @@ private val ROUTE_METHODS: Map<String, String> = mapOf(
     "/v1/notifications/read-all" to "POST",
     "/v1/notifications/{id}/read" to "POST",
     "/v1/notifications/preferences" to "GET, PUT",
+    // P9-4 security center (rider privacy + admin queue).
+    "/v1/privacy/export-request" to "POST",
+    "/v1/privacy/delete-request" to "POST",
+    "/v1/privacy/requests" to "GET",
+    "/v1/admin/security/events" to "GET",
+    "/v1/admin/security/doc-rechecks" to "POST",
 )
 
 internal fun allowFor(path: String): String = when {
@@ -249,6 +257,15 @@ internal fun allowFor(path: String): String = when {
     // so a future sub-resource cannot silently inherit a POST allowance - ST205).
     path == "/v1/admin/analytics/summary" -> "GET"
     path.startsWith("/v1/admin/analytics") -> "GET"
+    // P9-4 security center: fulfill-delete/resolve POSTs precede the {id}/list GETs.
+    path.startsWith("/v1/admin/security/events/") && path.endsWith("/fulfill-delete") -> "POST"
+    path.startsWith("/v1/admin/security/events/") && path.endsWith("/resolve") -> "POST"
+    path.startsWith("/v1/admin/security/events/") -> "GET"
+    path == "/v1/admin/security/events" -> "GET"
+    path == "/v1/admin/security/doc-rechecks" -> "POST"
+    path == "/v1/privacy/export-request" -> "POST"
+    path == "/v1/privacy/delete-request" -> "POST"
+    path == "/v1/privacy/requests" -> "GET"
     else -> "GET, POST"
 }
 
@@ -277,6 +294,7 @@ private fun isKnownRoutePath(path: String): Boolean = when {
     path == "/v1/notifications" -> true
     path.startsWith("/v1/users/") -> true
     path.startsWith("/v1/driver/") -> true
+    path.startsWith("/v1/privacy/") -> true
     else -> false
 }
 
@@ -312,6 +330,11 @@ class AuthGraph(
     // P9-1 notifications + prefs (in-memory default, PG in defaultGraph).
     val notificationStore: com.ridehailing.backend.notifications.NotificationStore =
         com.ridehailing.backend.notifications.InMemoryNotificationStore(),
+    // P9-4 security center: event queue + login sightings (in-memory default, PG in defaultGraph).
+    val securityEventStore: com.ridehailing.backend.security.SecurityEventStore =
+        com.ridehailing.backend.security.InMemorySecurityEventStore(),
+    val securitySightingStore: com.ridehailing.backend.security.SecuritySightingStore =
+        com.ridehailing.backend.security.InMemorySecuritySightingStore(),
     val ledger: com.ridehailing.backend.ledger.LedgerStore = com.ridehailing.backend.ledger.InMemoryLedgerStore(),
     // P9-3 analytics (in-memory default, PG in defaultGraph): the default port wraps
     // the SAME in-memory ride/ledger instances (the casts hold on the default path -
@@ -428,6 +451,20 @@ class AuthGraph(
     /** P9-3 analytics: windowed platform aggregates over the V20 views (PG) / in-memory facts. */
     val analyticsService = com.ridehailing.backend.analytics.AnalyticsService(analyticsStore)
 
+    /** P9-4 security center: auth-side detection (NEW_DEVICE/NEW_IP/spike). */
+    val securityCenter = com.ridehailing.backend.security.SecurityCenter(
+        events = securityEventStore,
+        sightings = securitySightingStore,
+    )
+
+    /** P9-4 security center queue workflow: privacy requests + doc re-checks + resolve. */
+    val securityService = com.ridehailing.backend.security.SecurityService(
+        events = securityEventStore,
+        users = users,
+        admin = admin,
+        eventRecorder = { type, payload -> eventChain.append(type, payload) },
+    )
+
     init {
         // P9-1: ride the event chain - every audited event (ride transitions, ticket
         // answers/resolves, safety ack/resolve) gets its user-facing notification with
@@ -533,6 +570,8 @@ fun defaultGraph(): AuthGraph {
         supportStore = com.ridehailing.backend.db.PgSupportStore(connect),
         notificationStore = com.ridehailing.backend.db.PgNotificationStore(connect),
         analyticsStore = com.ridehailing.backend.db.PgAnalyticsStore(connect),
+        securityEventStore = com.ridehailing.backend.db.PgSecurityEventStore(connect),
+        securitySightingStore = com.ridehailing.backend.db.PgSecuritySightingStore(connect),
     )
 }
 
@@ -628,7 +667,7 @@ fun Application.module(
     }
     routing {
         healthRoutes(version = BACKEND_VERSION)
-        authRoutes(auth.service)
+        authRoutes(auth.service, auth.securityCenter)
         adminRoutes(auth.service, auth.admin, auth.eventChain)
         configRoutes(auth.config, auth.service)
         fareRoutes(auth.service, auth.fareService, auth.config)
@@ -659,6 +698,9 @@ fun Application.module(
         notificationWsRoutes(auth.service, auth.notificationService, java.time.Clock.systemUTC())
         // P9-3 analytics: the admin summary (ANALYTICS_READ, V20 views on PG).
         adminAnalyticsRoutes(auth.service, auth.analyticsService)
+        // P9-4 security center: rider privacy requests + the admin queue (SECURITY_READ/WRITE).
+        privacyRoutes(auth.service, auth.securityService)
+        adminSecurityRoutes(auth.service, auth.securityService)
         if (testProfile) testRoutes(eventChain, configBundle, auth.devInbox)
         // Catch-all (registered LAST - earlier routes win at equal resolution quality):
         // Ktor answers 404 for a KNOWN path hit with an undeclared method, but the

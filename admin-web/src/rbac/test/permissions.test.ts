@@ -9,9 +9,9 @@ const ROLES: Role[] = [
 ];
 
 describe('RBAC client mirror parity (Rbac.kt)', () => {
-  it('covers exactly the 8 roles x 23 perms of the backend matrix (P9-3 added ANALYTICS_READ)', () => {
+  it('covers exactly the 8 roles x 25 perms of the backend matrix (P9-4 added SECURITY_READ/WRITE)', () => {
     expect(Object.keys(PERMISSIONS_BY_ROLE).sort()).toEqual([...ROLES].sort());
-    expect(ALL_PERMS).toHaveLength(23);
+    expect(ALL_PERMS).toHaveLength(25);
   });
 
   it('matches the pinned Rbac.kt fixture byte-for-byte (drift test)', () => {
@@ -65,6 +65,17 @@ describe('RBAC client mirror parity (Rbac.kt)', () => {
     }
     for (const role of ['ADMIN_SUPPORT', 'ADMIN_VERIFIER'] as Role[]) {
       expect(can(role, Perm.ANALYTICS_READ), `${role} is blind to the analytics summary`).toBe(false);
+    }
+  });
+
+  it('security is a super+ops-only surface (P9-4, spec admin §security)', () => {
+    for (const role of ['ADMIN_SUPER', 'ADMIN_OPS'] as Role[]) {
+      expect(can(role, Perm.SECURITY_READ), `${role} reads the security center`).toBe(true);
+      expect(can(role, Perm.SECURITY_WRITE), `${role} acts on the security queue`).toBe(true);
+    }
+    for (const role of ['ADMIN_SUPPORT', 'ADMIN_FINANCE', 'ADMIN_VERIFIER', 'ADMIN_READONLY'] as Role[]) {
+      expect(can(role, Perm.SECURITY_READ), `${role} is blind to the security center`).toBe(false);
+      expect(can(role, Perm.SECURITY_WRITE), `${role} is blind to the security center`).toBe(false);
     }
   });
 });

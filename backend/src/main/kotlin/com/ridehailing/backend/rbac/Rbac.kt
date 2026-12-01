@@ -44,6 +44,18 @@ import com.ridehailing.backend.auth.Role
  * ticket queue is not a metrics surface) and VERIFIER (documents only) do NOT
  * see it. rbac-fixture pins the matrix (22->23 perms) and must be re-pinned
  * with the admin AnalyticsPage work.
+ *
+ * P9-4 RBAC choice (same decision style): the security center is a
+ * PLATFORM-SECURITY surface (spec admin §security: fraud signals, login
+ * anomalies, GDPR fulfillment) - it pairs with SESSIONS_ADMIN/USERS_BAN
+ * (both already OPS) and its delete fulfillment is a DESTRUCTIVE user-status
+ * change, so SECURITY_READ/SECURITY_WRITE go to ADMIN_SUPER and ADMIN_OPS
+ * ONLY. SUPPORT is a queue surface but not the fraud/anomaly one (its queues
+ * are REPORTS/SAFETY/SUPPORT); VERIFIER reviews documents, it does not run
+ * the privacy queue; FINANCE/READ-ONLY see none of it (read-only does NOT
+ * observe queues - the REPORTS/SAFETY/SUPPORT precedent). rbac-fixture pins
+ * the matrix (23->25 perms) and must be re-pinned with the admin
+ * SecurityPage work.
  */
 enum class Perm {
     /** List/search/view any user. */
@@ -92,6 +104,10 @@ enum class Perm {
     SUPPORT_WRITE,
     /** P9-3: read the admin analytics summary (rides/revenue/rates/utilization). */
     ANALYTICS_READ,
+    /** P9-4: read the security center (login anomalies, fraud signals, privacy queue). */
+    SECURITY_READ,
+    /** P9-4: resolve/fulfill security events (incl. GDPR delete fulfillment, audited). */
+    SECURITY_WRITE,
 }
 
 object Rbac {
@@ -112,7 +128,7 @@ object Rbac {
             Perm.MESH_READ, Perm.MESH_ADMIN, Perm.MONEY_READ, Perm.TRIPS_READ, Perm.TRIPS_WRITE,
             Perm.VERIFICATION_READ, Perm.VERIFICATION_WRITE, Perm.REPORTS_READ, Perm.REPORTS_WRITE,
             Perm.SAFETY_READ, Perm.SAFETY_WRITE, Perm.SUPPORT_READ, Perm.SUPPORT_WRITE,
-            Perm.ANALYTICS_READ,
+            Perm.ANALYTICS_READ, Perm.SECURITY_READ, Perm.SECURITY_WRITE,
         ),
         Role.ADMIN_SUPPORT to setOf(
             Perm.USERS_READ, Perm.USERS_RESET_PASSWORD, Perm.SESSIONS_ADMIN, Perm.AUDIT_READ, Perm.CONFIG_READ,

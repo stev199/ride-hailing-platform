@@ -2688,6 +2688,250 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/privacy/export-request:
+    post:
+      operationId: requestPrivacyExport
+      description: >-
+        P9-4 rider privacy center (hard constraint 8). Queues a DATA_EXPORT_REQUEST
+        security event (201, OPEN). v1 honesty: the rider-facing data already IS
+        exportable via the existing endpoints (/v1/me, ride history, wallet, tickets);
+        the request records the demand + the admin handling. Optional note 0..200
+        code points (400 note_too_long).
+      summary: Queue a GDPR-style data-export request
+      tags: [privacy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Request queued (OPEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEvent"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/privacy/delete-request:
+    post:
+      operationId: requestPrivacyDelete
+      description: >-
+        P9-4 rider privacy center (hard constraint 8). Queues a DATA_DELETE_REQUEST
+        security event (201, OPEN). Fulfillment is admin-side (fulfill-delete =
+        REAL account deletion: DELETED status + every session revoked + audited).
+        Financial/ledger + event-chain records are retained by design (immutable
+        audit log, hard constraint 8) and the resolution records that boundary.
+        Optional note 0..200 code points (400 note_too_long).
+      summary: Queue a GDPR-style account-delete request
+      tags: [privacy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Request queued (OPEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEvent"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/privacy/requests:
+    get:
+      operationId: listOwnPrivacyRequests
+      description: >-
+        The caller's OWN privacy requests (DATA_EXPORT_REQUEST + DATA_DELETE_REQUEST
+        only), newest first, offset pagination.
+      summary: List the caller's own privacy requests
+      tags: [privacy]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrivacyRequestList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/admin/security/events:
+    get:
+      operationId: listSecurityEvents
+      description: >-
+        P9-4 admin security center (spec admin §security). RBAC SECURITY_READ
+        (super+ops ONLY, Rbac.kt - support/verifier/finance/readonly are 403 by
+        design: read-only does NOT observe queues, the REPORTS/SAFETY/SUPPORT
+        precedent). Optional status (400 invalid_status) + type (400 invalid_type)
+        filters + offset pagination (400 invalid_pagination).
+      summary: The security-event queue (anomalies + privacy + doc re-checks)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [OPEN, RESOLVED] } }
+        - { name: type, in: query, required: false, schema: { type: string, enum: [NEW_DEVICE, NEW_IP, FAILED_LOGIN_SPIKE, DOC_RECHECK, DATA_EXPORT_REQUEST, DATA_DELETE_REQUEST] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 2147483647 } }
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEventList"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/admin/security/events/{id}:
+    get:
+      operationId: getSecurityEvent
+      description: One security event (SECURITY_READ); 404 security_event_not_found.
+      summary: One security event
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The event
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEvent"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: security_event_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/security/events/{id}/resolve:
+    post:
+      operationId: resolveSecurityEvent
+      description: >-
+        OPEN -> RESOLVED with a REQUIRED resolution (SECURITY_WRITE; audited
+        security.resolved). 400 resolution_required / resolution_too_long (1..512
+        code points); 409 already_resolved (single-winner store guard); unknown 404.
+      summary: Resolve a security event
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        "200":
+          description: RESOLVED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEvent"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: security_event_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: already_resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/security/events/{id}/fulfill-delete:
+    post:
+      operationId: fulfillPrivacyDelete
+      description: >-
+        P9-4 GDPR-style delete fulfillment: drives a REAL account deletion
+        (DELETED status + every session revoked + audited admin.user_deleted) and
+        resolves the event as "account_deleted" (SECURITY_WRITE). 404
+        security_event_not_found; 400 not_a_delete_request (any other type); 409
+        already_resolved; 403 self_delete_forbidden (no admin erases themselves);
+        404 user_not_found (unknown or already-DELETED target).
+      summary: Fulfill a data-delete request (REAL deletion)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The account is deleted; the event is RESOLVED (account_deleted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEvent"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: security_event_not_found / user_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: already_resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/admin/security/doc-rechecks:
+    post:
+      operationId: createDocRecheck
+      description: >-
+        P9-4 admin follow-up on a driver's declared documents (SECURITY_WRITE;
+        audited security.doc_recheck) - queues a DOC_RECHECK event; the re-review
+        itself stays the P6-1 VERIFIER flow. 400 user_not_found / note_too_long.
+      summary: Queue a document re-check request
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string, format: uuid }
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: DOC_RECHECK queued (OPEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEvent"
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/verification:
     post:
       operationId: submitVerification
@@ -4601,6 +4845,44 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SafetyIncident"
+        limit: { type: integer, minimum: 1, maximum: 500 }
+        offset: { type: integer, minimum: 0 }
+    SecurityEvent:
+      type: object
+      description: >-
+        P9-4 security-center queue row. Detection types (NEW_DEVICE/NEW_IP/
+        FAILED_LOGIN_SPIKE) carry the device label / client IP / spike key in
+        detail (admin-only SECURITY_READ surface, never in the event chain);
+        workflow types carry the request note. userId is null for spike events
+        (they key on the ATTEMPTED identifier, which may match no account).
+      required: [id, type, userId, detail, status, resolution, resolvedAtEpochSec, createdAtEpochSec]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [NEW_DEVICE, NEW_IP, FAILED_LOGIN_SPIKE, DOC_RECHECK, DATA_EXPORT_REQUEST, DATA_DELETE_REQUEST] }
+        userId: { type: [string, 'null'], format: uuid }
+        detail: { type: [string, 'null'], maxLength: 256 }
+        status: { type: string, enum: [OPEN, RESOLVED] }
+        resolution: { type: [string, 'null'], maxLength: 512 }
+        resolvedAtEpochSec: { type: [integer, 'null'], format: int64 }
+        createdAtEpochSec: { type: integer, format: int64 }
+    SecurityEventList:
+      type: object
+      required: [events, limit, offset]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityEvent"
+        limit: { type: integer, minimum: 1, maximum: 500 }
+        offset: { type: integer, minimum: 0 }
+    PrivacyRequestList:
+      type: object
+      required: [requests, limit, offset]
+      properties:
+        requests:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityEvent"
         limit: { type: integer, minimum: 1, maximum: 500 }
         offset: { type: integer, minimum: 0 }
     AnalyticsSummary:

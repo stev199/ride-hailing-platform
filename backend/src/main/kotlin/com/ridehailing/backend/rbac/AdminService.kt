@@ -223,4 +223,32 @@ class AdminService(
         )
         return ForceLogoutResult.Done(revoked)
     }
+
+    sealed class DeleteResult {
+        data class Deleted(val user: User) : DeleteResult()
+        data object NotFound : DeleteResult()
+        data object Forbidden : DeleteResult()
+    }
+
+    /**
+     * P9-4 GDPR-style delete fulfillment (security center; hard constraint 8).
+     * DELETED is the existing erasure semantic (every token use answers 401 via
+     * AuthService.currentUser, logins answer invalid_credentials); every live
+     * session is revoked server-side. Financial/ledger + event-chain records are
+     * RETAINED by design (immutable audit log, hard constraint 8) - the privacy
+     * request's resolution records that boundary honestly.
+     */
+    fun deleteUser(actor: User, targetId: String): DeleteResult {
+        if (actor.id == targetId) return DeleteResult.Forbidden // no self-delete
+        val target = users.findById(targetId) ?: return DeleteResult.NotFound
+        if (target.status == UserStatus.DELETED) return DeleteResult.NotFound
+        val deleted = target.copy(status = UserStatus.DELETED)
+        users.update(deleted)
+        tokens.revokeAllSessionsOf(target.id)
+        eventRecorder.append(
+            "admin.user_deleted",
+            mapOf("actorId" to actor.id, "userId" to target.id, "sessionsRevoked" to "all"),
+        )
+        return DeleteResult.Deleted(deleted)
+    }
 }
