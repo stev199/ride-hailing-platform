@@ -1,5 +1,9 @@
 plugins {
     kotlin("jvm") version "1.9.24"
+    // M-4b (D78): the Android build consumes mesh-core from mavenLocal (the
+    // composite includeBuild route hits the AGP MissingValueException below);
+    // ci.yml android-build runs publishToMavenLocal before the android build.
+    `maven-publish`
 }
 
 group = "com.ridehailing"
@@ -15,6 +19,17 @@ repositories {
 
 kotlin {
     jvmToolchain(17)
+}
+
+// M-4b (D78): explicit publication - Gradle 6+ no longer auto-populates the
+// maven publication, and the Android build resolves com.ridehailing:mesh-core
+// from mavenLocal (see android/settings.gradle.kts).
+publishing {
+    publications {
+        create<MavenPublication>("mavenJava") {
+            from(components["java"])
+        }
+    }
 }
 
 tasks.test {

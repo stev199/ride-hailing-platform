@@ -239,6 +239,10 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
+      - if: ${{ hashFiles('mesh-core/src/main/kotlin/**') != '' }}
+        run: |
+          cd mesh-core
+          ./gradlew --no-daemon publishToMavenLocal
       - if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
         run: |
           cd android

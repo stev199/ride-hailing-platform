@@ -12,6 +12,7 @@ dependencyResolutionManagement {
     // PREFER_PROJECT (default): session-local sandbox mirror init scripts may add repos
     // (D43 pattern); CI has no init script and resolves against google/mavenCentral only.
     repositories {
+        mavenLocal() // M-4b (D78): com.ridehailing:mesh-core lands here via publishToMavenLocal
         google()
         mavenCentral()
     }
@@ -19,6 +20,14 @@ dependencyResolutionManagement {
 
 rootProject.name = "ride-hailing-android"
 
+// M-4b (Stage 4 transport): mesh-android consumes the REAL mesh-core stack
+// (MeshTransport interface, Codec, Fragmenter/Reassembler) from mavenLocal -
+// mesh-core publishes `com.ridehailing:mesh-core` via `publishToMavenLocal`
+// (D78). A composite includeBuild("../mesh-core") was tried first and hit the
+// AGP "MissingValueException on compileDebugJavaWithJavac" incompatibility
+// (task graph cannot wire the substituted JVM project's artifact provider);
+// the mavenLocal route is deterministic and identical on CI (ci.yml android-build
+// publishes mesh-core before the android build).
 include(":core-ui")
 include(":core-data")
 include(":core-map")

@@ -25,6 +25,11 @@ android {
 }
 
 dependencies {
+    // M-4b: the real mesh-core stack from mavenLocal (mesh-core publishes
+    // com.ridehailing:mesh-core:0.1.0 via publishToMavenLocal, D78; ci.yml
+    // android-build publishes current sources before every android build, so
+    // the pinned version always resolves to the FRESH jar).
+    implementation("com.ridehailing:mesh-core:0.1.0")
     implementation("com.google.dagger:hilt-android:2.52")
     ksp("com.google.dagger:hilt-compiler:2.52")
     // Consent + persistence (P2-1c pattern): DataStore Preferences; the store takes
