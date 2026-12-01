@@ -318,4 +318,28 @@
     <string name="history_status_prefix">الحالة</string>
     <string name="history_receipt">إيصال PDF</string>
     <string name="history_rebook">إعادة الحجز</string>
+    <!-- M-4c slice 2: موافقة الشبكة المتداخلة + تشخيصات مجمعة -->
+    <string name="mesh_title">شبكة دون اتصال (شبكة البلوتوث)</string>
+    <string name="mesh_use_offline">استخدام الشبكة دون اتصال</string>
+    <string name="mesh_use_offline_desc">اكتشف السائقين القريبين وأرسل طلبات الرحلات عبر البلوتوث عندما لا يكون لديك إنترنت. الطلبات مشفرة من الطرف إلى الطرف؛ قد تقوم هواتف ركاب آخرين بإعادة توجيهها.</string>
+    <string name="mesh_accept_offline">قبول الركاب دون اتصال</string>
+    <string name="mesh_accept_offline_desc">استجب لإشارات الراكب وقدّم عروض الأسعار عبر البلوتوث للركاب بدون إنترنت.</string>
+    <string name="mesh_relay">إعادة التوجيه لركاب آخرين</string>
+    <string name="mesh_relay_desc">مرّر رسائل الركاب الآخرين المشفرة عبر هاتفك. لن ترى محتواها أبداً.</string>
+    <string name="mesh_relay_charging">إعادة التوجيه أثناء الشحن فقط</string>
+    <string name="mesh_relay_charging_desc">يتوقف إعادة التوجيه على البطارية - يعمل فقط أثناء شحن الجهاز.</string>
+    <string name="mesh_relay_cap">حد إعادة التوجيه: %1$d يومياً</string>
+    <string name="mesh_honesty">يستخدم البلوتوث والبطارية. البيانات مشفرة من الطرف إلى الطرف؛ لا يشارك التطبيق جهات الاتصال أو سجل الموقع في الرسائل المعاد توجيهها.</string>
+    <string name="mesh_diag_title">تشخيصات الشبكة المتداخلة</string>
+    <string name="mesh_diag_health_offline">لا يوجد أقران</string>
+    <string name="mesh_diag_health_degraded">متدهورة</string>
+    <string name="mesh_diag_health_healthy">سليمة</string>
+    <string name="mesh_diag_nodes">العقد القريبة</string>
+    <string name="mesh_diag_rssi">أفضل إشارة</string>
+    <string name="mesh_diag_no_peers">—</string>
+    <string name="mesh_diag_hops">ميزانية القفزات</string>
+    <string name="mesh_diag_queue">الرسائل في الانتظار</string>
+    <string name="mesh_diag_routes">المسارات المعروفة</string>
+    <string name="mesh_diag_gateways">البوابات المتاحة</string>
+    <string name="mesh_diag_privacy">عدّادات مجمعة فقط - لا بيانات لكل راكب أبداً.</string>
 </resources>

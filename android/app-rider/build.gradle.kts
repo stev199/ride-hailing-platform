@@ -65,6 +65,7 @@ dependencies {
     implementation(project(":core-ui"))
     implementation(project(":core-data"))
     implementation(project(":core-map"))
+    implementation(project(":mesh-android")) // M-4c slice 2: consent + diagnostics stores
     implementation(project(":core-screens"))
 
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")

@@ -28,6 +28,10 @@ android {
 dependencies {
     implementation(project(":core-ui"))
     implementation(project(":core-data"))
+    // M-4c slice 2: the consent/diagnostics cards drive mesh-android stores
+    // (ConsentStore, MeshDiagnosticsSource) - one edge, slice 3's beacon
+    // markers ride the same dependency.
+    implementation(project(":mesh-android"))
 
     // P2-2: MapLibre Native (self-hosted tiles; no Google Maps / paid Mapbox anywhere).
     implementation("org.maplibre.gl:android-sdk:11.13.5")

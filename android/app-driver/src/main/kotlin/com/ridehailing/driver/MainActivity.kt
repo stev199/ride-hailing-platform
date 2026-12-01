@@ -12,6 +12,8 @@ import com.ridehailing.core.data.prefs.ThemeStore
 import com.ridehailing.core.map.DriverMapScreen
 import com.ridehailing.core.map.HistoryCard
 import com.ridehailing.core.map.MapConfig
+import com.ridehailing.core.map.MeshConsentCard
+import com.ridehailing.core.map.MeshDiagnosticsCard
 import com.ridehailing.core.map.NotificationsCard
 import com.ridehailing.core.map.NotificationBannerHost
 import androidx.compose.foundation.layout.Column
@@ -86,6 +88,9 @@ class MainActivity : ComponentActivity() {
                                     NotificationsCard()
                                     // P9-5: driver trip history (syncs /v1/driver/rides/history; rebook hidden).
                                     HistoryCard(driverMode = true)
+                                    // M-4c slice 2: driver mesh consent (accept/relay/charging gate) + aggregate diagnostics.
+                                    MeshConsentCard(driverMode = true)
+                                    MeshDiagnosticsCard()
                                 }
                             },
                         )

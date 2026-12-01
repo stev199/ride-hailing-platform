@@ -16,6 +16,8 @@ import com.ridehailing.core.map.ContactsCard
 import com.ridehailing.core.map.FaqCard
 import com.ridehailing.core.map.HistoryCard
 import com.ridehailing.core.map.LegalCard
+import com.ridehailing.core.map.MeshConsentCard
+import com.ridehailing.core.map.MeshDiagnosticsCard
 import com.ridehailing.core.map.NotificationsCard
 import com.ridehailing.core.map.NotificationBannerHost
 import com.ridehailing.core.map.OfflineMapCard
@@ -92,6 +94,9 @@ class MainActivity : ComponentActivity() {
                                     NotificationsCard()
                                     // P9-5: filterable ride history + receipt re-download + rebook prefill.
                                     HistoryCard()
+                                    // M-4c slice 2: rider mesh consent ("Use Offline Network") + aggregate diagnostics.
+                                    MeshConsentCard(driverMode = false)
+                                    MeshDiagnosticsCard()
                                 }
                             },
                         )

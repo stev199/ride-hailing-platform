@@ -318,4 +318,28 @@
     <string name="history_status_prefix">status</string>
     <string name="history_receipt">Receipt PDF</string>
     <string name="history_rebook">Rebook</string>
+    <!-- M-4c slice 2: mesh consent + aggregate diagnostics -->
+    <string name="mesh_title">Offline network (Bluetooth mesh)</string>
+    <string name="mesh_use_offline">Use Offline Network</string>
+    <string name="mesh_use_offline_desc">Discover nearby drivers and send ride requests over Bluetooth when you have no internet. Requests are encrypted end-to-end; other riders\' phones may relay them.</string>
+    <string name="mesh_accept_offline">Accept offline riders</string>
+    <string name="mesh_accept_offline_desc">Answer rider beacons and serve quotes over Bluetooth to riders without internet.</string>
+    <string name="mesh_relay">Relay for other riders</string>
+    <string name="mesh_relay_desc">Pass other riders\' encrypted envelopes through your phone. You never see their contents.</string>
+    <string name="mesh_relay_charging">Relay only while charging</string>
+    <string name="mesh_relay_charging_desc">Relaying pauses on battery - it runs only while your device charges.</string>
+    <string name="mesh_relay_cap">Relay cap: %1$d per day</string>
+    <string name="mesh_honesty">Uses Bluetooth and battery. Data is end-to-end encrypted; the app never shares contacts or location history with relayed payloads.</string>
+    <string name="mesh_diag_title">Mesh diagnostics</string>
+    <string name="mesh_diag_health_offline">No peers</string>
+    <string name="mesh_diag_health_degraded">Degraded</string>
+    <string name="mesh_diag_health_healthy">Healthy</string>
+    <string name="mesh_diag_nodes">Nearby nodes</string>
+    <string name="mesh_diag_rssi">Best signal</string>
+    <string name="mesh_diag_no_peers">—</string>
+    <string name="mesh_diag_hops">Hop budget</string>
+    <string name="mesh_diag_queue">Queued envelopes</string>
+    <string name="mesh_diag_routes">Known routes</string>
+    <string name="mesh_diag_gateways">Reachable gateways</string>
+    <string name="mesh_diag_privacy">Aggregate counters only - never per-rider data.</string>
 </resources>

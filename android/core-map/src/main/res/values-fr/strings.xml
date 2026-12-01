@@ -318,4 +318,28 @@
     <string name="history_status_prefix">statut</string>
     <string name="history_receipt">Reçu PDF</string>
     <string name="history_rebook">Réserver à nouveau</string>
+    <!-- M-4c slice 2 : consentement mesh + diagnostics agrégés -->
+    <string name="mesh_title">Réseau hors ligne (maillage Bluetooth)</string>
+    <string name="mesh_use_offline">Utiliser le réseau hors ligne</string>
+    <string name="mesh_use_offline_desc">Découvrir les chauffeurs proches et envoyer des demandes via Bluetooth sans internet. Les demandes sont chiffrées de bout en bout ; les téléphones d\'autres passagers peuvent les relayer.</string>
+    <string name="mesh_accept_offline">Accepter les passagers hors ligne</string>
+    <string name="mesh_accept_offline_desc">Répondre aux balises des passagers et servir des devis via Bluetooth aux passagers sans internet.</string>
+    <string name="mesh_relay">Relayer pour d\'autres passagers</string>
+    <string name="mesh_relay_desc">Transmettre les messages chiffrés d\'autres passagers via votre téléphone. Vous n\'en voyez jamais le contenu.</string>
+    <string name="mesh_relay_charging">Relayer uniquement en charge</string>
+    <string name="mesh_relay_charging_desc">Le relais est suspendu sur batterie - il ne fonctionne que lorsque l\'appareil charge.</string>
+    <string name="mesh_relay_cap">Plafond de relais : %1$d par jour</string>
+    <string name="mesh_honesty">Utilise le Bluetooth et la batterie. Les données sont chiffrées de bout en bout ; l\'app ne partage jamais les contacts ni l\'historique de position dans les messages relayés.</string>
+    <string name="mesh_diag_title">Diagnostics du maillage</string>
+    <string name="mesh_diag_health_offline">Aucun pair</string>
+    <string name="mesh_diag_health_degraded">Dégradé</string>
+    <string name="mesh_diag_health_healthy">Sain</string>
+    <string name="mesh_diag_nodes">Nœuds proches</string>
+    <string name="mesh_diag_rssi">Meilleur signal</string>
+    <string name="mesh_diag_no_peers">—</string>
+    <string name="mesh_diag_hops">Budget de sauts</string>
+    <string name="mesh_diag_queue">Messages en attente</string>
+    <string name="mesh_diag_routes">Routes connues</string>
+    <string name="mesh_diag_gateways">Passerelles joignables</string>
+    <string name="mesh_diag_privacy">Compteurs agrégés uniquement - jamais de données par passager.</string>
 </resources>
