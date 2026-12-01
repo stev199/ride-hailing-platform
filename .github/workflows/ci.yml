@@ -797,7 +797,7 @@ jobs:
           # RUN 46761025580 ROOT CAUSE (the log: "Fri Feb  2 06:12:22 UTC 2001"):
           # toybox date -s does NOT parse "YYYYMMDD.HHMMSS" (busybox MMDDhhmm[YY][.ss]
           # semantics garbled it into year 2001) - use the unambiguous @epoch form.
-          adb shell date -s @$(date -u +%s) >/dev/null && echo "[ok] emulator clock synced to the runner (epoch $(date -u +%s))" \
+          adb shell date -s @"$(date -u +%s)" >/dev/null && echo "[ok] emulator clock synced to the runner (epoch $(date -u +%s))" \
             || echo "[warn] clock sync failed - relying on the device clock"
           adb shell date || true
           adb reverse tcp:7070 tcp:7070 || echo "[warn] adb reverse tcp:7070 failed - POSTs fall back to 10.0.2.2"
