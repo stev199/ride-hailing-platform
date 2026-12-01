@@ -70,12 +70,38 @@ class MeshRideSource @Inject constructor() {
     }
 
     /**
+     * GATE 5 accept leg: the rider accepted and the QUOTE_ACCEPT envelope left
+     * the device (mesh or HTTPS leg) - the TRIP_UPDATE confirmation is awaited.
+     */
+    fun onAcceptSent(sentAtMs: Long = System.currentTimeMillis()) {
+        if (_ride.value is OfflineRideState.QuoteReady) {
+            _ride.value = OfflineRideState.AcceptPending(sentAtMs)
+        }
+    }
+
+    /** The backend's TRIP_UPDATE returned over the same path - trip CONFIRMED. */
+    fun onTripConfirmed(rideId: String) {
+        if (_ride.value is OfflineRideState.AcceptPending || _ride.value is OfflineRideState.QuoteReady) {
+            _ride.value = OfflineRideState.TripConfirmed(rideId)
+        }
+    }
+
+    /**
      * No path/gateway in time, refused upstream, or a GATE rejection before the
      * request left (consent_required / auth_required fire from Idle - the state
-     * machine must surface them, not swallow them).
+     * machine must surface them, not swallow them). Accept-leg failures land the
+     * same way FROM AcceptPending/QuoteReady (the quote may still be re-accepted
+     * while its window is open).
      */
     fun onRequestFailed(reason: String) {
         if (_ride.value is OfflineRideState.RequestPending || _ride.value is OfflineRideState.Idle) {
+            _ride.value = OfflineRideState.Failed(reason)
+        }
+    }
+
+    /** Accept-leg failure: surface the verbatim reason, keep the quote context. */
+    fun onAcceptFailed(reason: String) {
+        if (_ride.value is OfflineRideState.AcceptPending || _ride.value is OfflineRideState.QuoteReady) {
             _ride.value = OfflineRideState.Failed(reason)
         }
     }

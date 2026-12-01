@@ -60,6 +60,28 @@ data class MeshQuotePayload(
     val msgId: String,
 )
 
+/** The sealed QUOTE_ACCEPT payload (device -> backend, GATE 5 accept leg). */
+@Serializable
+data class MeshQuoteAcceptPayload(
+    val riderId: String,
+    val rideId: String,
+    val nonce: String,
+    val createdAtSec: Long,
+)
+
+/**
+ * The sealed TRIP_UPDATE return payload (backend -> device after the accept:
+ * the backend echoes the accept with a "trip-update-" nonce - the ride is
+ * CONFIRMED and dispatch has it).
+ */
+@Serializable
+data class MeshTripUpdatePayload(
+    val riderId: String,
+    val rideId: String,
+    val nonce: String,
+    val createdAtSec: Long,
+)
+
 /** The backend's mesh public keys (hex) - GET /v1/mesh/keys/backend shape. */
 data class MeshBackendKeys(
     val signingKeyRaw: ByteArray,
@@ -75,6 +97,11 @@ sealed class GatewayRequestBuild {
 sealed class QuoteParse {
     data class Ok(val quote: MeshQuotePayload) : QuoteParse()
     data class Invalid(val reason: String) : QuoteParse()
+}
+
+sealed class TripUpdateParse {
+    data class Ok(val update: MeshTripUpdatePayload) : TripUpdateParse()
+    data class Invalid(val reason: String) : TripUpdateParse()
 }
 
 class MeshGatewayCodec(
@@ -146,6 +173,78 @@ class MeshGatewayCodec(
         val quote = runCatching { json.decodeFromString(MeshQuotePayload.serializer(), opened.decodeToString()) }
             .getOrNull() ?: return QuoteParse.Invalid("quote_malformed")
         return QuoteParse.Ok(quote)
+    }
+
+    /**
+     * GATE 5 accept leg: seal the QUOTE_ACCEPT payload to the backend's X25519
+     * key and origin-sign the QUOTE_ACCEPT envelope (CRITICAL + ENCRYPTED - the
+     * accept mutates trip state, the same flags the backend's TRIP_UPDATE echo
+     * carries). The ride id comes from the parsed QUOTE; the request rides the
+     * SAME trust chain as the RIDE_REQUEST (registered key, epoch, replay).
+     */
+    fun buildQuoteAccept(
+        deviceSigning: KeyPair,
+        deviceSealing: KeyPair,
+        backend: MeshBackendKeys,
+        payload: MeshQuoteAcceptPayload,
+        originId: ByteArray,
+        originEpoch: Int = 1,
+        maxHops: Int = 4,
+        ttlSec: Int = 120,
+    ): GatewayRequestBuild {
+        if (backend.signingKeyRaw.size != 32 || backend.sealingKeyRaw.size != 32) {
+            return GatewayRequestBuild.Invalid("bad_backend_keys")
+        }
+        if (originId.size != 8) return GatewayRequestBuild.Invalid("bad_origin_id")
+        val body = runCatching {
+            json.encodeToString(MeshQuoteAcceptPayload.serializer(), payload).toByteArray()
+        }.getOrNull() ?: return GatewayRequestBuild.Invalid("unencodable_accept")
+        val sealed = runCatching {
+            MeshCrypto.seal(MeshCrypto.x25519PublicFromRaw(backend.sealingKeyRaw), body)
+        }.getOrNull() ?: return GatewayRequestBuild.Invalid("seal_failed")
+        val env = Validator.buildEnvelope(
+            type = MessageType.QUOTE_ACCEPT,
+            flags = Flags.ENCRYPTED or Flags.CRITICAL,
+            destination = Destination(DestKind.GATEWAY_ANY),
+            payload = sealed,
+            maxHops = maxHops,
+            ttlSec = ttlSec,
+            identity = deviceSigning,
+            originId = originId.copyOf(),
+            originEpoch = originEpoch,
+            createdAtSec = clock.instant().epochSecond.toInt(),
+        )
+        val bytes = Codec.encode(env)
+        return GatewayRequestBuild.Ok(bytes, env.msgId.toHexCompact())
+    }
+
+    /**
+     * GATE 5 accept leg step 2: the TRIP_UPDATE envelope the backend answers
+     * with - verified under the backend's signing key, opened under the
+     * DEVICE's X25519 key, parsed into the confirmed-ride payload.
+     */
+    fun parseTripUpdate(
+        tripUpdateEnvelopeBytes: ByteArray,
+        deviceSealing: KeyPair,
+        backendSigningKeyRaw: ByteArray,
+    ): TripUpdateParse {
+        val env = when (val decoded = Codec.decode(tripUpdateEnvelopeBytes)) {
+            is DecodeResult.Ok -> decoded.envelope
+            else -> return TripUpdateParse.Invalid("undecodable_trip_update")
+        }
+        if (env.type != MessageType.TRIP_UPDATE) return TripUpdateParse.Invalid("not_a_trip_update")
+        val backendPub = runCatching { MeshCrypto.ed25519PublicKeyFromRaw(backendSigningKeyRaw) }.getOrNull()
+            ?: return TripUpdateParse.Invalid("bad_backend_key")
+        val signatureOk = runCatching {
+            MeshCrypto.verify(backendPub, Codec.immutableRegion(env), env.originSignature)
+        }.getOrDefault(false)
+        if (!signatureOk) return TripUpdateParse.Invalid("backend_signature_invalid")
+        val opened = runCatching {
+            MeshCrypto.open(deviceSealing.private, deviceSealing.public, env.payload)
+        }.getOrNull() ?: return TripUpdateParse.Invalid("trip_update_unopenable")
+        val update = runCatching { json.decodeFromString(MeshTripUpdatePayload.serializer(), opened.decodeToString()) }
+            .getOrNull() ?: return TripUpdateParse.Invalid("trip_update_malformed")
+        return TripUpdateParse.Ok(update)
     }
 }
 

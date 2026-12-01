@@ -356,15 +356,20 @@
     <string name="mesh_ride_diff_minor">The final quote differs slightly from the on-device estimate.</string>
     <string name="mesh_ride_diff_major">The final quote differs noticeably from the on-device estimate.</string>
     <string name="mesh_ride_expired">Quote expired - you can request again.</string>
+    <string name="mesh_ride_accepting">Accepting - confirming the trip over the mesh…</string>
+    <string name="mesh_ride_confirmed">Trip confirmed - dispatch has your ride. Your driver is on the way.</string>
     <string name="mesh_ride_failed">Request failed: %1$s</string>
     <string name="mesh_ride_timeline">Timeline: %1$s</string>
     <string name="mesh_ride_step_idle">waiting for pickup/drop-off</string>
     <string name="mesh_ride_step_estimate">estimate ready</string>
     <string name="mesh_ride_step_pending">request sent</string>
     <string name="mesh_ride_step_quote">quote received</string>
+    <string name="mesh_ride_step_accepting">accept sent</string>
+    <string name="mesh_ride_step_confirmed">trip confirmed</string>
     <string name="mesh_ride_step_expired">quote expired</string>
     <string name="mesh_ride_step_failed">request failed</string>
     <string name="mesh_ride_no_config">No cached fare config - open the app once online to cache it, then estimates work offline.</string>
     <string name="mesh_ride_request">Request over offline network</string>
+    <string name="mesh_ride_accept">Accept quote</string>
     <string name="mesh_ride_reset">Back to start</string>
 </resources>

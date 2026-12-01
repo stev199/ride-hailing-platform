@@ -10,6 +10,7 @@ import com.ridehailing.core.data.prefs.SessionStore
 import com.ridehailing.core.data.pricing.FareBundleCache
 import com.ridehailing.core.data.pricing.FareEstimator
 import com.ridehailing.mesh.android.ConsentStore
+import com.ridehailing.mesh.android.MeshBridgeChannel
 import com.ridehailing.mesh.crypto.MeshCrypto
 import com.ridehailing.mesh.android.MeshRideSource
 import com.ridehailing.mesh.android.OfflineRideState
@@ -174,6 +175,7 @@ class OfflineRideRequestFlowTest {
             consent = consent,
             identity = keys,
             gateway = repository(),
+            bridge = MeshBridgeChannel(),
             sessionStore = sessionStore,
             auth = auth,
         )

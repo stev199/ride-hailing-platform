@@ -75,6 +75,9 @@ interface MeshAccessEntryPoint {
     fun meshRideSource(): MeshRideSource
 
     fun consentStore(): ConsentStore
+
+    /** GATE 5 emulator cell (S5-C): the in-app bridge mesh node channel. */
+    fun meshBridgeChannel(): MeshBridgeChannel
 }
 
 /**

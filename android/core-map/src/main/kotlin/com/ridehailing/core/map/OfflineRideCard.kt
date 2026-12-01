@@ -31,7 +31,10 @@ import com.ridehailing.core.data.pricing.OfflineEstimateOutcome
 import com.ridehailing.mesh.android.ConsentStore
 import com.ridehailing.mesh.android.MeshBackendKeys
 import com.ridehailing.mesh.crypto.MeshCrypto
+import com.ridehailing.mesh.android.MeshBridgeChannel
 import com.ridehailing.mesh.android.MeshGatewayCodec
+import com.ridehailing.mesh.android.MeshQuoteAcceptPayload
+import com.ridehailing.mesh.android.MeshQuotePayload
 import com.ridehailing.mesh.android.MeshRideRequestPayload
 import com.ridehailing.mesh.android.MeshRideSource
 import com.ridehailing.mesh.android.OfflineRideState
@@ -70,6 +73,7 @@ class OfflineRideViewModel @Inject constructor(
     private val consent: ConsentStore,
     private val identity: MeshOriginKeyStore,
     private val gateway: MeshGatewayRepository,
+    private val bridge: MeshBridgeChannel,
     private val sessionStore: SessionStore,
     private val auth: AuthRepository,
 ) : ViewModel() {
@@ -78,6 +82,28 @@ class OfflineRideViewModel @Inject constructor(
     val meshBeacons: StateFlow<List<com.ridehailing.mesh.android.NearbyDriverMarker>> = meshRide.beacons
 
     private val codec = MeshGatewayCodec()
+
+    /**
+     * GATE 5: the crypto/quote context of the CURRENT offline ride session.
+     * The sealing pair lives for the app session (the QUOTE returns within
+     * seconds); the accept leg needs it again to open the TRIP_UPDATE and to
+     * build the QUOTE_ACCEPT, so the pair survives past [request].
+     */
+    private class RideSession(
+        val signing: java.security.KeyPair,
+        val sealing: java.security.KeyPair,
+        val backend: MeshBackendKeys,
+        val originId: ByteArray,
+        val epoch: Int,
+        val riderId: String,
+    )
+
+    @Volatile
+    private var rideSession: RideSession? = null
+
+    /** The last QUOTE parsed this session - the accept leg's ride id source. */
+    @Volatile
+    private var lastQuote: MeshQuotePayload? = null
 
     private suspend fun gatewayBearer(): String = auth.accessToken()
         ?: throw ApiRequestException(
@@ -115,7 +141,54 @@ class OfflineRideViewModel @Inject constructor(
                 delay(1_000)
             }
         }
+        // GATE 5 bridge leg: quotes / trip updates arrive ASYNCHRONOUSLY over the
+        // mesh (forced relay hop) - the channel surfaces unwrapped QUOTE /
+        // TRIP_UPDATE envelopes; the SAME codec trust chain parses them as the
+        // HTTPS leg (backend signature verify + device seal open).
+        viewModelScope.launch {
+            bridge.incoming.collect { msg ->
+                val session = rideSession ?: return@collect
+                val sealing = session.sealing
+                val backendSigning = session.backend.signingKeyRaw
+                when (msg) {
+                    is MeshBridgeChannel.Incoming.Quote -> {
+                        // One quote per session: the FIRST QUOTE fills the timeline
+                        // (a late rebroadcast duplicate must not re-render it).
+                        if (lastQuote == null && meshRide.ride.value is OfflineRideState.RequestPending) {
+                            when (val parsed = codec.parseQuote(msg.envelopeBytes, sealing, backendSigning)) {
+                                is com.ridehailing.mesh.android.QuoteParse.Ok -> {
+                                    lastQuote = parsed.quote
+                                    meshRide.onQuoteReceived(
+                                        rideType = pendingRideType,
+                                        currency = parsed.quote.currency,
+                                        amount = parsed.quote.amountMinor / 100.0,
+                                        estimateLow = pendingEstimateLow,
+                                        estimateHigh = pendingEstimateHigh,
+                                        expiresAtMs = parsed.quote.validUntilEpochSec * 1000,
+                                    )
+                                }
+                                is com.ridehailing.mesh.android.QuoteParse.Invalid ->
+                                    meshRide.onRequestFailed(parsed.reason)
+                            }
+                        }
+                    }
+                    is MeshBridgeChannel.Incoming.TripUpdate -> {
+                        when (val parsed = codec.parseTripUpdate(msg.envelopeBytes, sealing, backendSigning)) {
+                            is com.ridehailing.mesh.android.TripUpdateParse.Ok ->
+                                meshRide.onTripConfirmed(parsed.update.rideId)
+                            is com.ridehailing.mesh.android.TripUpdateParse.Invalid ->
+                                meshRide.onAcceptFailed(parsed.reason)
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    /** Estimate range carried through the async bridge quote (UI honesty fields). */
+    @Volatile private var pendingEstimateLow: Double = 0.0
+    @Volatile private var pendingEstimateHigh: Double = 0.0
+    @Volatile private var pendingRideType: String = "standard"
 
     /** On-device estimate from the cached signed bundle (works fully offline). */
     fun estimate(pickup: BookingPlace?, dropoff: BookingPlace?, rideType: String?) {
@@ -138,6 +211,11 @@ class OfflineRideViewModel @Inject constructor(
                 is OfflineEstimateOutcome.Ok -> {
                     val est = out.result.estimates.firstOrNull()
                     if (est != null) {
+                        // GATE 5 bridge leg: the quote returns ASYNCHRONOUSLY over the
+                        // mesh - carry the estimate's honesty fields to that callback.
+                        pendingRideType = est.rideType
+                        pendingEstimateLow = est.lowTotal
+                        pendingEstimateHigh = est.highTotal
                         meshRide.onEstimateReady(est.rideType, est.currency, est.lowTotal, est.highTotal)
                         _state.value = _state.value.copy(
                             estimateLoaded = true,
@@ -164,6 +242,11 @@ class OfflineRideViewModel @Inject constructor(
      * the RIDE_REQUEST, POST /v1/mesh/gateway, parse the QUOTE into the timeline.
      * Rejections land as verbatim reasons (consent_required / auth_required /
      * replay / signature_or_key_invalid / backend codes).
+     *
+     * GATE 5 bridge mode (S5-C): when the bridge channel is active the envelope
+     * leaves over the MESH (BridgeMeshTransport -> host bridge -> forced relay
+     * hop -> gateway node) and the QUOTE comes back ASYNCHRONOUSLY through
+     * [bridge.incoming] - the same crypto, a simulated radio.
      */
     fun request() {
         viewModelScope.launch {
@@ -201,6 +284,7 @@ class OfflineRideViewModel @Inject constructor(
                     epoch = epoch,
                 )
                 val originId = MeshCrypto.rotatingOriginId(MeshCrypto.rawEd25519(signing.public), epoch)
+                rideSession = RideSession(signing, sealing, backend, originId, epoch, riderId)
                 val payload = MeshRideRequestPayload(
                     riderId = riderId,
                     pickupLat = bookingPickup?.lat ?: 0.0,
@@ -218,6 +302,14 @@ class OfflineRideViewModel @Inject constructor(
                     meshRide.onRequestFailed("build_${(build as com.ridehailing.mesh.android.GatewayRequestBuild.Invalid).reason}")
                     return@launch
                 }
+                if (bridge.active) {
+                    // The mesh leg: the request floods to the gateway node; the QUOTE
+                    // returns through [bridge.incoming] (parsed there).
+                    if (!bridge.send(build.envelopeBytes)) {
+                        meshRide.onRequestFailed("mesh_send_failed")
+                    }
+                    return@launch
+                }
                 when (val result = gateway.forward(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), build.envelopeBytes)) {
                     is MeshGatewayResult.Quote -> {
                         val parsed = codec.parseQuote(
@@ -226,6 +318,7 @@ class OfflineRideViewModel @Inject constructor(
                             backend.signingKeyRaw,
                         )
                         if (parsed is com.ridehailing.mesh.android.QuoteParse.Ok) {
+                            lastQuote = parsed.quote
                             meshRide.onQuoteReceived(
                                 rideType = estimate?.rideType ?: payload.rideType,
                                 currency = parsed.quote.currency,
@@ -249,12 +342,77 @@ class OfflineRideViewModel @Inject constructor(
         }
     }
 
+    /**
+     * GATE 5 accept leg: the rider confirms the quote. The QUOTE_ACCEPT
+     * envelope rides the SAME channel the request used (bridge mesh leg or the
+     * HTTPS gateway leg), and the backend answers with a TRIP_UPDATE (sealed to
+     * the rider) - the trip is CONFIRMED and dispatch owns it.
+     */
+    fun accept() {
+        viewModelScope.launch {
+            val consented = runCatching { consent.consent.first().riderUseOfflineNetwork }.getOrDefault(false)
+            if (!consented) {
+                meshRide.onAcceptFailed("consent_required")
+                return@launch
+            }
+            val quote = lastQuote ?: return@launch
+            val session = rideSession ?: return@launch
+            meshRide.onAcceptSent()
+            try {
+                val acceptPayload = MeshQuoteAcceptPayload(
+                    riderId = session.riderId,
+                    rideId = quote.rideId,
+                    nonce = java.util.UUID.randomUUID().toString(),
+                    createdAtSec = System.currentTimeMillis() / 1000,
+                )
+                val build = codec.buildQuoteAccept(
+                    session.signing, session.sealing, session.backend,
+                    acceptPayload, session.originId, session.epoch,
+                )
+                if (build !is com.ridehailing.mesh.android.GatewayRequestBuild.Ok) {
+                    meshRide.onAcceptFailed("build_${(build as com.ridehailing.mesh.android.GatewayRequestBuild.Invalid).reason}")
+                    return@launch
+                }
+                if (bridge.active) {
+                    if (!bridge.send(build.envelopeBytes)) {
+                        meshRide.onAcceptFailed("mesh_send_failed")
+                    }
+                    return@launch
+                }
+                when (val result = gateway.forward(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), build.envelopeBytes)) {
+                    is MeshGatewayResult.Quote -> {
+                        val parsed = codec.parseTripUpdate(
+                            java.util.Base64.getDecoder().decode(result.envelopeBase64),
+                            session.sealing,
+                            session.backend.signingKeyRaw,
+                        )
+                        if (parsed is com.ridehailing.mesh.android.TripUpdateParse.Ok) {
+                            meshRide.onTripConfirmed(parsed.update.rideId)
+                        } else {
+                            meshRide.onAcceptFailed((parsed as com.ridehailing.mesh.android.TripUpdateParse.Invalid).reason)
+                        }
+                    }
+                    is MeshGatewayResult.Accepted -> Unit // accept left, TRIP_UPDATE async
+                    is MeshGatewayResult.Rejected -> meshRide.onAcceptFailed(result.reason)
+                }
+            } catch (e: com.ridehailing.core.data.network.ApiRequestException) {
+                meshRide.onAcceptFailed(e.error.code)
+            } catch (e: Exception) {
+                meshRide.onAcceptFailed("gateway_unreachable")
+            }
+        }
+    }
+
     /** The booking inputs the card renders with (assigned by RiderMapScreen). */
     private var bookingPickup: com.ridehailing.core.map.BookingPlace? = null
     private var bookingDropoff: com.ridehailing.core.map.BookingPlace? = null
     private var bookingRideType: String? = null
 
-    fun dismiss() = meshRide.reset()
+    fun dismiss() {
+        rideSession = null
+        lastQuote = null
+        meshRide.reset()
+    }
 }
 
 /** Offline-ride surface for the rider map screen (below the booking card). */
@@ -341,6 +499,17 @@ fun OfflineRideCard(
                     text = stringResource(R.string.mesh_ride_expired),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                is OfflineRideState.AcceptPending -> Text(
+                    text = stringResource(R.string.mesh_ride_accepting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { testTag = "mesh_ride_accepting" },
+                )
+                is OfflineRideState.TripConfirmed -> Text(
+                    text = stringResource(R.string.mesh_ride_confirmed),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { testTag = "mesh_ride_confirmed" },
+                )
                 is OfflineRideState.Failed -> Text(
                     text = stringResource(R.string.mesh_ride_failed, ride.reason),
                     style = MaterialTheme.typography.bodyMedium,
@@ -375,7 +544,23 @@ fun OfflineRideCard(
                         Text(stringResource(R.string.mesh_ride_request))
                     }
                 }
-                is OfflineRideState.RequestPending, is OfflineRideState.QuoteReady,
+                is OfflineRideState.QuoteReady -> {
+                    // GATE 5 accept leg: confirm the quote - the QUOTE_ACCEPT rides
+                    // the same channel the request used (mesh bridge or HTTPS leg).
+                    OutlinedButton(
+                        onClick = viewModel::accept,
+                        modifier = Modifier.semantics { testTag = "mesh_ride_accept" },
+                    ) {
+                        Text(stringResource(R.string.mesh_ride_accept))
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::dismiss,
+                        modifier = Modifier.semantics { testTag = "mesh_ride_reset" },
+                    ) {
+                        Text(stringResource(R.string.mesh_ride_reset))
+                    }
+                }
+                is OfflineRideState.RequestPending, is OfflineRideState.AcceptPending,
                 is OfflineRideState.QuoteExpired, is OfflineRideState.Failed -> {
                     OutlinedButton(
                         onClick = viewModel::dismiss,
@@ -383,6 +568,9 @@ fun OfflineRideCard(
                     ) {
                         Text(stringResource(R.string.mesh_ride_reset))
                     }
+                }
+                is OfflineRideState.TripConfirmed -> {
+                    // Confirmed: dispatch owns the trip; no further local action.
                 }
             }
         }
@@ -403,6 +591,8 @@ private fun timelineLabel(ride: OfflineRideState): Int = when (ride) {
     is OfflineRideState.EstimateReady -> R.string.mesh_ride_step_estimate
     is OfflineRideState.RequestPending -> R.string.mesh_ride_step_pending
     is OfflineRideState.QuoteReady -> R.string.mesh_ride_step_quote
+    is OfflineRideState.AcceptPending -> R.string.mesh_ride_step_accepting
+    is OfflineRideState.TripConfirmed -> R.string.mesh_ride_step_confirmed
     is OfflineRideState.QuoteExpired -> R.string.mesh_ride_step_expired
     is OfflineRideState.Failed -> R.string.mesh_ride_step_failed
 }

@@ -717,6 +717,126 @@ jobs:
             logcat-driver.txt
             driver-art/**
 
+  # ---------- 9d. mesh GATE 5 e2e (S5-C: the offline rider loop on the emulator) ----------
+  e2e-mesh-gate5:
+    name: e2e-mesh-gate5
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    needs: [changes, android-build]
+    if: ${{ (needs.changes.outputs.android == 'true' || needs.changes.outputs.mesh == 'true' || needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch') && needs.android-build.result == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM (D4)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm || { echo "KVM missing"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with: { name: android-apks }
+      - name: Start the compose TEST stack (backend :8080 -> emulator 10.0.2.2:8080)
+        run: make up-test && ./scripts/wait-for-health.sh
+      - name: Start the host bridge in the background (sim bridge + relay hop + gateway node)
+        run: |
+          # GATE 5 topology (BridgeMain): rider(0) - relay(40) - gw(90), range 60 -
+          # the gateway is OUT of the rider's radio range: the relay hop is FORCED.
+          # The gateway's HTTPS leg forwards opaque envelopes to the backend.
+          if [ -z "${JAVA_HOME:-}" ] && [ -n "${JAVA_HOME_17_X64:-}" ]; then
+            export JAVA_HOME="$JAVA_HOME_17_X64"
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+          # mesh-core is its own gradle project (standalone gradlew). The rider is
+          # the FIRST --nodes entry (position only - the emulator app connects with
+          # that nodeId via adb reverse); relay + gateway host nodes follow.
+          ( cd mesh-core && nohup ./gradlew --no-daemon bridgeNode \
+            -PbridgeArgs="--port 7300 --range 60 --loss 0.0 --gateway-url http://localhost:8080 --nodes rider-gate5@0,relay@40,gw@90" \
+            > ../bridge.log 2>&1 & echo $! > /tmp/bridge.pid )
+      - name: Install emulator + system image
+        run: |
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > /dev/null
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+      - name: Create AVD + boot one emulator
+        run: |
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n gate5_api34 -k "system-images;android-34;google_apis;x86_64" -d pixel_5
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          # start-emulators.sh defaults to AVD_NAME=e2e_api34 - pin the gate5 AVD
+          # (the offline job burned a run on exactly this: 45539682110).
+          export AVD_NAME=gate5_api34
+          ./scripts/start-emulators.sh 1
+      - name: Wait for the host bridge (gradle compiles mesh-core first)
+        run: |
+          up=""
+          for i in $(seq 1 120); do
+            if grep -q "bridge ready" bridge.log 2>/dev/null; then up=1; echo "bridge up (attempt $i/120)"; break; fi
+            if ! kill -0 "$(cat /tmp/bridge.pid)" 2>/dev/null; then
+              echo "::error::bridge process exited before becoming ready"; cat bridge.log; exit 1
+            fi
+            sleep 2
+          done
+          [ -n "$up" ] || { echo "::error::host bridge never became ready (240s)"; cat bridge.log; exit 1; }
+          tail -5 bridge.log
+      - name: adb-reverse the bridge + start the storyboard collector
+        run: |
+          adb reverse tcp:7300 tcp:7300 || { echo "::error::adb reverse tcp:7300 failed"; exit 1; }
+          adb reverse tcp:7070 tcp:7070 || echo "[warn] adb reverse tcp:7070 failed - POSTs fall back to 10.0.2.2"
+          node tools/report/step-collector.js --port 7070 --out gate5-art >/dev/null 2>&1 &
+          echo $! > /tmp/collector.pid
+          for i in $(seq 1 10); do
+            if curl -s -m 1 http://127.0.0.1:7070/health >/dev/null 2>&1; then echo "collector up (attempt $i/10)"; break; fi
+            sleep 0.5
+          done
+      - name: Install rider + androidTest APKs
+        run: |
+          adb install -r app-rider/build/outputs/apk/debug/app-rider-debug.apk
+          adb install -r app-rider/build/outputs/apk/androidTest/debug/app-rider-debug-androidTest.apk
+      - name: GATE 5 - offline rider loop over the mesh (instrumented cell)
+        run: |
+          adb shell pm list instrumentation | grep com.ridehailing.rider.test || { echo "::error::rider androidTest instrumentation not installed"; exit 1; }
+          adb shell am instrument -w \
+            -e class com.ridehailing.rider.Gate5BridgeInstrumentedTest \
+            -e gate5Phone "+3776$(date +%s)" \
+            -e gate5DriverPhone "+3777$(date +%s)" \
+            -e gate5Password "gate5-e2e-pass-42" \
+            -e gate5RiderNode rider-gate5 \
+            -e e2eAdminPhone "15550088888" \
+            -e e2eAdminPassword "contract-admin-pass-42" \
+            -e viewerUrl http://127.0.0.1:7070 \
+            com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee artifacts-gate5.log
+          # Fail-closed gates (round-12 policy, same as e2e-booking): JUnit OK line AND
+          # real storyboard evidence - a skip produces 0 pngs and must fail the cell.
+          grep -qE '^OK \([0-9]+ tests?\)' artifacts-gate5.log || {
+            adb logcat -d | grep -iE 'AndroidRuntime|FATAL|Ktor| okhttp|CIO|ridehailing|System.out|bridge|MeshBridge|MeshRide|10\.0\.2\.2' | grep -v AppsFilter | tail -100 || true
+            adb logcat -d > logcat-gate5.txt
+            tail -40 bridge.log || true
+            docker compose -f infra/docker-compose.yml --profile infra --profile app --profile test logs backend 2>/dev/null | grep -iE 'mesh|gateway|login|rides|POST|GET' | tail -30 || true
+            echo "::error::instrumentation did not report OK"; exit 1
+          }
+          PNGS=$(find gate5-art -name '*.png' 2>/dev/null | wc -l)
+          [ "$PNGS" -ge 3 ] || { echo "::error::gate5 flow captured $PNGS storyboard pngs (<3) - fail-closed"; exit 1; }
+          echo "gate5 evidence: $PNGS storyboard pngs"
+      - name: Stop the bridge + collector (job hygiene)
+        if: always()
+        run: |
+          kill "$(cat /tmp/collector.pid 2>/dev/null)" 2>/dev/null || true
+          kill "$(cat /tmp/bridge.pid 2>/dev/null)" 2>/dev/null || true
+          echo "collector captured: $(find gate5-art -name '*.png' 2>/dev/null | wc -l) storyboard pngs"
+          tail -10 bridge.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-mesh-gate5
+          path: |
+            artifacts-gate5.log
+            logcat-gate5.txt
+            bridge.log
+            gate5-art/**
+
   # ---------- 10. security scans (always) ----------
   security:
     name: security
@@ -754,7 +874,7 @@ jobs:
     name: report-publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [lint-and-static, backend-test, api-contract, admin-web-test, mesh-core-sim, android-build, android-ui-rider, android-ui-driver, e2e-cross-actor, e2e-offline-maps, e2e-booking, e2e-driver-flow, security]
+    needs: [lint-and-static, backend-test, api-contract, admin-web-test, mesh-core-sim, android-build, android-ui-rider, android-ui-driver, e2e-cross-actor, e2e-offline-maps, e2e-booking, e2e-driver-flow, e2e-mesh-gate5, security]
     if: always()
     permissions:
       contents: read
@@ -856,7 +976,7 @@ jobs:
     name: ci-summary
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, lint-and-static, backend-test, api-contract, admin-web-test, mesh-core-sim, android-build, android-ui-rider, android-ui-driver, e2e-cross-actor, e2e-offline-maps, e2e-booking, security, report-publish]
+    needs: [changes, lint-and-static, backend-test, api-contract, admin-web-test, mesh-core-sim, android-build, android-ui-rider, android-ui-driver, e2e-cross-actor, e2e-offline-maps, e2e-booking, e2e-driver-flow, e2e-mesh-gate5, security, report-publish]
     if: always()
     permissions:
       contents: read
@@ -873,7 +993,7 @@ jobs:
           # shellcheck disable=SC2016
           node -e '
             const needs = JSON.parse(process.env.RESULTS);
-            const order = ["changes","lint-and-static","backend-test","api-contract","admin-web-test","mesh-core-sim","android-build","android-ui-rider","android-ui-driver","e2e-cross-actor","e2e-offline-maps","e2e-booking","security","report-publish","ci-summary"];
+            const order = ["changes","lint-and-static","backend-test","api-contract","admin-web-test","mesh-core-sim","android-build","android-ui-rider","android-ui-driver","e2e-cross-actor","e2e-offline-maps","e2e-booking","e2e-driver-flow","e2e-mesh-gate5","security","report-publish","ci-summary"];
             const icon = r => r === "success" ? "PASS" : r === "skipped" ? "SKIP" : "FAIL";
             const rows = order.filter(n => needs[n]).map(n => `| ${n} | ${icon(needs[n].result)} |`).join("\n");
             const bad = order.filter(n => needs[n] && (needs[n].result === "failure" || needs[n].result === "cancelled"));

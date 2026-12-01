@@ -59,6 +59,21 @@ tasks.register<JavaExec>("simReport") {
     }
 }
 
+/**
+ * GATE 5 emulator cell (S5-C) host runner: the sim bridge + relay hop + gateway
+ * node as ONE JVM process (BridgeMain). CI: ./gradlew :mesh-core:bridgeNode
+ * -PbridgeArgs="--port 7300 --gateway-url http://localhost:8080 ..." &
+ */
+tasks.register<JavaExec>("bridgeNode") {
+    group = "verification"
+    description = "GATE 5 host bridge + relay + gateway node (the emulator rider connects via adb reverse)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.ridehailing.mesh.bridge.BridgeMainKt")
+    if (project.hasProperty("bridgeArgs")) {
+        args = (project.property("bridgeArgs") as String).trim().split(Regex("\\s+"))
+    }
+}
+
 dependencies {
     testImplementation(kotlin("test"))
 }

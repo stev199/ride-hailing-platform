@@ -114,6 +114,20 @@ sealed class OfflineRideState {
     /** The quote window elapsed without an accept - the rider may re-request. */
     data object QuoteExpired : OfflineRideState()
 
+    /**
+     * GATE 5 accept leg: the rider accepted the quote and the QUOTE_ACCEPT
+     * envelope left the device (over the mesh or the HTTPS leg) - the TRIP_UPDATE
+     * confirmation is awaited.
+     */
+    data class AcceptPending(val sentAtMs: Long) : OfflineRideState()
+
+    /**
+     * GATE 5 accept leg complete: the backend's TRIP_UPDATE returned over the
+     * same path - the trip is CONFIRMED and dispatch owns it (the offline-origin
+     * ride is indistinguishable from an online booking from here on).
+     */
+    data class TripConfirmed(val rideId: String) : OfflineRideState()
+
     /** No gateway/path in time (or the request was refused upstream). */
     data class Failed(val reason: String) : OfflineRideState()
 }
