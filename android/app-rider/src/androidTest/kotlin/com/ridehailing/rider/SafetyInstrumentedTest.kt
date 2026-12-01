@@ -276,8 +276,10 @@ class SafetyInstrumentedTest {
             composeRule.onNodeWithTag("contacts_phone", useUnmergedTree = true)
                 .performTextReplacement("+37760000442")
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithTag("contacts_add", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 15_000) {
+            // r50b: run 46557417725 - the plain performClick on contacts_add no-op'd
+            // (the r48e/r49c eaten-tap class) and the row wait starved 15s; every
+            // action button rides tapWithFallback with a REAL verify.
+            tapWithFallback("contacts_add", secondWindowMs = 15_000) {
                 firstNodeText("contacts_row_name_0").contains("E2E Mama")
             }
             // Client mirror: a garbage phone is refused LOCALLY (server never sees it).
@@ -286,8 +288,7 @@ class SafetyInstrumentedTest {
             composeRule.onNodeWithTag("contacts_phone", useUnmergedTree = true)
                 .performTextReplacement("12ab")
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithTag("contacts_add", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) {
+            tapWithFallback("contacts_add", secondWindowMs = 10_000) {
                 firstNodeText("contacts_error")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.contacts_invalid_phone))
             }
@@ -298,8 +299,7 @@ class SafetyInstrumentedTest {
             composeRule.onNodeWithTag("contacts_phone", useUnmergedTree = true)
                 .performTextReplacement("+37760000443")
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithTag("contacts_add", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 15_000) {
+            tapWithFallback("contacts_add", secondWindowMs = 15_000) {
                 firstNodeText("contacts_row_name_1").contains("E2E Bro")
             }
             // The cap (5) is surfaced honestly next to the live count.
@@ -335,8 +335,9 @@ class SafetyInstrumentedTest {
         storyboard.step("Safety step opens with the B-04 no-dispatch disclosure") {
             composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_safety_open") }
             composeRule.onNodeWithTag("trip_safety_open", useUnmergedTree = true).performScrollTo()
-            composeRule.onNodeWithTag("trip_safety_open", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("trip_safety_title") }
+            // r50b: eaten-tap fallback (run 46557417725 class) - the verify is the
+            // safety panel's title (the B-04 note composes right after it).
+            tapWithFallback("trip_safety_open", secondWindowMs = 10_000) { nodeExists("trip_safety_title") }
             org.junit.Assert.assertTrue(
                 "the B-04 no-dispatch note must be visible when the safety step opens",
                 nodeExists("trip_safety_b04_note"),
@@ -345,11 +346,9 @@ class SafetyInstrumentedTest {
 
         storyboard.step("SOS: arm -> confirm (double-tap) -> honest opened notice") {
             composeRule.onNodeWithTag("trip_sos_arm", useUnmergedTree = true).performScrollTo()
-            composeRule.onNodeWithTag("trip_sos_arm", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) { nodeExists("trip_sos_confirm_note") }
+            tapWithFallback("trip_sos_arm", secondWindowMs = 10_000) { nodeExists("trip_sos_confirm_note") }
             composeRule.onNodeWithTag("trip_sos_confirm", useUnmergedTree = true).performScrollTo()
-            composeRule.onNodeWithTag("trip_sos_confirm", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 15_000) {
+            tapWithFallback("trip_sos_confirm", secondWindowMs = 15_000) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_sos_opened))
             }
@@ -360,8 +359,7 @@ class SafetyInstrumentedTest {
             composeRule.onNodeWithTag("trip_checkin_note", useUnmergedTree = true)
                 .performTextReplacement("All good here")
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithTag("trip_checkin_ok", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 15_000) {
+            tapWithFallback("trip_checkin_ok", secondWindowMs = 15_000) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_checkin_ok_notice))
             }
@@ -369,8 +367,7 @@ class SafetyInstrumentedTest {
 
         storyboard.step("Check-in alert: 201 CHECKIN_ALERT opened") {
             composeRule.onNodeWithTag("trip_checkin_alert", useUnmergedTree = true).performScrollTo()
-            composeRule.onNodeWithTag("trip_checkin_alert", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 15_000) {
+            tapWithFallback("trip_checkin_alert", secondWindowMs = 15_000) {
                 firstNodeText("trip_safety_notice")
                     .contains(composeRule.activity.getString(com.ridehailing.core.map.R.string.trip_checkin_alert_notice))
             }

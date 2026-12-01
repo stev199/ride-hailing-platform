@@ -410,24 +410,25 @@ class ChatShareInstrumentedTest {
             // reaches the UI via the WS or the REQUESTED poll, both async on the
             // shared emulator (run 46495101941).
             waitWithTabToggleRefresh("trip_chat_open", baseTabTag = "tab_home")
-            composeRule.onNodeWithTag("trip_chat_open", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_chat_input") }
+            // r50b: run 46557417725 - the plain performClick on the chat-open button
+            // no-op'd (the r48e/r49c eaten-tap class) and the input wait starved 15s;
+            // the action buttons ride tapWithFallback like every other tap here.
+            tapWithFallback("trip_chat_open", secondWindowMs = 15_000) { nodeExists("trip_chat_input") }
             composeRule.onNodeWithTag("trip_chat_input", useUnmergedTree = true)
                 .performTextInput("Waiting at the north gate")
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithTag("trip_chat_send", useUnmergedTree = true).performClick()
             // The server's 201 ack carries the canonical seq; the transcript shows it.
-            composeRule.waitUntil(timeoutMillis = 15_000) {
+            tapWithFallback("trip_chat_send", secondWindowMs = 15_000) {
                 firstNodeText("trip_chat_msg_1").contains("Waiting at the north gate")
             }
             composeRule.onNodeWithTag("trip_chat_msg_1", useUnmergedTree = true).assertIsDisplayed()
-            composeRule.onNodeWithTag("trip_chat_close", useUnmergedTree = true).performClick()
+            // r50b: the close click no-ops too - the share step's trip_share_open wait
+            // is the verify (the button only composes once chatOpen flips back false).
+            tapWithFallback("trip_chat_close", secondWindowMs = 15_000) { nodeExists("trip_share_open") }
         }
 
         storyboard.step("Share mints the public PII-free link") {
-            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_share_open") }
-            composeRule.onNodeWithTag("trip_share_open", useUnmergedTree = true).performClick()
-            composeRule.waitUntil(timeoutMillis = 15_000) { nodeExists("trip_share_url") }
+            tapWithFallback("trip_share_open", secondWindowMs = 15_000) { nodeExists("trip_share_url") }
             val url = firstNodeText("trip_share_url")
             org.junit.Assert.assertTrue(
                 "share link should carry /v1/share/ + a 32-hex token, got: '$url'",
