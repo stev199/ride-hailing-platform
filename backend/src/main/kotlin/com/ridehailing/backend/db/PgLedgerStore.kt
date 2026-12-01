@@ -25,40 +25,92 @@ import java.time.Instant
  */
 class PgLedgerStore(private val connect: () -> Connection) : LedgerStore {
 
-    private fun ResultSet.toWallet(): Wallet = Wallet(
-        id = getString("id"),
-        ownerId = getString("owner_id"),
-        currency = getString("currency"),
-        balanceMinor = getLong("balance"),
-        allowNegative = getBoolean("allow_negative"),
-    )
+    private fun ResultSet.toWallet(): Wallet {
+        // V22 (S-09): a wallet is EITHER a user wallet (owner_id uuid) OR a system
+        // wallet (owner text, e.g. "platform" / "platform:points-fees") - the CHECK
+        // constraint pins exactly-one-set, so here one of the two is non-null.
+        val ownerText = getString("owner")
+        return Wallet(
+            id = getString("id"),
+            ownerId = ownerText ?: getString("owner_id"),
+            currency = getString("currency"),
+            balanceMinor = getLong("balance"),
+            allowNegative = getBoolean("allow_negative"),
+        )
+    }
+
+    companion object {
+        /** User wallets carry a UUID owner (the app_user FK); anything else is a system owner (S-09). */
+        fun isUserOwner(ownerId: String): Boolean =
+            try {
+                java.util.UUID.fromString(ownerId)
+                true
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+
+        /** Default connection factory used by tests/CI (same env as MigrationTest). */
+        fun defaultConnect(): () -> Connection = {
+            DriverManager.getConnection(
+                System.getenv("POSTGRES_URL") ?: "jdbc:postgresql://localhost:5432/ridehailing",
+                System.getenv("POSTGRES_USER") ?: "ridehailing",
+                System.getenv("POSTGRES_PASSWORD") ?: "test",
+            )
+        }
+    }
 
     override fun ensureWallet(ownerId: String, currency: String, allowNegative: Boolean): Wallet =
         connect().use { c ->
-            c.prepareStatement(
-                "INSERT INTO wallet (owner_id, currency, balance, allow_negative) VALUES (?::uuid, ?, 0, ?) " +
-                    "ON CONFLICT (owner_id, currency) DO UPDATE " +
-                    "SET allow_negative = wallet.allow_negative OR EXCLUDED.allow_negative " +
-                    "RETURNING id, owner_id, currency, balance, allow_negative",
-            ).use { ps ->
-                ps.setString(1, ownerId)
-                ps.setString(2, currency)
-                ps.setBoolean(3, allowNegative)
-                ps.executeQuery().use { rs ->
-                    check(rs.next()) { "wallet upsert returned no row" }
-                    rs.toWallet()
+            if (isUserOwner(ownerId)) {
+                c.prepareStatement(
+                    "INSERT INTO wallet (owner_id, currency, balance, allow_negative) VALUES (?::uuid, ?, 0, ?) " +
+                        "ON CONFLICT (owner_id, currency) DO UPDATE " +
+                        "SET allow_negative = wallet.allow_negative OR EXCLUDED.allow_negative " +
+                        "RETURNING id, owner_id, owner, currency, balance, allow_negative",
+                ).use { ps ->
+                    ps.setString(1, ownerId)
+                    ps.setString(2, currency)
+                    ps.setBoolean(3, allowNegative)
+                    ps.executeQuery().use { rs ->
+                        check(rs.next()) { "wallet upsert returned no row" }
+                        rs.toWallet()
+                    }
+                }
+            } else {
+                // S-09 system owner: the TEXT owner column carries it verbatim (the
+                // pre-V22 path threw 'platform is not a uuid' at this cast).
+                c.prepareStatement(
+                    "INSERT INTO wallet (owner, currency, balance, allow_negative) VALUES (?, ?, 0, ?) " +
+                        "ON CONFLICT (owner, currency) WHERE owner IS NOT NULL DO UPDATE " +
+                        "SET allow_negative = wallet.allow_negative OR EXCLUDED.allow_negative " +
+                        "RETURNING id, owner_id, owner, currency, balance, allow_negative",
+                ).use { ps ->
+                    ps.setString(1, ownerId)
+                    ps.setString(2, currency)
+                    ps.setBoolean(3, allowNegative)
+                    ps.executeQuery().use { rs ->
+                        check(rs.next()) { "system wallet upsert returned no row" }
+                        rs.toWallet()
+                    }
                 }
             }
         }
 
-    override fun walletFor(ownerId: String, currency: String): Wallet? = connect().use { c ->
-        c.prepareStatement("SELECT id, owner_id, currency, balance, allow_negative FROM wallet WHERE owner_id = ? AND currency = ?")
-            .use { ps ->
-                ps.setString(1, ownerId)
+    override fun walletFor(ownerId: String, currency: String): Wallet? =
+        connect().use { c ->
+            val (sql, ownerArg) = if (isUserOwner(ownerId)) {
+                "SELECT id, owner_id, owner, currency, balance, allow_negative FROM wallet " +
+                    "WHERE owner_id = ?::uuid AND currency = ?" to ownerId
+            } else {
+                "SELECT id, owner_id, owner, currency, balance, allow_negative FROM wallet " +
+                    "WHERE owner = ? AND currency = ?" to ownerId
+            }
+            c.prepareStatement(sql).use { ps ->
+                ps.setString(1, ownerArg)
                 ps.setString(2, currency)
                 ps.executeQuery().use { rs -> if (rs.next()) rs.toWallet() else null }
             }
-    }
+        }
 
     override fun balance(walletId: String): Long = connect().use { c ->
         c.prepareStatement("SELECT balance FROM wallet WHERE id = ?::uuid").use { ps ->
@@ -218,22 +270,11 @@ class PgLedgerStore(private val connect: () -> Connection) : LedgerStore {
             return null
         }
         return connect().use { c ->
-            c.prepareStatement("SELECT id, owner_id, currency, balance, allow_negative FROM wallet WHERE id = ?::uuid")
+            c.prepareStatement("SELECT id, owner_id, owner, currency, balance, allow_negative FROM wallet WHERE id = ?::uuid")
                 .use { ps ->
                     ps.setString(1, id)
                     ps.executeQuery().use { rs -> if (rs.next()) rs.toWallet() else null }
                 }
-        }
-    }
-
-    companion object {
-        /** Default connection factory used by tests/CI (same env as MigrationTest). */
-        fun defaultConnect(): () -> Connection = {
-            DriverManager.getConnection(
-                System.getenv("POSTGRES_URL") ?: "jdbc:postgresql://localhost:5432/ridehailing",
-                System.getenv("POSTGRES_USER") ?: "ridehailing",
-                System.getenv("POSTGRES_PASSWORD") ?: "test",
-            )
         }
     }
 }

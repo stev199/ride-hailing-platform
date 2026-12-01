@@ -43,15 +43,19 @@ class LedgerStoreContractTest {
     }
 
     /**
-     * wallet.owner_id carries a FK to app_user(id) (V1) - production wallets always
-     * belong to real users. The contract scenarios generate owner ids freely, so the
-     * PG test double seeds a minimal app_user row before every ensureWallet. Owner ids
-     * are UUIDs so they can serve as app_user.id directly.
+     * wallet.owner_id carries a FK to app_user(id) (V1) - production USER wallets
+     * always belong to real users, so the PG test double seeds a minimal app_user
+     * row before every ensureWallet with a UUID owner. Owner ids are UUIDs so they
+     * can serve as app_user.id directly.
+     * S-09 (V22): SYSTEM owners ("platform", "platform:points-fees") are NOT users -
+     * they ride the parallel `owner` TEXT column and MUST NOT be seeded (seeding a
+     * non-UUID would die at the ?::uuid cast; that is exactly the gap V22 closed).
      */
     private class UserSeedingPgStore(private val connect: () -> java.sql.Connection) : LedgerStore {
         private val delegate = PgStore(connect)
 
         private fun seedUser(ownerId: String) {
+            if (!PgStore.isUserOwner(ownerId)) return // system wallet - no app_user row (S-09)
             connect().use { c ->
                 c.prepareStatement(
                     "INSERT INTO app_user (id, display_name, role, status, locale) " +
@@ -108,6 +112,63 @@ class LedgerStoreContractTest {
         val wallet = store.ensureWallet(uid("rider"), "POINTS")
         seed(store, wallet, seedAmount)
         return wallet
+    }
+
+    @Test
+    fun `system owner wallets post money on both ports - S-09`() {
+        // The exact production topology: RideService.cancel credits RideService
+        // .PLATFORM_ACCOUNT ("platform") for the cancel fee, and WalletService
+        // credits WalletService.PLATFORM_FEE_OWNER ("platform:points-fees") for the
+        // points commission. Pre-V22 the PG store died at ensureWallet ('platform'
+        // is not a uuid); V22 carries system owners in a TEXT column and this
+        // contract now holds on BOTH stores.
+        for ((label, store) in stores()) {
+            val platform = store.ensureWallet("platform", "EUR", allowNegative = false)
+            assertEquals("platform", platform.ownerId, "$label owner preserved verbatim")
+            assertEquals("EUR", platform.currency, label)
+            // Delta-based: CI's PG is a fresh service container per job, but a
+            // persistent local PG could carry an earlier run's balance - the
+            // CONTRACT is the delta, not the absolute.
+            val platformBalance0 = store.balance(platform.id)
+
+            // Idempotent upsert: the same (owner, currency) resolves to the SAME
+            // wallet row (no duplicate, balance preserved).
+            val again = store.ensureWallet("platform", "EUR", allowNegative = false)
+            assertEquals(platform.id, again.id, "$label idempotent upsert")
+
+            // walletFor resolves by the TEXT owner (the store-internal lookup the
+            // WalletService fee flows use).
+            assertEquals(platform.id, store.walletFor("platform", "EUR")!!.id, label)
+            assertEquals(null, store.walletFor("platform:points-fees", "EUR"), label)
+
+            // A cancel-fee posting credits the platform wallet and shows in its
+            // history (rider wallet seeded through the treasury, the standard
+            // contract seeding - the rider owner is a UUID, so PG still passes
+            // through the app_user FK unchanged).
+            val rider = store.ensureWallet(uid("rider"), "EUR", allowNegative = false)
+            seed(store, rider, 500)
+            store.postTransaction(
+                listOf(
+                    LedgerLeg(rider.id, 300, Direction.DEBIT),
+                    LedgerLeg(platform.id, 300, Direction.CREDIT),
+                ),
+                refType = "ride.cancelled",
+                refId = null,
+                reason = "cancel fee",
+            )
+            assertEquals(platformBalance0 + 300L, store.balance(platform.id), "$label platform balance")
+            val history = store.historyFor(platform.id, 10, 0)
+            assertTrue(
+                history.any { it.direction == Direction.CREDIT && it.refType == "ride.cancelled" },
+                "$label cancel-fee credit in history",
+            )
+
+            // The second system owner (points-fee wallet) coexists - distinct owner
+            // strings are distinct wallets even in the same currency.
+            val fees = store.ensureWallet("platform:points-fees", "EUR", allowNegative = false)
+            assertEquals("platform:points-fees", fees.ownerId, label)
+            assertTrue(fees.id != platform.id, "$label distinct system wallets")
+        }
     }
 
     @Test
