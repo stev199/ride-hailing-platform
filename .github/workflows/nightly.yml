@@ -175,6 +175,86 @@ jobs:
           name: shots-${{ matrix.profile }}-font${{ matrix.font-scale }}
           path: artifacts/**
 
+  # B-3 RE-ENABLE PATH (BLOCKERS.md round-78 design, landed r87): the parked
+  # permission-revocation cell rewritten as a RECOVERY lane. The PLATFORM
+  # force-stops the app when its runtime permissions are revoked (by-design,
+  # round-78 root cause: 'Killing ... permissions revoked') - so the old
+  # single-cell pm grant/revoke cycle aborted shared gradle shards with
+  # 'Process crashed' run-abort semantics. The lane runs TWO direct
+  # am-instrument invocations with the HOST-SIDE revoke BETWEEN them; gradle's
+  # connectedDebugAndroidTest UNINSTALLS the app after every run (which would
+  # wipe the REAL DataStore the recovery asserts on), so this lane installs
+  # ONCE and drives am instrument directly - the per-invocation OK gate IS the
+  # per-test-status gate the design calls for.
+  mesh-revocation-recovery:
+    name: mesh-revocation-recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: guard
+        run: |
+          if [ -d android ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "::notice::android absent (Phase 2)"; fi
+      - name: Enable KVM (D4)
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm || { echo "KVM missing"; exit 1; }
+      - uses: actions/setup-java@v4
+        if: steps.guard.outputs.present == 'true'
+        with: { distribution: temurin, java-version: '17' }
+      # Same mesh-core publishToMavenLocal requirement as android-nightly (D78).
+      - name: Publish mesh-core to mavenLocal (D78)
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          cd mesh-core
+          ./gradlew --no-daemon publishToMavenLocal
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: steps.guard.outputs.present == 'true'
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            set -e
+            node tools/report/step-collector.js --port 7070 --out rr-art >/dev/null 2>&1 &
+            echo $! > /tmp/collector.pid
+            adb reverse tcp:7070 tcp:7070 || echo "[warn] adb reverse 7070 failed - viewer POSTs fall back to 10.0.2.2"
+
+            # Inv 1: consent ON via the REAL toggle + healthy (reports OK BEFORE the revoke).
+            ( cd android && ./gradlew --no-daemon :app-rider:installDebug :app-rider:installDebugAndroidTest )
+            adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+            adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+            adb shell am instrument -w \
+              -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#consentOn_appHealthy \
+              -e viewerUrl http://127.0.0.1:7070 \
+              com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv1.log
+            grep -q "OK (1 test" rr-inv1.log || { echo "::error::inv1 (consent ON + healthy) did not report OK"; tail -40 rr-inv1.log; exit 1; }
+
+            # HOST-SIDE revoke: the PLATFORM kills the app process by design
+            # (round-78: 'Killing ... permissions revoked') - expected, NOT a failure.
+            adb shell pm revoke com.ridehailing.rider android.permission.POST_NOTIFICATIONS
+            sleep 2
+
+            # Inv 2: fresh relaunch - consent SURVIVED in the REAL DataStore + no crash loop.
+            adb shell am instrument -w \
+              -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#relaunchAfterRevoke_consentSurvived_appRecovers \
+              -e viewerUrl http://127.0.0.1:7070 \
+              com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv2.log
+            grep -q "OK (1 test" rr-inv2.log || { echo "::error::inv2 (recovery after revoke) did not report OK"; tail -40 rr-inv2.log; exit 1; }
+            echo "B-3 recovery lane GREEN: consent survived the platform process death + the app recovers with the permission revoked"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.guard.outputs.present == 'true'
+        with:
+          name: mesh-revocation-recovery
+          path: |
+            rr-inv1.log
+            rr-inv2.log
+            rr-art/**
+
   backend-nightly:
     name: backend-nightly
     runs-on: ubuntu-latest
@@ -214,7 +294,7 @@ jobs:
 
   nightly-summary:
     name: nightly-summary
-    needs: [security-nightly, mesh-long-sim, android-nightly, android-screenshot-cells, backend-nightly]
+    needs: [security-nightly, mesh-long-sim, android-nightly, android-screenshot-cells, mesh-revocation-recovery, backend-nightly]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
