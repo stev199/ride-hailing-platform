@@ -22,6 +22,12 @@ User asks: (1) progress from GitHub, (2) where is the APK, (3) run admin+backend
   creds minted + printed in the run summary, keep-alive then teardown.
   Attempt 1 (46953505109) failed at the admin step: compose needs --profile infra
   for the admin commands (backend depends on redis) - fixed 98430c1, re-dispatched.
+  Attempt 2 (46954670752): ALL THREE TUNNELS UP + the admin same-origin /health check
+  passed; failed ONLY at the APK build - "Could not find com.ridehailing:mesh-core:0.1.0"
+  = the D78 mavenLocal requirement (bcc2b20 lesson); publishToMavenLocal added de78bc2.
+  Attempt 3 (46956538275, keep-alive 330) in flight at save time - verdict + the public
+  'preview' prerelease land on their own; the run summary carries the URLs + fresh
+  admin login. Re-run any time: Actions -> preview-stack -> Run workflow.
 - Real-browser fix along the way: the backend has NO CORS headers and nginx had no
   proxy, so the admin SPA's cross-origin VITE_API_BASE could never work outside
   route-mocked CI. Admin image now builds VITE_API_BASE='' with an nginx /v1+/test
