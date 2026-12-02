@@ -41,6 +41,7 @@ jobs:
           up=""
           for i in $(seq 1 60); do
             if curl -fsS http://localhost:8080/health -o /tmp/health.json 2>/dev/null; then up=1; echo "backend up (attempt $i/60)"; break; fi
+            echo "backend: waiting (attempt $i/60)"
             sleep 3
           done
           [ -n "$up" ] || { docker compose -f infra/docker-compose.yml logs backend | tail -40; exit 1; }
@@ -60,6 +61,7 @@ jobs:
             for i in $(seq 1 45); do
               url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "/tmp/cf-$1.log" | head -n1 || true)
               [ -n "$url" ] && break
+              echo "$1 tunnel: no URL yet (attempt $i/45)"
               sleep 2
             done
             [ -n "$url" ] || { echo "::error::tunnel $1 never got a URL"; tail -30 "/tmp/cf-$1.log"; exit 1; }
@@ -76,7 +78,8 @@ jobs:
           docker run -d --name tileserver -p 8081:8081 -v "$PWD/infra/data:/data" maptiler/tileserver-gl:v4.6.2 --mbtiles /data/city.mbtiles -p 8081
           up=""
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8081/styles/basic-preview/style.json -o /tmp/style.json 2>/dev/null; then up=1; break; fi
+            if curl -fsS http://localhost:8081/styles/basic-preview/style.json -o /tmp/style.json 2>/dev/null; then up=1; echo "tiles up (attempt $i/30)"; break; fi
+            echo "tiles: waiting (attempt $i/30)"
             sleep 2
           done
           [ -n "$up" ] || { docker logs tileserver | tail -20; exit 1; }
@@ -85,6 +88,7 @@ jobs:
           for i in $(seq 1 45); do
             url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf-tiles.log | head -n1 || true)
             [ -n "$url" ] && break
+            echo "tiles tunnel: no URL yet (attempt $i/45)"
             sleep 2
           done
           [ -n "$url" ] || { echo "::error::tiles tunnel never got a URL"; tail -30 /tmp/cf-tiles.log; exit 1; }
@@ -99,7 +103,8 @@ jobs:
           docker compose -f infra/docker-compose.yml --profile infra --profile app up -d admin-web
           up=""
           for i in $(seq 1 30); do
-            if curl -fsS -o /dev/null http://localhost:8090/; then up=1; break; fi
+            if curl -fsS -o /dev/null http://localhost:8090/; then up=1; echo "admin-web up (attempt $i/30)"; break; fi
+            echo "admin-web: waiting (attempt $i/30)"
             sleep 2
           done
           [ -n "$up" ] || { docker compose -f infra/docker-compose.yml --profile infra --profile app logs admin-web | tail -30; exit 1; }
@@ -108,6 +113,7 @@ jobs:
           for i in $(seq 1 45); do
             url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf-admin.log | head -n1 || true)
             [ -n "$url" ] && break
+            echo "admin tunnel: no URL yet (attempt $i/45)"
             sleep 2
           done
           [ -n "$url" ] || { echo "::error::admin tunnel never got a URL"; tail -30 /tmp/cf-admin.log; exit 1; }
@@ -121,7 +127,8 @@ jobs:
           code=""
           for i in $(seq 1 12); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url/v1/me" || true)
-            [ -n "$code" ] && [ "$code" != "000" ] && break
+            [ -n "$code" ] && [ "$code" != "000" ] && { echo "same-origin /v1 check: got $code (attempt $i/12)"; break; }
+            echo "same-origin /v1 check: unresolved yet (attempt $i/12 - fresh trycloudflare DNS settles)"
             sleep 5
           done
           if [ "$code" != "401" ] && [ "$code" != "403" ]; then
