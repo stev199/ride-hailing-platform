@@ -148,6 +148,10 @@ jobs:
           else
             echo "::notice::keystore secrets absent - the preview APKs are DEBUG-signed (uninstall any installed release app first)"
           fi
+          # D78: mesh-android resolves com.ridehailing:mesh-core from mavenLocal -
+          # publish it first (the bcc2b20 nightly failure, verbatim in run
+          # 46954670752: "Could not find com.ridehailing:mesh-core:0.1.0").
+          ( cd mesh-core && ./gradlew --no-daemon publishToMavenLocal )
           cd android
           if [ "$SIGNED" = "1" ]; then
             ./gradlew --no-daemon :app-rider:assembleRelease :app-driver:assembleRelease \
