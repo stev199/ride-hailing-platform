@@ -33,3 +33,31 @@ User asks: (1) progress from GitHub, (2) where is the APK, (3) run admin+backend
   route-mocked CI. Admin image now builds VITE_API_BASE='' with an nginx /v1+/test
   same-origin proxy to the compose backend (dev-server fallback unchanged);
   compose bootstrap password interpolated for the preview's fresh admin creds.
+
+## Round-99c (2026-12-02 evening): preview-stack GREEN through the prerelease - 4 named-and-fixed failures
+
+Attempt sequence, every failure named verbatim and fixed one layer deeper:
+1. 46953505109: compose admin commands needed --profile infra (backend depends on redis
+   - compose validates the whole graph) -> 98430c1.
+2. 46970924205 (user-dispatched on ea412b3): ALL 3 tunnels up; died on the final
+   same-origin check curl exit 6 (fresh trycloudflare DNS unresolved ~26s in) AND the
+   check was vacuous (nginx has no /health; a 200 would have been the SPA fallback)
+   -> DNS-retry loop + assert the BACKEND's 401 on /v1/me (c58df85).
+3. c58df85: gate red - actionlint SC2034 "i appears unused" x3 (the r84 shellcheck
+   lesson one loop deeper) -> every retry loop uses its counter (8e298c9).
+4. 46974798248 (attempt 5): tunnels + hardened /v1 check GREEN ("backend answered 401
+   through the tunnel"); gradle BUILD SUCCESSFUL in 4m34s for BOTH apps; failed on
+   "cp: cannot stat app-rider/build/outputs/apk/release/app-rider-release.apk" (hardcoded
+   name) -> glob (8f2b97a, then SC2012 find-instead-of-ls 4e2b16c).
+5. 46979612812 (attempt 6): BUILD SUCCESSFUL in 3m29s again, then MY OWN guard fired
+   "no rider release APK" + "ls: cannot access ...: No such file or directory" - the
+   cd .. put the REPO ROOT in cwd while find/cp kept android/-relative paths (the same
+   class as 46974798248's stat) -> copy to $GITHUB_WORKSPACE while still inside android/,
+   SIGNED-aware debug/release dir (709715d).
+6. ATTEMPT 7 (46981989865, keep-alive 330): upload-artifact ✓, "Attach the APKs to the
+   public preview prerelease" ✓, "Preview URLs + credentials" ✓ - the `preview`
+   prerelease carries app-rider-preview.apk + app-driver-preview.apk (release-signed;
+   install over v0.11.0). The tunnel URLs + admin login are on the run summary; the log
+   itself flushes only at job end (~03:40 UTC) -> workflow patch publishes
+   preview-urls.txt as a release asset + artifact for every FUTURE run.
+Permanent hosting still needs a real host (Fly/Render/Koyeb/VPS) - same compose file.

@@ -204,12 +204,16 @@ jobs:
           fi
           ls -la "$GITHUB_WORKSPACE"/app-*-preview.apk
 
+      - name: Persist the URLs + creds (the job log flushes only at the END of the keep-alive - the release asset is the readable-while-live source)
+        run: cp /tmp/preview-urls.env "$GITHUB_WORKSPACE/preview-urls.txt"
+
       - uses: actions/upload-artifact@v4
         with:
           name: preview-apks
           path: |
             app-rider-preview.apk
             app-driver-preview.apk
+            preview-urls.txt
 
       - name: Attach the APKs to the public `preview` prerelease
         env:
@@ -217,8 +221,8 @@ jobs:
         run: |
           gh release delete preview --yes --cleanup-tag 2>/dev/null || true
           gh release create preview --prerelease --title "Preview stack (run ${{ github.run_id }})" \
-            --notes "APKs built against THIS run's tunnel URLs (see the run summary). The URLs die when the preview job ends." \
-            app-rider-preview.apk app-driver-preview.apk
+            --notes "APKs built against THIS run's tunnel URLs. **API/tiles/dashboard URLs + the admin login are in the preview-urls.txt asset below and the run summary.** The URLs die when the preview job ends." \
+            app-rider-preview.apk app-driver-preview.apk preview-urls.txt
 
       - name: Preview URLs + credentials (run summary)
         run: |
