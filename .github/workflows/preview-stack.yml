@@ -113,7 +113,22 @@ jobs:
           [ -n "$url" ] || { echo "::error::admin tunnel never got a URL"; tail -30 /tmp/cf-admin.log; exit 1; }
           echo "admin=$url" | tee -a /tmp/preview-urls.env
           # The proxied API must answer through the SAME origin (nginx /v1 -> backend).
-          curl -fsS "$url/health" >/dev/null && echo "admin same-origin /health OK"
+          # PROOF: an unauthenticated /v1/me through the tunnel must return the
+          # BACKEND's 401 - a 200 would be nginx's SPA fallback (no /v1 location
+          # matched => try_files index.html), a 404 a wrong proxy. Retry first:
+          # run 46970924205 died here on curl exit 6 - the fresh trycloudflare
+          # DNS had not resolved ~26s after the URL was grepped from the log.
+          code=""
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url/v1/me" || true)
+            [ -n "$code" ] && [ "$code" != "000" ] && break
+            sleep 5
+          done
+          if [ "$code" != "401" ] && [ "$code" != "403" ]; then
+            echo "::error::same-origin /v1 proxy check: got '$code' (want the backend's 401/403; 200 = SPA fallback, 000 = DNS/tunnel)"
+            exit 1
+          fi
+          echo "admin same-origin /v1 proxy OK (backend answered 401 through the tunnel)"
 
       - name: Preview credentials (fresh admin password via the interpolated compose env)
         run: |
