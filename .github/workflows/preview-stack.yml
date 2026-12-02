@@ -180,15 +180,19 @@ jobs:
               -Prelease.keystore.file="$RUNNER_TEMP/release.keystore" -Prelease.keystore.alias="$KEY_ALIAS" \
               -Prelease.store.password="$STORE_PASSWORD" -Prelease.key.password="$KEY_PASSWORD" \
               -Papi.baseUrl="$API_URL" -Pmap.styleUrl="$STYLE"
-            RIDER=app-rider/build/outputs/apk/release/app-rider-release.apk
-            DRIVER=app-driver/build/outputs/apk/release/app-driver-release.apk
           else
             ./gradlew --no-daemon :app-rider:assembleDebug :app-driver:assembleDebug \
               -Papi.baseUrl="$API_URL" -Pmap.styleUrl="$STYLE"
-            RIDER=app-rider/build/outputs/apk/debug/app-rider-debug.apk
-            DRIVER=app-driver/build/outputs/apk/debug/app-driver-debug.apk
           fi
           cd ..
+          # The gradle output FILENAME varies (version splits/rename configs) - glob
+          # like release.yml does. Run 46974798248: BUILD SUCCESSFUL in 4m34s for BOTH
+          # apps, then "cp: cannot stat 'app-rider/build/outputs/apk/release/app-rider-release.apk'"
+          # - a hardcoded name on a repo that names outputs differently.
+          RIDER=$(ls app-rider/build/outputs/apk/release/*.apk 2>/dev/null | head -n1 || true)
+          DRIVER=$(ls app-driver/build/outputs/apk/release/*.apk 2>/dev/null | head -n1 || true)
+          [ -e "$RIDER" ] || { echo "::error::no rider release APK"; ls app-rider/build/outputs/apk/release/ || true; exit 1; }
+          [ -e "$DRIVER" ] || { echo "::error::no driver release APK"; ls app-driver/build/outputs/apk/release/ || true; exit 1; }
           cp "$RIDER" app-rider-preview.apk
           cp "$DRIVER" app-driver-preview.apk
           if [ "$SIGNED" = "1" ]; then
