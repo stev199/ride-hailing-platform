@@ -72,9 +72,16 @@ object AndroidMeshFiles {
         cipher.init(Cipher.ENCRYPT_MODE, wrapKey())
         val iv = cipher.iv
         require(iv.size == GCM_IV_LEN)
-        val out = ByteArray(GCM_IV_LEN + plain.size)
+        // r92 (run 46790469539, named by the r86 verbatim catch-all): this path was
+        // NEVER exercised on-device before (identity minting always crashed earlier;
+        // the JVM tests inject fake wrap lambdas) - the buffer forgot the 16-byte
+        // GCM TAG: doFinal returns ciphertext + tag (80 bytes for the 64-byte blob)
+        // and copyInto(out, 12) threw AIOOBE (dst=12+64=76). Size the buffer from
+        // the ACTUAL sealed output; unwrap already handles the trailing tag.
+        val sealed = cipher.doFinal(plain)
+        val out = ByteArray(GCM_IV_LEN + sealed.size)
         iv.copyInto(out, 0)
-        cipher.doFinal(plain).copyInto(out, GCM_IV_LEN)
+        sealed.copyInto(out, GCM_IV_LEN)
         return out
     }
 
