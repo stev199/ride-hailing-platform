@@ -12,8 +12,6 @@ import java.security.Security
 import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
-import java.security.spec.XECPublicKeySpec
-import java.security.spec.NamedParameterSpec
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
@@ -165,26 +163,43 @@ object MeshCrypto {
 
     fun newX25519KeyPair(): KeyPair = kpgX25519().generateKeyPair()
 
+    /** RFC 8410 SPKI for an X25519 raw 32-byte little-endian u coordinate. */
+    private fun x25519Spki(raw: ByteArray): ByteArray {
+        require(raw.size == 32)
+        val x509 = ByteArray(12 + 32)
+        x509[0] = 0x30; x509[1] = 0x2a.toByte(); x509[2] = 0x30; x509[3] = 0x05; x509[4] = 0x06; x509[5] = 0x03
+        x25519Oid.copyInto(x509, 6)
+        x509[9] = 0x03; x509[10] = 0x21; x509[11] = 0x00
+        raw.copyInto(x509, 12)
+        return x509
+    }
+
+    /**
+     * r94 (run 46795168703 'build_seal_failed', root-caused ON THE JVM by the
+     * BcFallbackInteropTest probe): BC's X25519 KeyFactory REJECTS XECPublicKeySpec
+     * (InvalidKeySpecException) - the fallback path must construct keys from the
+     * RFC 8410 X509 encoding, which BOTH the JDK and BC accept (the probe proved
+     * the encoded form round-trips exactly). The raw wire form rides at offset 12.
+     */
+    fun x25519PublicFromRaw(raw: ByteArray): PublicKey {
+        return kfX25519().generatePublic(X509EncodedKeySpec(x25519Spki(raw)))
+    }
+
     fun x25519PublicFromPrivate(privateKey: PrivateKey): PublicKey {
-        val base = kfX25519()
-            .generatePublic(XECPublicKeySpec(NamedParameterSpec.X25519, java.math.BigInteger.valueOf(9)))
-        val ka = kaX25519()
-        ka.init(privateKey); ka.doPhase(base, true)
-        val u = ka.generateSecret()
-        return kfX25519()
-            .generatePublic(XECPublicKeySpec(NamedParameterSpec.X25519, java.math.BigInteger(1, u.reversedArray())))
+        // The X25519 base point u = 9 (little-endian raw: 09 00 .. 00).
+        val baseRaw = ByteArray(32).also { it[0] = 9 }
+        val base = kfX25519().generatePublic(X509EncodedKeySpec(x25519Spki(baseRaw)))
+        val u = x25519(privateKey, base)
+        // generateSecret() returns the raw 32-byte LITTLE-ENDIAN wire form - exactly
+        // what the SPKI carries (the old BigInteger(1, u.reversed()) route fed the
+        // XEC spec; the wire bytes are unchanged).
+        return kfX25519().generatePublic(X509EncodedKeySpec(x25519Spki(u)))
     }
 
     fun x25519(privateKey: PrivateKey, peerPublic: PublicKey): ByteArray {
         val ka = kaX25519()
         ka.init(privateKey); ka.doPhase(peerPublic, true)
         return ka.generateSecret()
-    }
-
-    fun x25519PublicFromRaw(raw: ByteArray): PublicKey {
-        return kfX25519().generatePublic(
-            XECPublicKeySpec(NamedParameterSpec.X25519, java.math.BigInteger(1, raw.reversedArray())),
-        )
     }
 
     /**
