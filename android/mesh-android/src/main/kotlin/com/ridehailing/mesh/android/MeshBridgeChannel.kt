@@ -93,6 +93,13 @@ class MeshBridgeChannel @Inject constructor() {
      * Originate one envelope onto the mesh (RIDE_REQUEST / QUOTE_ACCEPT built
      * by [MeshGatewayCodec]). Returns false when the channel is inactive or
      * the bytes do not decode (corrupt envelopes never enter the flood).
+     *
+     * THREADING HAZARD (run 46798022025): the flood is a SYNCHRONOUS TCP write
+     * ([com.ridehailing.mesh.bridge.BridgeMeshTransport.broadcast] ->
+     * SimBridgeFrames.writeFrame) on the CALLING thread - Android callers MUST
+     * NOT invoke this from the main thread (NetworkOnMainThreadException is a
+     * RuntimeException and propagates straight out of this call). The ViewModel
+     * call sites wrap it in `withContext(Dispatchers.IO)`.
      */
     fun send(envelopeBytes: ByteArray): Boolean {
         val n = node ?: return false

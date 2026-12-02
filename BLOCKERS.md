@@ -65,6 +65,21 @@ Consequences:
    am-instrument with a per-test-status gate) because the platform kill still
    ends a shared gradle shard by "Process crashed" run-abort semantics.
 
+RE-ENABLE PATH LANDED (r87/r88): MeshRevocationRecoveryInstrumentedTest
+implements exactly this design - TWO cells (consent ON via the REAL toggle +
+healthy; fresh relaunch with the permission still revoked, consent SURVIVED
+in the REAL DataStore, consent surface interactive = no crash loop) run by
+the nightly mesh-revocation-recovery lane as TWO direct am-instrument
+invocations with the HOST-SIDE `pm revoke` BETWEEN them (gradle's
+connectedDebugAndroidTest uninstalls the app after every run and would wipe
+the DataStore, so the lane installs ONCE). r88 added lane-only assume guards
+(revocationLane arg) so the shared android-ui-rider shard records the cells
+as IGNORED instead of running them without the revoke context, and tightened
+the lane gates to reject "ignored" results. CI-VALIDATED: the r88-head run
+46780479195 android-ui-rider GREEN with the cells ignored; the lane verdict
+rides the nightly dispatch (r87-era cells first, final-form verdict after the
+driver-shard regression below is fixed).
+
 ## B-3 (2026-12-01, round-66): GATE 4 permission-revocation cell parked
 
 The `pm grant/revoke` cycle destabilizes the CI EMULATOR IMAGE itself: the

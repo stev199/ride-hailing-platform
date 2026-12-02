@@ -43,12 +43,14 @@ import com.ridehailing.mesh.android.QuoteDifference
 import com.ridehailing.mesh.android.persist.MeshOriginKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * M-4c slice 3 (rider offline UX): the offline-ride surface - nearby driver
@@ -305,7 +307,15 @@ class OfflineRideViewModel @Inject constructor(
                 if (bridge.active) {
                     // The mesh leg: the request floods to the gateway node; the QUOTE
                     // returns through [bridge.incoming] (parsed there).
-                    if (!bridge.send(build.envelopeBytes)) {
+                    // The flood is a SYNCHRONOUS TCP write (BridgeMeshTransport.broadcast
+                    // -> SimBridgeFrames.writeFrame): run 46798022025's on-device stack
+                    // named NetworkOnMainThreadException EXACTLY on this chain
+                    // (request$1.invokeSuspend -> MeshBridgeChannel.send -> originate ->
+                    // broadcast -> writeFrame) - the Ktor legs before it were fine, so
+                    // only the write leaves the main thread; the QUOTE still returns
+                    // asynchronously through [bridge.incoming].
+                    val sent = withContext(Dispatchers.IO) { bridge.send(build.envelopeBytes) }
+                    if (!sent) {
                         meshRide.onRequestFailed("mesh_send_failed")
                     }
                     return@launch
@@ -384,7 +394,11 @@ class OfflineRideViewModel @Inject constructor(
                     return@launch
                 }
                 if (bridge.active) {
-                    if (!bridge.send(build.envelopeBytes)) {
+                    // Same main-thread hazard as request(): the flood write is
+                    // synchronous TCP (NetworkOnMainThreadException on-device, run
+                    // 46798022025) - the write runs on IO.
+                    val sent = withContext(Dispatchers.IO) { bridge.send(build.envelopeBytes) }
+                    if (!sent) {
                         meshRide.onAcceptFailed("mesh_send_failed")
                     }
                     return@launch
