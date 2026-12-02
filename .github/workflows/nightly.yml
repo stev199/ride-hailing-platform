@@ -110,7 +110,11 @@ jobs:
             adb shell settings put system system_locales ${{ matrix.locale }}
             # uiautomator locale/theme variant capture (E2); font-scale 1.3 capture is
             # the dedicated android-screenshot-cells matrix (P2-5), not this matrix.
-            ./scripts/run-ui-tests.sh all 0 1
+            # r97: the flow e2es stay OUT of the shard (the round-18 contract - each
+            # owns a dedicated fail-closed CI cell; DriverBoard's login leaked into
+            # DriverLaunch's fresh-app expectation and Booking needs window focus for
+            # Espresso, which these lanes do not guarantee).
+            NOT_CLASS="com.ridehailing.rider.BookingInstrumentedTest,com.ridehailing.rider.ChatShareInstrumentedTest,com.ridehailing.rider.NotificationsInstrumentedTest,com.ridehailing.rider.SafetyInstrumentedTest,com.ridehailing.rider.Gate5BridgeInstrumentedTest,com.ridehailing.driver.DriverBoardInstrumentedTest" ./scripts/run-ui-tests.sh all 0 1
       # r91 (run 46779283397 lesson): the driver-shard regression was UNDEBUGGABLE
       # because this job captured 62 storyboards + the logcat but UPLOADED NOTHING -
       # ship the evidence like android-screenshot-cells does.
@@ -176,7 +180,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             adb shell settings put system font_scale ${{ matrix.font-scale }}
-            ./scripts/run-ui-tests.sh all 0 1
+            # r97: same flow-e2e exclusion as the android-nightly matrix - these cells
+            # capture LAYOUT evidence (cards/panes at font scales on two skins); the
+            # booking-dependent flows are Espresso/window-focus-dependent (the
+            # font_scale put restarts the UI on a 2-core emulator, the launcher ANRs
+            # and steals focus - RootViewWithoutFocusException) and are layout-irrelevant.
+            NOT_CLASS="com.ridehailing.rider.BookingInstrumentedTest,com.ridehailing.rider.ChatShareInstrumentedTest,com.ridehailing.rider.NotificationsInstrumentedTest,com.ridehailing.rider.SafetyInstrumentedTest,com.ridehailing.rider.Gate5BridgeInstrumentedTest,com.ridehailing.driver.DriverBoardInstrumentedTest" ./scripts/run-ui-tests.sh all 0 1
       - uses: actions/upload-artifact@v4
         if: always() && steps.guard.outputs.present == 'true'
         with:
@@ -236,11 +245,11 @@ jobs:
             ( cd android && ./gradlew --no-daemon :app-rider:installDebug :app-rider:installDebugAndroidTest )
             adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
             adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
-            adb shell am instrument -w \
-              -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#consentOn_appHealthy \
-              -e revocationLane true \
-              -e viewerUrl http://127.0.0.1:7070 \
-              com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv1.log
+            # r97: SINGLE LINE - android-emulator-runner executes the script per line,
+            # so backslash continuations break: the runner ran 'adb shell am instrument -w \' alone,
+            # am printed its usage and the lane died BEFORE its first instrumentation
+            # (both the r87-era run 46780109822 and run 46815592011 named it verbatim).
+            adb shell am instrument -w -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#consentOn_appHealthy -e revocationLane true -e viewerUrl http://127.0.0.1:7070 com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv1.log
             grep -q "OK (1 test)" rr-inv1.log && ! grep -qi "ignored" rr-inv1.log || { echo "::error::inv1 (consent ON + healthy) did not report OK"; tail -40 rr-inv1.log; exit 1; }
 
             # HOST-SIDE revoke: the PLATFORM kills the app process by design
@@ -249,11 +258,7 @@ jobs:
             sleep 2
 
             # Inv 2: fresh relaunch - consent SURVIVED in the REAL DataStore + no crash loop.
-            adb shell am instrument -w \
-              -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#relaunchAfterRevoke_consentSurvived_appRecovers \
-              -e revocationLane true \
-              -e viewerUrl http://127.0.0.1:7070 \
-              com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv2.log
+            adb shell am instrument -w -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#relaunchAfterRevoke_consentSurvived_appRecovers -e revocationLane true -e viewerUrl http://127.0.0.1:7070 com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv2.log
             grep -q "OK (1 test)" rr-inv2.log && ! grep -qi "ignored" rr-inv2.log || { echo "::error::inv2 (recovery after revoke) did not report OK"; tail -40 rr-inv2.log; exit 1; }
             echo "B-3 recovery lane GREEN: consent survived the platform process death + the app recovers with the permission revoked"
       - uses: actions/upload-artifact@v4

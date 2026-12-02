@@ -180,6 +180,12 @@ run_shard() {
   # a dedicated cell with the fail-closed OK + png gates.
   local class_args=()
   [ -n "${CLASS_FILTER:-}" ] && class_args=(-Pandroid.testInstrumentationRunnerArguments.class="$CLASS_FILTER")
+  # Suite exclusion (round-18 contract, r97): the flow e2es (Booking / DriverBoard /
+  # ChatShare / Notifications / Safety / Gate5Bridge) each own a DEDICATED fail-closed
+  # CI cell and MUST NOT run inside the gradle shard - they mutate app state (a login
+  # persists in the DataStore) and depend on window focus for Espresso, which the
+  # nightly matrix lanes cannot guarantee. AndroidJUnitRunner -e notClass.
+  [ -n "${NOT_CLASS:-}" ] && class_args+=(-Pandroid.testInstrumentationRunnerArguments.notClass="$NOT_CLASS")
   ( cd android && ./gradlew ":${module}:connectedDebugAndroidTest" \
     -Pandroid.testInstrumentationRunnerArguments.numShards="$n" \
     -Pandroid.testInstrumentationRunnerArguments.shardIndex="$s" \
