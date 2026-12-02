@@ -11,6 +11,9 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ridehailing.core.map.R as MapR
 import com.ridehailing.core.ui.R
@@ -67,6 +70,23 @@ class MeshConsentInstrumentedTest {
         composeRule.waitForIdle()
     }
 
+    /**
+     * r97b (nightly (30,en,light) + (30,fr,light)/(30,ar,dark) flake, named verbatim:
+     * "Failed to assert the following: (ToggleableState = 'On')" right after
+     * performClick+waitForIdle): the tap-to-recomposition write races the semantics
+     * settle on a 2-core emulator - wait BOUNDED for the toggle's state, then the
+     * honest assert still fails if the state never comes (the r91 bounded-waitUntil
+     * pattern, one layer deeper: the tap itself).
+     */
+    private fun toggleAndWait(tag: String, expectOn: Boolean) {
+        composeRule.onNodeWithTag(tag).performClick()
+        val expected = if (expectOn) ToggleableState.On else ToggleableState.Off
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes()
+                .any { it.config.getOrNull(SemanticsProperties.ToggleableState) == expected }
+        }
+    }
+
     @Test
     fun driverConsentCard_threeToggles_consentFirstDefaults_andRoundTrip() {
         storyboard.step("Driver consent card shows accept + relay + charging gate") {
@@ -85,10 +105,8 @@ class MeshConsentInstrumentedTest {
             composeRule.onNodeWithTag("mesh_toggle_driver_relay").assertIsOff()
         }
         storyboard.step("Relay ON + charging gate ON - both persist in the DataStore") {
-            composeRule.onNodeWithTag("mesh_toggle_driver_relay").performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("mesh_toggle_relay_charging").performClick()
-            composeRule.waitForIdle()
+            toggleAndWait("mesh_toggle_driver_relay", expectOn = true)
+            toggleAndWait("mesh_toggle_relay_charging", expectOn = true)
             composeRule.onNodeWithTag("mesh_toggle_driver_relay").assertIsOn()
             composeRule.onNodeWithTag("mesh_toggle_relay_charging").assertIsOn()
             val deadline = System.currentTimeMillis() + 5_000
@@ -106,9 +124,8 @@ class MeshConsentInstrumentedTest {
             ).assertIsDisplayed()
         }
         storyboard.step("Restore consent-first defaults") {
-            composeRule.onNodeWithTag("mesh_toggle_driver_relay").performClick()
-            composeRule.onNodeWithTag("mesh_toggle_relay_charging").performClick()
-            composeRule.waitForIdle()
+            toggleAndWait("mesh_toggle_driver_relay", expectOn = false)
+            toggleAndWait("mesh_toggle_relay_charging", expectOn = false)
             val deadline = System.currentTimeMillis() + 5_000
             var c = consent()
             while ((c.driverRelayForOthers || c.relayOnlyWhileCharging) && System.currentTimeMillis() < deadline) {

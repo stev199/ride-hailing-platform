@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.state.ToggleableState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ridehailing.core.map.R as MapR
 import com.ridehailing.core.ui.R
@@ -117,6 +118,13 @@ class MeshConsentInstrumentedTest {
             scenarioRule.scenario.recreate()
             composeRule.waitForIdle()
             openSettings()
+            // r97b (nightly (26,en,light) flake): after recreate() the recomposed
+            // toggle reads the persisted state from the REAL DataStore ASYNC - wait
+            // BOUNDED for the semantics state before the honest assert (r91 pattern).
+            composeRule.waitUntil(timeoutMillis = 8_000) {
+                composeRule.onAllNodesWithTag("mesh_toggle_rider_use").fetchSemanticsNodes()
+                    .any { it.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On }
+            }
             composeRule.onNodeWithTag("mesh_toggle_rider_use").assertIsOn()
             org.junit.Assert.assertTrue(consent().riderUseOfflineNetwork)
         }
