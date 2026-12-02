@@ -337,7 +337,17 @@ class OfflineRideViewModel @Inject constructor(
             } catch (e: com.ridehailing.core.data.network.ApiRequestException) {
                 meshRide.onRequestFailed(e.error.code)
             } catch (e: Exception) {
-                meshRide.onRequestFailed("gateway_unreachable")
+                // The catch-all MUST name the failure (the r85 lesson one layer
+                // deeper: 'gateway_unreachable' alone was undebuggable on CI -
+                // the dump showed the reason but not WHICH leg threw). The class
+                // + message ride the verbatim reason onto the screen (the test
+                // probe prints it) and the stack goes to logcat (System.out -
+                // the CI evidence grep window).
+                println("[mesh] request transport failure: ${e.javaClass.name}: ${e.message}")
+                e.printStackTrace()
+                meshRide.onRequestFailed(
+                    "gateway_unreachable:${e.javaClass.simpleName}:${e.message?.take(72) ?: "-"}",
+                )
             }
         }
     }
@@ -398,7 +408,11 @@ class OfflineRideViewModel @Inject constructor(
             } catch (e: com.ridehailing.core.data.network.ApiRequestException) {
                 meshRide.onAcceptFailed(e.error.code)
             } catch (e: Exception) {
-                meshRide.onAcceptFailed("gateway_unreachable")
+                println("[mesh] accept transport failure: ${e.javaClass.name}: ${e.message}")
+                e.printStackTrace()
+                meshRide.onAcceptFailed(
+                    "gateway_unreachable:${e.javaClass.simpleName}:${e.message?.take(72) ?: "-"}",
+                )
             }
         }
     }

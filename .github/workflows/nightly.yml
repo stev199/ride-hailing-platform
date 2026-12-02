@@ -86,6 +86,15 @@ jobs:
       - uses: actions/setup-java@v4
         if: steps.guard.outputs.present == 'true'
         with: { distribution: temurin, java-version: '17' }
+      # run 46743561420 lesson: ALL 12 android-nightly shards died on 'Could not
+      # find com.ridehailing:mesh-core:0.1.0' - run-ui-tests.sh assembles the app
+      # which re-resolves app-rider -> core-map -> mesh-android -> mesh-core:0.1.0
+      # (D78) - publish to mavenLocal FIRST (the ci.yml android jobs do the same).
+      - name: Publish mesh-core to mavenLocal (D78)
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          cd mesh-core
+          ./gradlew --no-daemon publishToMavenLocal
       - if: steps.guard.outputs.present == 'true'
         run: make up-test && ./scripts/wait-for-health.sh && ./scripts/seed-test.sh nightly-${{ matrix.api-level }}-${{ matrix.locale }}-${{ matrix.theme }}
       - uses: reactivecircus/android-emulator-runner@v2
@@ -139,6 +148,13 @@ jobs:
       - uses: actions/setup-java@v4
         if: steps.guard.outputs.present == 'true'
         with: { distribution: temurin, java-version: '17' }
+      # Same mesh-core publishToMavenLocal requirement as android-nightly (D78;
+      # run 46743561420: all 4 screenshot cells died on the same resolution gap).
+      - name: Publish mesh-core to mavenLocal (D78)
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          cd mesh-core
+          ./gradlew --no-daemon publishToMavenLocal
       - if: steps.guard.outputs.present == 'true'
         run: make up-test && ./scripts/wait-for-health.sh && ./scripts/seed-test.sh shots-${{ matrix.profile }}-${{ matrix.font-scale }}
       - uses: reactivecircus/android-emulator-runner@v2
