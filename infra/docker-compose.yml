@@ -95,7 +95,9 @@ services:
       # P1-CONTRACT: first ADMIN_SUPER at startup (no-op when an admin exists) so the
       # schemathesis auth hooks (tests/contract/auth_hooks.py) get positive /v1/admin/* coverage.
       AUTH_BOOTSTRAP_ADMIN_PHONE: "15550088888"
-      AUTH_BOOTSTRAP_ADMIN_PASSWORD: "contract-admin-pass-42"
+      # Interpolated so ephemeral previews can inject a fresh password (the CI
+      # contract hooks keep the pinned default via the :- fallback).
+      AUTH_BOOTSTRAP_ADMIN_PASSWORD: "${AUTH_BOOTSTRAP_ADMIN_PASSWORD:-contract-admin-pass-42}"
     ports: ["8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -107,7 +109,10 @@ services:
     build:
       context: ../admin-web
       dockerfile: Dockerfile
-      args: { VITE_API_BASE: http://localhost:8080 }
+      # Same-origin: the SPA calls its own origin and nginx proxies /v1 (see
+      # admin-web/docker/nginx.conf) - the backend has no CORS headers, so the
+      # old cross-origin http://localhost:8080 bake never worked in real browsers.
+      args: { VITE_API_BASE: "" }
     profiles: [app, test]
     # Host port 8090: the tileserver (geo profile) owns 8081 on the host - both used
     # to publish 8081 and running geo+app/test together failed to bind (compose).

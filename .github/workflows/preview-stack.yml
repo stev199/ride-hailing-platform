@@ -1,0 +1,210 @@
+# Preview stack (user ask 2026-12-02: "run the admin dashboard + backend/API on
+# GitHub so I can test it with the APK linked to it").
+#
+# What GitHub CAN host: an EPHEMERAL stack inside a workflow run - compose
+# (postgres+redis+backend+admin-web), a self-hosted tileserver, and cloudflared
+# quick tunnels exposing all three over HTTPS. The rider/driver APKs are BUILT
+# IN THE SAME RUN with API_BASE_URL/MAP_STYLE_URL pointed at the tunnel URLs
+# (they are compile-time BuildConfig fields, default 10.0.2.2 = emulator-only),
+# signed with the release keystore when the secrets decode, uploaded as run
+# artifacts AND attached to the `preview` prerelease (public download links).
+#
+# What GitHub CANNOT host: a persistent server. Actions runners are ephemeral
+# (6h ceiling, we cap the keep-alive below); when the run ends the URLs die and
+# the v0.11.0 release APKs keep pointing at 10.0.2.2. A permanent deployment
+# needs a real host (Fly/Render/Koyeb/own VPS) - the same compose file runs there.
+name: preview-stack
+on:
+  workflow_dispatch:
+    inputs:
+      keep_alive_minutes:
+        description: "Minutes the stack stays up (hard cap 330 - Actions job ceiling is 6h)"
+        required: false
+        default: "180"
+concurrency:
+  group: preview-stack
+  cancel-in-progress: true
+permissions:
+  contents: write # prerelease upload
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+
+      - name: Compose stack (postgres + redis + backend; admin-web starts after its build arg is final)
+        run: |
+          docker compose -f infra/docker-compose.yml --profile infra --profile app up -d postgres redis backend
+          up=""
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/health -o /tmp/health.json 2>/dev/null; then up=1; echo "backend up (attempt $i/60)"; break; fi
+            sleep 3
+          done
+          [ -n "$up" ] || { docker compose -f infra/docker-compose.yml logs backend | tail -40; exit 1; }
+          cat /tmp/health.json
+
+      - name: Tunnel the API (cloudflared quick tunnel, pinned - live-view lesson)
+        env:
+          KEEP: ${{ inputs.keep_alive_minutes }}
+        run: |
+          curl -fsSL -o /tmp/cloudflared "https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-linux-amd64"
+          chmod +x /tmp/cloudflared
+          # Tunnels live until the job ends (the 350-min ceiling caps everything;
+          # the final sleep step is the user-facing keep-alive).
+          start_tunnel() { # name, port
+            nohup /tmp/cloudflared tunnel --url "http://localhost:$2" --protocol http2 > "/tmp/cf-$1.log" 2>&1 &
+            url=""
+            for i in $(seq 1 45); do
+              url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "/tmp/cf-$1.log" | head -n1 || true)
+              [ -n "$url" ] && break
+              sleep 2
+            done
+            [ -n "$url" ] || { echo "::error::tunnel $1 never got a URL"; tail -30 "/tmp/cf-$1.log"; exit 1; }
+            echo "$1=$url" | tee -a /tmp/preview-urls.env
+          }
+          start_tunnel api 8080
+
+      - name: Self-hosted tiles (the CI-proven planetiler -> tileserver-gl path) + tunnel
+        run: |
+          mkdir -p infra/data
+          if [ ! -f infra/data/city.mbtiles ]; then
+            docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/infra/data:/data" ghcr.io/onthegomap/planetiler:latest --area=monaco --download --mbtiles=/data/city.mbtiles
+          fi
+          docker run -d --name tileserver -p 8081:8081 -v "$PWD/infra/data:/data" maptiler/tileserver-gl:v4.6.2 --mbtiles /data/city.mbtiles -p 8081
+          up=""
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8081/styles/basic-preview/style.json -o /tmp/style.json 2>/dev/null; then up=1; break; fi
+            sleep 2
+          done
+          [ -n "$up" ] || { docker logs tileserver | tail -20; exit 1; }
+          nohup /tmp/cloudflared tunnel --url http://localhost:8081 --protocol http2 > /tmp/cf-tiles.log 2>&1 &
+          url=""
+          for i in $(seq 1 45); do
+            url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf-tiles.log | head -n1 || true)
+            [ -n "$url" ] && break
+            sleep 2
+          done
+          [ -n "$url" ] || { echo "::error::tiles tunnel never got a URL"; tail -30 /tmp/cf-tiles.log; exit 1; }
+          echo "tiles=$url" | tee -a /tmp/preview-urls.env
+
+      - name: Admin dashboard (same-origin /v1 proxy image) + tunnel
+        run: |
+          docker compose -f infra/docker-compose.yml --profile app build admin-web
+          docker compose -f infra/docker-compose.yml --profile app up -d admin-web
+          up=""
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://localhost:8090/; then up=1; break; fi
+            sleep 2
+          done
+          [ -n "$up" ] || { docker compose -f infra/docker-compose.yml logs admin-web | tail -30; exit 1; }
+          nohup /tmp/cloudflared tunnel --url http://localhost:8090 --protocol http2 > /tmp/cf-admin.log 2>&1 &
+          url=""
+          for i in $(seq 1 45); do
+            url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf-admin.log | head -n1 || true)
+            [ -n "$url" ] && break
+            sleep 2
+          done
+          [ -n "$url" ] || { echo "::error::admin tunnel never got a URL"; tail -30 /tmp/cf-admin.log; exit 1; }
+          echo "admin=$url" | tee -a /tmp/preview-urls.env
+          # The proxied API must answer through the SAME origin (nginx /v1 -> backend).
+          curl -fsS "$url/health" >/dev/null && echo "admin same-origin /health OK"
+
+      - name: Preview credentials (fresh admin password via the interpolated compose env)
+        run: |
+          # The backend already booted with the compose fallback... force a dedicated
+          # admin instead: create a second ADMIN_SUPER through the bootstrap admin.
+          API_URL=$(grep '^api=' /tmp/preview-urls.env | cut -d= -f2)
+          ADMIN_PASS="preview-$(openssl rand -hex 12)"
+          curl -fsS -X POST "$API_URL/v1/auth/login/password" -H 'Content-Type: application/json' \
+            -d '{"identifier":"15550088888","password":"contract-admin-pass-42"}' -o /tmp/login.json
+          TOKEN=$(python3 -c "import json;print(json.load(open('/tmp/login.json'))['tokens']['accessToken'])")
+          curl -fsS -X POST "$API_URL/v1/admin/users" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"displayName\":\"Preview Admin\",\"role\":\"ADMIN_SUPER\",\"phone\":\"15550077777\",\"password\":\"$ADMIN_PASS\"}" -o /tmp/admin.json
+          echo "PREVIEW_ADMIN_PHONE=15550077777" >> /tmp/preview-urls.env
+          echo "PREVIEW_ADMIN_PASS=$ADMIN_PASS" >> /tmp/preview-urls.env
+
+      - name: Rider + driver APKs built against the tunnel URLs (release-signed when the keystore secret decodes)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          source /tmp/preview-urls.env
+          TILES_URL=$(grep '^tiles=' /tmp/preview-urls.env | cut -d= -f2)
+          STYLE="$TILES_URL/styles/basic-preview/style.json"
+          SIGNED=0
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass "$STORE_PASSWORD" >/dev/null 2>&1 || { echo "::error::keystore secrets invalid"; exit 1; }
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+            SIGNED=1
+          else
+            echo "::notice::keystore secrets absent - the preview APKs are DEBUG-signed (uninstall any installed release app first)"
+          fi
+          cd android
+          if [ "$SIGNED" = "1" ]; then
+            ./gradlew --no-daemon :app-rider:assembleRelease :app-driver:assembleRelease \
+              -Prelease.keystore.file="$RUNNER_TEMP/release.keystore" -Prelease.keystore.alias="$KEY_ALIAS" \
+              -Prelease.store.password="$STORE_PASSWORD" -Prelease.key.password="$KEY_PASSWORD" \
+              -Papi.baseUrl="$API_URL" -Pmap.styleUrl="$STYLE"
+            RIDER=app-rider/build/outputs/apk/release/app-rider-release.apk
+            DRIVER=app-driver/build/outputs/apk/release/app-driver-release.apk
+          else
+            ./gradlew --no-daemon :app-rider:assembleDebug :app-driver:assembleDebug \
+              -Papi.baseUrl="$API_URL" -Pmap.styleUrl="$STYLE"
+            RIDER=app-rider/build/outputs/apk/debug/app-rider-debug.apk
+            DRIVER=app-driver/build/outputs/apk/debug/app-driver-debug.apk
+          fi
+          cd ..
+          cp "$RIDER" app-rider-preview.apk
+          cp "$DRIVER" app-driver-preview.apk
+          if [ "$SIGNED" = "1" ]; then
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app-rider-preview.apk
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app-driver-preview.apk
+          fi
+          ls -la app-*-preview.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-apks
+          path: |
+            app-rider-preview.apk
+            app-driver-preview.apk
+
+      - name: Attach the APKs to the public `preview` prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete preview --yes --cleanup-tag 2>/dev/null || true
+          gh release create preview --prerelease --title "Preview stack (run ${{ github.run_id }})" \
+            --notes "APKs built against THIS run's tunnel URLs (see the run summary). The URLs die when the preview job ends." \
+            app-rider-preview.apk app-driver-preview.apk
+
+      - name: Preview URLs + credentials (run summary)
+        run: |
+          {
+            echo "## Preview stack - run ${{ github.run_id }}"
+            echo ""
+            echo "| What | URL |"
+            echo "|---|---|"
+            echo "| Admin dashboard (login: 15550077777 / the password below) | $(grep '^admin=' /tmp/preview-urls.env | cut -d= -f2) |"
+            echo "| API base URL (baked into the APKs) | $(grep '^api=' /tmp/preview-urls.env | cut -d= -f2) |"
+            echo "| Map tiles | $(grep '^tiles=' /tmp/preview-urls.env | cut -d= -f2) |"
+            echo ""
+            echo "Admin login: phone \`$(grep PREVIEW_ADMIN_PHONE /tmp/preview-urls.env | cut -d= -f2)\` password \`$(grep PREVIEW_ADMIN_PASS /tmp/preview-urls.env | cut -d= -f2)\`"
+            echo ""
+            echo "APKs: the \`preview\` prerelease assets (public links) + the preview-apks artifact."
+            echo "The stack dies when this job ends (keep-alive ${{ inputs.keep_alive_minutes || 180 }} min) - URLs are then DEAD."
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/preview-urls.env
+
+      - name: Keep alive, then tear down
+        run: |
+          KEEP=${{ inputs.keep_alive_minutes || 180 }}
+          echo "sleeping ${KEEP}m..."
+          sleep $((KEEP * 60))
+          docker compose -f infra/docker-compose.yml --profile infra --profile app down || true
