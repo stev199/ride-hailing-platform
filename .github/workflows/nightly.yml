@@ -230,9 +230,10 @@ jobs:
             adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
             adb shell am instrument -w \
               -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#consentOn_appHealthy \
+              -e revocationLane true \
               -e viewerUrl http://127.0.0.1:7070 \
               com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv1.log
-            grep -q "OK (1 test" rr-inv1.log || { echo "::error::inv1 (consent ON + healthy) did not report OK"; tail -40 rr-inv1.log; exit 1; }
+            grep -q "OK (1 test)" rr-inv1.log && ! grep -qi "ignored" rr-inv1.log || { echo "::error::inv1 (consent ON + healthy) did not report OK"; tail -40 rr-inv1.log; exit 1; }
 
             # HOST-SIDE revoke: the PLATFORM kills the app process by design
             # (round-78: 'Killing ... permissions revoked') - expected, NOT a failure.
@@ -242,9 +243,10 @@ jobs:
             # Inv 2: fresh relaunch - consent SURVIVED in the REAL DataStore + no crash loop.
             adb shell am instrument -w \
               -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#relaunchAfterRevoke_consentSurvived_appRecovers \
+              -e revocationLane true \
               -e viewerUrl http://127.0.0.1:7070 \
               com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv2.log
-            grep -q "OK (1 test" rr-inv2.log || { echo "::error::inv2 (recovery after revoke) did not report OK"; tail -40 rr-inv2.log; exit 1; }
+            grep -q "OK (1 test)" rr-inv2.log && ! grep -qi "ignored" rr-inv2.log || { echo "::error::inv2 (recovery after revoke) did not report OK"; tail -40 rr-inv2.log; exit 1; }
             echo "B-3 recovery lane GREEN: consent survived the platform process death + the app recovers with the permission revoked"
       - uses: actions/upload-artifact@v4
         if: always() && steps.guard.outputs.present == 'true'

@@ -46,6 +46,13 @@ import org.junit.runner.RunWith
  *   the crash-immunity contracts the JVM tier pins (consent-first gates,
  *   MeshStateStore/SnapshotCodec persistence) proven across a REAL platform
  *   process death.
+ *
+ * LANE-ONLY (r88): BOTH cells assume the `revocationLane` instrumentation
+ * arg that ONLY the nightly recovery lane passes. In a shared gradle shard
+ * (android-ui-rider runs the full suite) the assumption fails and the runner
+ * records the cells as IGNORED - an honest skip that cannot poison the shard
+ * (cell 1 must not leave consent ON for the defaults-OFF assertions of the
+ * consent cells; cell 2's revoked precondition is false in a shared shard).
  */
 @RunWith(AndroidJUnit4::class)
 class MeshRevocationRecoveryInstrumentedTest {
@@ -98,12 +105,25 @@ class MeshRevocationRecoveryInstrumentedTest {
     }
 
     /**
+     * Lane-only guard (see the class KDoc): a shared gradle shard never passes
+     * `revocationLane`, so both cells assume-fail there and the runner records
+     * them as ignored - never a vacuous pass, never state pollution.
+     */
+    private fun assumeLaneOnly() {
+        org.junit.Assume.assumeTrue(
+            "B-3 recovery cells are lane-only (nightly mesh-revocation-recovery)",
+            InstrumentationRegistry.getArguments().getString("revocationLane") == "true",
+        )
+    }
+
+    /**
      * Invocation 1 (runs BEFORE the host-side revoke): the app toggles consent
      * ON and stays fully healthy. The choice persists in the REAL DataStore -
      * what the second invocation checks across the platform process death.
      */
     @Test
     fun consentOn_appHealthy() {
+        assumeLaneOnly()
         storyboard.step("Settings tab shows the rider mesh consent card") {
             openSettings()
             composeRule.onNodeWithTag("mesh_toggle_rider_use").assertIsDisplayed()
@@ -124,6 +144,7 @@ class MeshRevocationRecoveryInstrumentedTest {
      */
     @Test
     fun relaunchAfterRevoke_consentSurvived_appRecovers() {
+        assumeLaneOnly()
         storyboard.step("Precondition: POST_NOTIFICATIONS is REVOKED (the kill context is real)") {
             val target = InstrumentationRegistry.getInstrumentation().targetContext
             val granted = target.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
