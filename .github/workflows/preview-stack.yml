@@ -92,14 +92,17 @@ jobs:
 
       - name: Admin dashboard (same-origin /v1 proxy image) + tunnel
         run: |
-          docker compose -f infra/docker-compose.yml --profile app build admin-web
-          docker compose -f infra/docker-compose.yml --profile app up -d admin-web
+          # --profile infra REQUIRED: compose validates the whole project graph and
+          # backend depends on redis (infra profile) - without it: "depends on
+          # undefined service redis" (run 46953505109).
+          docker compose -f infra/docker-compose.yml --profile infra --profile app build admin-web
+          docker compose -f infra/docker-compose.yml --profile infra --profile app up -d admin-web
           up=""
           for i in $(seq 1 30); do
             if curl -fsS -o /dev/null http://localhost:8090/; then up=1; break; fi
             sleep 2
           done
-          [ -n "$up" ] || { docker compose -f infra/docker-compose.yml logs admin-web | tail -30; exit 1; }
+          [ -n "$up" ] || { docker compose -f infra/docker-compose.yml --profile infra --profile app logs admin-web | tail -30; exit 1; }
           nohup /tmp/cloudflared tunnel --url http://localhost:8090 --protocol http2 > /tmp/cf-admin.log 2>&1 &
           url=""
           for i in $(seq 1 45); do
