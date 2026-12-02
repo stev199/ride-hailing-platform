@@ -227,6 +227,11 @@ object MeshCrypto {
     }
 
     fun rawX25519(publicKey: PublicKey): ByteArray {
+        // r93: same provider-agnostic treatment as rawEd25519 - the RFC 8410 SPKI
+        // (44B, raw little-endian u at offset 12) is identical for JDK and BC keys;
+        // BC's X25519 keys need not implement the JDK XECPublicKey interface.
+        val spki = publicKey.encoded
+        if (spki != null && spki.size == 44) return spki.copyOfRange(12, 44)
         // XECPublicKey.getU() -> unsigned big-endian magnitude; wire format is 32B little-endian
         val u = (publicKey as java.security.interfaces.XECPublicKey).u
         val bytes = u.toByteArray()
@@ -239,6 +244,14 @@ object MeshCrypto {
 
     /** Raw 32-byte little-endian Y (sign bit in MSB) encoding of an Ed25519 public key. */
     fun rawEd25519(publicKey: PublicKey): ByteArray {
+        // r93 (run 46792479673, named by the r86 verbatim catch-all): BC-minted keys
+        // (BCEdDSAPublicKey) do NOT implement the JDK EdECPublicKey interface - the
+        // cast threw ClassCastException once the BC fallback engaged on-device. The
+        // RFC 8410 SPKI encoding is IDENTICAL for JDK and BC keys (44 bytes, the raw
+        // wire form rides at offset 12) - use it first, keep the point path for
+        // providers whose encoded form is absent (keystore-held keys).
+        val spki = publicKey.encoded
+        if (spki != null && spki.size == 44) return spki.copyOfRange(12, 44)
         val point = (publicKey as java.security.interfaces.EdECPublicKey).point
         val y = point.y.toByteArray()
         val trimmed = if (y.size > 32 && y[0] == 0.toByte()) y.copyOfRange(1, y.size) else y

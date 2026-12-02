@@ -98,4 +98,39 @@ class MeshCryptoProviderInteropTest {
         assertNotNull(opened, "BC-minted recipient must open a JDK-sealed box")
         assertContentEquals(plaintext, opened)
     }
+
+    @Test
+    fun rawKeyExtractors_workOnBcMintedKeys_andMatchThePointPath() {
+        bc()
+        // r93 (run 46792479673): rawEd25519/rawX25519 CAST to the JDK interfaces and
+        // threw ClassCastException on BC-minted keys - the extractors must work for
+        // both providers via the RFC 8410 SPKI (44B, raw form at offset 12).
+        val edBc = KeyPairGenerator.getInstance("Ed25519", BouncyCastleProvider()).generateKeyPair()
+        val rawBc = MeshCrypto.rawEd25519(edBc.public)
+        assertEquals(32, rawBc.size)
+        val xBc = KeyPairGenerator.getInstance("X25519", BouncyCastleProvider()).generateKeyPair()
+        val rawX = MeshCrypto.rawX25519(xBc.public)
+        assertEquals(32, rawX.size)
+
+        // The SPKI path must agree EXACTLY with the point-extraction path for JDK
+        // keys - the wire form (originId, signature coverage) must not change.
+        val jdkEd = MeshCrypto.newIdentity()
+        val viaSpki = MeshCrypto.rawEd25519(jdkEd.public)
+        val point = (jdkEd.public as java.security.interfaces.EdECPublicKey).point
+        val y = point.y.toByteArray()
+        val trimmed = if (y.size > 32 && y[0] == 0.toByte()) y.copyOfRange(1, y.size) else y
+        val viaPoint = ByteArray(32)
+        trimmed.reversedArray().copyInto(viaPoint, 32 - trimmed.size)
+        viaPoint[31] = ((viaPoint[31].toInt() and 0x7F) or (if (point.isXOdd) 0x80 else 0)).toByte()
+        assertContentEquals(viaPoint, viaSpki, "SPKI strip must equal the point extraction (wire stability)")
+
+        val jdkX = MeshCrypto.newX25519KeyPair()
+        val xViaSpki = MeshCrypto.rawX25519(jdkX.public)
+        val u = (jdkX.public as java.security.interfaces.XECPublicKey).u
+        val bytes = u.toByteArray()
+        val t = if (bytes.size > 32 && bytes[0] == 0.toByte()) bytes.copyOfRange(1, bytes.size) else bytes
+        val xViaPoint = ByteArray(32)
+        t.reversedArray().copyInto(xViaPoint, 32 - t.size)
+        assertContentEquals(xViaPoint, xViaSpki, "X25519 SPKI strip must equal the u extraction (wire stability)")
+    }
 }
