@@ -111,6 +111,14 @@ jobs:
             # uiautomator locale/theme variant capture (E2); font-scale 1.3 capture is
             # the dedicated android-screenshot-cells matrix (P2-5), not this matrix.
             ./scripts/run-ui-tests.sh all 0 1
+      # r91 (run 46779283397 lesson): the driver-shard regression was UNDEBUGGABLE
+      # because this job captured 62 storyboards + the logcat but UPLOADED NOTHING -
+      # ship the evidence like android-screenshot-cells does.
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.guard.outputs.present == 'true'
+        with:
+          name: ui-nightly-${{ matrix.api-level }}-${{ matrix.locale }}-${{ matrix.theme }}
+          path: artifacts/**
 
   # P2-5 (Phase 2 gate deferral closed): font-scale + small/large-phone screenshot
   # cells. The locale/theme matrix above keeps the accent coverage; this job proves

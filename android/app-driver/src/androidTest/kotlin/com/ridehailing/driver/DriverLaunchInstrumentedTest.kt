@@ -2,6 +2,7 @@ package com.ridehailing.driver
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -50,18 +51,27 @@ class DriverLaunchInstrumentedTest {
             // Round-18: 15m pattern - injected tab taps can be silently eaten on the
             // emulator (the rider launch test burned a run on exactly this); retry the
             // tap until the target screen reacts (bounded).
+            // r91 (nightly run 46779283397 lesson): the INSTANT assertIsDisplayed per
+            // attempt flaked in the nightly's sequential session (13 rider tests ran
+            // first; the driver app cold-starts on a ~5-minute-old emulator while the
+            // CI driver shard on a fresh boot passes) - wait for the node to be
+            // COMPOSED (bounded waitUntil) before the displayed assert, so the check
+            // stays honest (still fails if the card never comes) without racing layout.
             val expectedSettings = activity.getString(ScreensR.string.auth_subtitle)
             var onSettings = false
             for (attempt in 1..3) {
                 composeRule.onNodeWithText(activity.getString(R.string.core_nav_settings))
                     .performClick()
-                composeRule.waitForIdle()
                 try {
+                    composeRule.waitUntil(timeoutMillis = 8_000) {
+                        composeRule.onAllNodesWithText(expectedSettings)
+                            .fetchSemanticsNodes().isNotEmpty()
+                    }
                     composeRule.onNodeWithText(expectedSettings).assertIsDisplayed()
                     onSettings = true
                     break
                 } catch (_: AssertionError) {
-                    // tap eaten - retry
+                    // tap eaten or not yet composed - bounded retry
                 }
             }
             assert(onSettings) { "Settings tab never showed the login card after 3 taps" }
@@ -74,13 +84,16 @@ class DriverLaunchInstrumentedTest {
             for (attempt in 1..3) {
                 composeRule.onNodeWithText(activity.getString(R.string.core_nav_home))
                     .performClick()
-                composeRule.waitForIdle()
                 try {
+                    composeRule.waitUntil(timeoutMillis = 8_000) {
+                        composeRule.onAllNodesWithText(expectedDuty)
+                            .fetchSemanticsNodes().isNotEmpty()
+                    }
                     composeRule.onNodeWithText(expectedDuty).assertIsDisplayed()
                     onHome = true
                     break
                 } catch (_: AssertionError) {
-                    // tap eaten - retry
+                    // tap eaten or not yet composed - bounded retry
                 }
             }
             assert(onHome) { "Home tab never showed the offline duty card after 3 taps" }
