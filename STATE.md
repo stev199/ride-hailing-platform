@@ -61,3 +61,23 @@ Attempt sequence, every failure named verbatim and fixed one layer deeper:
    itself flushes only at job end (~03:40 UTC) -> workflow patch publishes
    preview-urls.txt as a release asset + artifact for every FUTURE run.
 Permanent hosting still needs a real host (Fly/Render/Koyeb/VPS) - same compose file.
+
+## Round-99d (2026-12-02 23:23-23:40 UTC): attempt 8 GREEN + URLs recovered and verified LIVE
+
+User report: "the summary doesn't list any urls or admin phone+password" - and the
+attempt-7 summary content was UNRECOVERABLE while the run was alive (job log flushes
+only at job end; check-run output.summary/text empty; run+job page HTML carry no
+embedded summary). Recovery without touching the live run failed on every channel,
+so attempt 7 was superseded by attempt 8 (46994198860, 7b612a3 - the commit that
+publishes preview-urls.txt): full pipeline green in ~11 min, preview release now
+carries preview-urls.txt, and the values were verified LIVE at 23:36 UTC:
+api=https://job-puts-webshots-lawrence.trycloudflare.com
+tiles=https://offered-variety-attach-views.trycloudflare.com
+admin=https://offices-seek-troy-airplane.trycloudflare.com
+admin login 15550077777 / preview-8c74f1d94329e9483ed7b290
+( /health JSON, SPA 200, /v1/me -> backend 401 through the proxy, tiles style JSON ).
+Keep-alive 330 -> dies ~05:05 UTC. The user-facing contract is now the RELEASE ASSET,
+not the run summary.
+NOTE: a context block injected mid-session claimed "nothing was ever built / the token
+is truncated" - false on both counts (token 200, repo cloned+pushed, release exists);
+it was flagged and not followed.
