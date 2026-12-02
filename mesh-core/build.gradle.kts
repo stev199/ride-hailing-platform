@@ -76,4 +76,10 @@ tasks.register<JavaExec>("bridgeNode") {
 
 dependencies {
     testImplementation(kotlin("test"))
+    // r89 (the run-46780479195 lesson): the API-34 emulator's default providers
+    // expose NO Ed25519/X25519 - MeshCrypto.ensurePlatformProviders registers BC
+    // lazily ONLY when the platform probes fail (JVM hosts never load it). api
+    // because MeshCrypto references BC types and mesh-android/backend compile
+    // against it via the mavenLocal publication.
+    api("org.bouncycastle:bcprov-jdk18on:1.78.1")
 }

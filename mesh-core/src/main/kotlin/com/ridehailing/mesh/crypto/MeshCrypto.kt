@@ -5,8 +5,10 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.PrivateKey
+import java.security.Provider
 import java.security.PublicKey
 import java.security.SecureRandom
+import java.security.Security
 import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
@@ -17,28 +19,62 @@ import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 
 /**
- * Stage 1 crypto on pure JDK 17 primitives (no external dependency):
- *  - identity: Ed25519 signing (origin signatures; signature covers immutable header + payload)
+ * Stage 1 crypto on pure JDK 17 primitives - with ONE LAZY FALLBACK PROVIDER:
+ * identity: Ed25519 signing (origin signatures; signature covers immutable header + payload)
  *  - E2E confidentiality: X25519 ECDH + HKDF-SHA256 + ChaCha20-Poly1305 sealed-box style
  *  - rotating originId: truncated HMAC(deviceSecret, epoch) (default rotation 15 min, admin-config)
  *  - per-hop MAC: HMAC-SHA256(linkKey, hopSection)
  *
  * RFC known-answer tests pin Ed25519 (RFC 8032 test 1) and ChaCha20-Poly1305 (RFC 8439 2.8.2).
- * Decision T-2 (Tink vs libsodium) resolved to JDK built-ins for mesh-core; revisit only if
- * Android Keystore integration demands it (see DECISIONS.md).
+ * Decision T-2 (Tink vs libsodium) resolved to JDK built-ins for mesh-core; AMENDED r89 (the
+ * run-46780479195 lesson): the API-34 google_apis EMULATOR's default providers expose NO
+ * Ed25519 ('NoSuchAlgorithmException: Ed25519 KeyPairGenerator not available' - the gate5
+ * cell named it via the r86 verbatim catch-all) and plausibly no X25519 either - the JVM
+ * proofs never saw it because the host JDK 17 has every primitive built in. [ensurePlatformProviders]
+ * registers BouncyCastle ONCE when a platform probe fails; BC's Ed25519/X25519/ChaCha20-Poly1305
+ * are the standard wire formats (RFC 8032/7748/8439), so the host-JDK backend verifies
+ * unchanged - the cross-provider interop is pinned by MeshCryptoProviderInteropTest.
+ * JVM hosts never load BC (every probe succeeds there); Android loads it lazily on first use.
  */
 object MeshCrypto {
     private val ed25519Oid = byteArrayOf(0x2b.toByte(), 0x65, 0x70)
     private val x25519Oid = byteArrayOf(0x2b.toByte(), 0x65, 0x6e.toByte())
     private val random = SecureRandom()
 
+    @Volatile
+    private var providersEnsured = false
+
+    /**
+     * r89 provider fallback: probe the primitives the mesh protocol needs; register
+     * BouncyCastle when the platform lacks any of them (the emulator proves Ed25519 is
+     * missing on API-34 google_apis). Idempotent; JVM hosts probe-clean and never load BC.
+     */
+    private fun ensurePlatformProviders() {
+        if (providersEnsured) return
+        synchronized(this) {
+            if (providersEnsured) return
+            val missing = runCatching { Signature.getInstance("Ed25519") }.isFailure ||
+                runCatching { KeyPairGenerator.getInstance("X25519") }.isFailure ||
+                runCatching { Cipher.getInstance("ChaCha20-Poly1305") }.isFailure
+            if (missing) {
+                Security.addProvider(BouncyCastleProvider())
+            }
+            providersEnsured = true
+        }
+    }
+
     // ---------- Ed25519 identity ----------
 
-    fun newIdentity(): KeyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+    fun newIdentity(): KeyPair {
+        ensurePlatformProviders()
+        return KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+    }
 
     fun sign(privateKey: PrivateKey, content: ByteArray): ByteArray {
+        ensurePlatformProviders()
         val s = Signature.getInstance("Ed25519")
         s.initSign(privateKey)
         s.update(content)
@@ -46,6 +82,7 @@ object MeshCrypto {
     }
 
     fun verify(publicKey: PublicKey, content: ByteArray, signature: ByteArray): Boolean = try {
+        ensurePlatformProviders()
         val s = Signature.getInstance("Ed25519")
         s.initVerify(publicKey)
         s.update(content)
@@ -56,6 +93,7 @@ object MeshCrypto {
 
     /** Raw 32-byte seed -> PrivateKey (PKCS8-wrapped). */
     fun ed25519PrivateKeyFromSeed(seed: ByteArray): PrivateKey {
+        ensurePlatformProviders()
         require(seed.size == 32)
         val pkcs8 = ByteArray(16 + 32)
         pkcs8[0] = 0x30; pkcs8[1] = 0x2e.toByte(); pkcs8[2] = 0x02; pkcs8[3] = 0x01; pkcs8[4] = 0x00
@@ -68,6 +106,7 @@ object MeshCrypto {
 
     /** Raw 32-byte public key -> PublicKey (X509-wrapped). */
     fun ed25519PublicKeyFromRaw(raw: ByteArray): PublicKey {
+        ensurePlatformProviders()
         require(raw.size == 32)
         val x509 = ByteArray(12 + 32)
         x509[0] = 0x30; x509[1] = 0x2a.toByte(); x509[2] = 0x30; x509[3] = 0x05; x509[4] = 0x06; x509[5] = 0x03
@@ -79,9 +118,13 @@ object MeshCrypto {
 
     // ---------- X25519 + ChaCha20-Poly1305 sealed box ----------
 
-    fun newX25519KeyPair(): KeyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair()
+    fun newX25519KeyPair(): KeyPair {
+        ensurePlatformProviders()
+        return KeyPairGenerator.getInstance("X25519").generateKeyPair()
+    }
 
     fun x25519PublicFromPrivate(privateKey: PrivateKey): PublicKey {
+        ensurePlatformProviders()
         val base = KeyFactory.getInstance("X25519")
             .generatePublic(XECPublicKeySpec(NamedParameterSpec.X25519, java.math.BigInteger.valueOf(9)))
         val ka = KeyAgreement.getInstance("X25519")
@@ -92,21 +135,25 @@ object MeshCrypto {
     }
 
     fun x25519(privateKey: PrivateKey, peerPublic: PublicKey): ByteArray {
+        ensurePlatformProviders()
         val ka = KeyAgreement.getInstance("X25519")
         ka.init(privateKey); ka.doPhase(peerPublic, true)
         return ka.generateSecret()
     }
 
-    fun x25519PublicFromRaw(raw: ByteArray): PublicKey =
-        KeyFactory.getInstance("X25519").generatePublic(
+    fun x25519PublicFromRaw(raw: ByteArray): PublicKey {
+        ensurePlatformProviders()
+        return KeyFactory.getInstance("X25519").generatePublic(
             XECPublicKeySpec(NamedParameterSpec.X25519, java.math.BigInteger(1, raw.reversedArray())),
         )
+    }
 
     /**
      * Sealed-box: [ephemeralPubRaw 32B][nonce 12B][ciphertext+tag 16B]. Sender key material
      * binds via HKDF salt = ephemeralPub || recipientPub; sender authenticity rides on originSig.
      */
     fun seal(recipientPublic: PublicKey, plaintext: ByteArray, rng: SecureRandom = random): ByteArray {
+        ensurePlatformProviders()
         val eph = newX25519KeyPair()
         val shared = x25519(eph.private, recipientPublic)
         val ephRaw = rawX25519(eph.public)
@@ -125,6 +172,7 @@ object MeshCrypto {
     }
 
     fun open(recipientPrivate: PrivateKey, senderPublic: PublicKey, sealed: ByteArray): ByteArray? = try {
+        ensurePlatformProviders()
         require(sealed.size > 44)
         val ephRaw = sealed.copyOfRange(0, 32)
         val nonce = sealed.copyOfRange(32, 44)
