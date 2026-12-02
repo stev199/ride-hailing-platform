@@ -52,9 +52,17 @@ import org.junit.runner.RunWith
  *        arrives, starts and completes the trip over the ONLINE path
  *     -> the ride reads COMPLETED; the ride DTO the DRIVER sees carries no
  *        origin/mesh/hop/gateway marker (driver blindness, on the real wire)
- *     -> the admin-only mesh tables recorded BOTH legs (hop count >= 1,
- *        originChannel mesh:gateway_relay); the audit chain carries
- *        mesh_quote_accepted + mesh_key_registered.
+ *     -> the admin-only mesh tables recorded BOTH legs bound to the SAME
+ *        completed trip, each arriving as its ORIGINAL type (the gateway
+ *        forwards opaquely => originChannel mesh:direct, the contract the JVM
+ *        proof Gate5BridgeE2ETest + MeshGatewayTest pin); the audit chain
+ *        carries mesh_quote_accepted + mesh_key_registered.
+ *
+ * NOTE on hop bookkeeping: the bridge simulates the RADIO only (range, loss,
+ * dedup, flood timing - BridgeMain/MeshBridgeChannel rebroadcast verbatim,
+ * no Validator.relay), so hopCount stays at the origin's 0 on this path;
+ * relay hop bookkeeping (hopCount/breadcrumbs/hopMac) is the REAL BLE relay
+ * pipeline pinned by the GATE 3 scenarios, not by this cell.
  *
  * The JVM twin of every step here is Gate5BridgeE2ETest (backend) +
  * OfflineRideBridgeLoopTest (core-map); this cell proves it on the REAL app:
@@ -507,15 +515,22 @@ class Gate5BridgeInstrumentedTest {
             assertTrue("admin gateway-calls failed (code=$mcode, body=$mbody)", mcode == 200)
             val rows = JSONObject(mbody).getJSONArray("items")
             assertTrue("both mesh legs must be recorded (got $rows rows)", rows.length() >= 2)
-            var sawRelayChannel = false
-            var sawHop = false
+            var sawDirect = false
+            var allLegsBoundToTrip = true
             for (r in 0 until rows.length()) {
                 val row = rows.getJSONObject(r)
-                if (row.getString("originChannel") == "mesh:gateway_relay") sawRelayChannel = true
-                if (row.getInt("hopCount") >= 1) sawHop = true
+                // originChannel contract (MeshGatewayTest + the JVM proof): the
+                // gateway forwards request-direction envelopes OPAQUELY (original
+                // types RIDE_REQUEST / QUOTE_ACCEPT), so the backend records
+                // mesh:direct. mesh:gateway_relay marks a GATEWAY_RELAY-wrapped
+                // ARRIVAL - the response direction (gateway -> mesh), which never
+                // re-enters POST /v1/mesh/gateway in this topology.
+                if (row.getString("originChannel") == "mesh:direct") sawDirect = true
+                if (row.getString("rideId") != rideId) allLegsBoundToTrip = false
             }
-            assertTrue("no mesh:gateway_relay leg recorded", sawRelayChannel)
-            assertTrue("no leg recorded a relay hop (hopCount >= 1)", sawHop)
+            val channels = (0 until rows.length()).map { rows.getJSONObject(it).getString("originChannel") }
+            assertTrue("no mesh:direct leg recorded (channels=$channels)", sawDirect)
+            assertTrue("a mesh leg is not bound to the completed trip $rideId", allLegsBoundToTrip)
 
             val (acode, abody) = http("GET", "/v1/admin/audit?limit=100", token = adminToken)
             assertTrue("admin audit failed (code=$acode)", acode == 200)
