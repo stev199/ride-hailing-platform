@@ -101,4 +101,13 @@ mismatch vs alias-not-found) instead of a packaging stack trace.
 Unblocked alternatives already in place: the unsigned path (D7-documented)
 produces valid artifacts when KEYSTORE_B64 is removed entirely; the SIGNED
 claim waits for the secret fix. Re-verify by pushing any v* tag.
-Status: open
+RESOLUTION (r76/r77, verified r86b): the SECRET VALUES were never wrong -
+ROOT CAUSE = GitHub Actions env scoping. The decode step's step-scoped env
+(KEY_ALIAS/STORE_PASSWORD/KEY_PASSWORD) does NOT persist into the gradle
+step, so gradle received empty -Prelease.keystore.* values (hence the EMPTY
+alias in the KeytoolException). r76 re-declares the three secrets as env of
+the gradle step itself (KEYSTORE_FILE rides GITHUB_ENV). VERIFIED GREEN:
+release run 46745096425 on c683811 (r77, v0.11.0 re-tag) - signed APKs built,
+apksigner verification passed, SBOMs emitted, artifact download scoped to the
+shipped artifacts. No user action required.
+Status: closed (r86b - verified by run 46745096425)
