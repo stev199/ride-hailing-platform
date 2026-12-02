@@ -159,8 +159,16 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
           source /tmp/preview-urls.env
+          # The env file defines LOWERCASE vars (api=, tiles=, admin=). Attempt 8's
+          # release APKs shipped with the TILES url baked but the API url still at the
+          # emulator default http://10.0.2.2:8080 - this step referenced uppercase
+          # $API_URL, which is never set, so "-Papi.baseUrl=" went out EMPTY (bash -e
+          # has no -u; the empty expansion is silent). Derive it explicitly and refuse
+          # to build without it.
+          API_URL=$(grep '^api=' /tmp/preview-urls.env | cut -d= -f2)
           TILES_URL=$(grep '^tiles=' /tmp/preview-urls.env | cut -d= -f2)
           STYLE="$TILES_URL/styles/basic-preview/style.json"
+          [ -n "$API_URL" ] || { echo "::error::api= missing from /tmp/preview-urls.env - refusing to bake an APK without its backend URL"; cat /tmp/preview-urls.env; exit 1; }
           SIGNED=0
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
@@ -197,6 +205,15 @@ jobs:
           [ -e "$DRIVER" ] || { echo "::error::no driver APK under $APK_OUT"; find app-driver/build/outputs/apk -name '*.apk' 2>/dev/null || true; exit 1; }
           cp "$RIDER" "$GITHUB_WORKSPACE/app-rider-preview.apk"
           cp "$DRIVER" "$GITHUB_WORKSPACE/app-driver-preview.apk"
+          # GATE: the tunnel URL must be IN the shipped dex, not just on the command
+          # line. (User report on the attempt-8 release: "the apks aren't pointed to
+          # the cloudflare server" - verified, the rider dex had only the tiles URL.)
+          for apk in "$GITHUB_WORKSPACE/app-rider-preview.apk" "$GITHUB_WORKSPACE/app-driver-preview.apk"; do
+            found=$(unzip -p "$apk" 'classes*.dex' | grep -a -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | sort -u || true)
+            echo "$apk bakes: $found"
+            echo "$found" | grep -qF "$API_URL" || { echo "::error::$apk does NOT bake the API tunnel URL $API_URL"; exit 1; }
+            echo "$found" | grep -qF "$TILES_URL" || { echo "::error::$apk does NOT bake the tiles tunnel URL $TILES_URL"; exit 1; }
+          done
           cd ..
           if [ "$SIGNED" = "1" ]; then
             "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$GITHUB_WORKSPACE/app-rider-preview.apk"
