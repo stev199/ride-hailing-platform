@@ -192,7 +192,10 @@ fun SearchPill(
         modifier = modifier
             .heightIn(min = 52.dp)
             .then(if (onClick != null && readOnly) Modifier.clickable { onClick() } else Modifier)
-            .then(if (testTag != null) Modifier.semantics { this.testTag = testTag } else Modifier),
+            // mergeDescendants: the tag node must carry the inner field's EditableText +
+            // RequestFocus semantics or performTextInput on this tag fails
+            // ("Failed to perform text input" - CI round 4, run 47117592757).
+            .then(if (testTag != null) Modifier.semantics(mergeDescendants = true) { this.testTag = testTag } else Modifier),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),

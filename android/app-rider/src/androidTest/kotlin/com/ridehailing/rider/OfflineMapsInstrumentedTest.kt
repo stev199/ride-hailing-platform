@@ -163,7 +163,7 @@ class OfflineMapsInstrumentedTest {
 
         storyboard.step("App boots offline: rider shell shows") {
             composeRule.waitForIdle()
-            val expected = composeRule.activity.getString(R.string.core_title_rider)
+            val expected = composeRule.activity.getString(R.string.core_nav_ride) // mono shell: no top-bar title, assert the Ride tab
             composeRule.onNodeWithText(expected).assertIsDisplayed()
         }
 

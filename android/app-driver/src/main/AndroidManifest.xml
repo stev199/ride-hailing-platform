@@ -7,7 +7,7 @@
 
     <application
         android:name=".DriverApplication"
-        android:label="@string/app_name"
+        android:label="@string/core_title_driver"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.RideHailing.App">
