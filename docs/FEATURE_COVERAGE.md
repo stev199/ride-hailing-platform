@@ -92,7 +92,7 @@ Status legend: `yes` done+verified · `plan` planned this branch · `n/a-code` c
 | D-cap-11 | Rate rider (no tip — server refuses driver tips) | core-map `DriverViewModel` | `POST /v1/rides/{id}/rating` | trip card COMPLETED | rate rider sheet | new, same style | plan | DriverBoardTest | driver-rate.png |
 | D-cap-12 | Driver trip history + filters + receipts | core-map `HistoryViewModel(driverMode)` | `GET /v1/driver/rides/history` | Settings → HistoryCard | Activity tab (driver) | board-06 | plan | DriverBoardTest | driver-activity.png |
 | D-cap-13 | Earnings today/week + per-trip + commission + cash/wallet (client-derived) | core-screens `DriverEarningsViewModel` | `GET /v1/driver/rides` + `GET /v1/wallet/transactions` | Earnings tab | Earnings screen (black summary card) | board-07 card style | plan | DriverEarningsTest | driver-earnings.png |
-| D-cap-14 | Driver wallet — **no wallet tab in driver app** (WalletScreen exists shared, unmounted; defect D-UX-06 → add tab reachability) | core-screens `WalletViewModel` | `GET /v1/wallet` etc. | NONE | Account → Wallet (driver) | board-07 | plan | DriverWalletTest | driver-wallet.png |
+| D-cap-14 | Driver wallet — fixed: shared WalletScreen mounted as the Wallet tab (Drive · Earnings · Wallet · Account) | core-screens `WalletViewModel` | `GET /v1/wallet` etc. | NONE | Account → Wallet (driver) | board-07 | plan | DriverWalletTest | driver-wallet.png |
 | D-cap-15 | Notifications inbox + prefs + live banner | core-map `NotificationsViewModel` | notifications endpoints | Settings → NotificationsCard | Account → Notifications | new, same style | plan | NotificationsTest | driver-notifications.png |
 | D-cap-16 | Support tickets (creator-scoped; BAN_APPEAL missing from chip list — defect D-UX-07) | core-map `SupportViewModel` | `/v1/support/tickets…` | Settings → SupportCard | Account → Help and support | new, same style | plan | SupportTest | driver-support.png |
 | D-cap-17 | Trip chat with rider ("Rider" generic label) | core-map `DriverViewModel` + `ChatRepository` | chat endpoints + WS | DriverChatStep | chat screen | new, same style | plan | DriverBoardTest | driver-chat.png |
@@ -138,8 +138,15 @@ These cannot be wired without backend/business-logic changes (out of scope by ru
 | D-UX-03 | "Add place" pins coordinates to the fixed `MapConfig` center (no map-tap picking) | keep behavior, label honestly ("at map centre"), no fake geo |
 | D-UX-04 | Payment method hard-coded `CASH`; wallet payment disabled | payment row renders cash + honest wallet-disabled note |
 | D-UX-05 | Ride-history FTS (`rides_fts`) exists with DAO+tests but NO UI caller | new Activity search field wires the existing DAO (UI-only change) |
-| D-UX-06 | Driver app never mounts `WalletScreen` (shared code, walletBody=null) | add driver Account → Wallet using the existing shared screen |
+| D-UX-06 | Driver app never mounts `WalletScreen` (shared code, walletBody=null) | FIXED: wallet tab mounted in the driver shell |
 | D-UX-07 | Support categories omit BAN_APPEAL although banned-state copy points users to it | include BAN_APPEAL chip when account is banned (UI mapping only; server accepts it per auth copy) |
 | D-UX-08 | Driver mesh diagnostics snapshot has no production updater in app-driver (zeros) | render honest "no transport" state, never fabricate numbers |
 | D-UX-09 | Driver duty/ping position sends the constant Monaco center (documented honest scope) | unchanged (business logic); UI copy stays honest |
 | D-UX-10 | History rows fall back to `"lat %.5f"` labels when server omits names | keep fallback (data-driven), mono styling only |
+
+## Restyle depth note (honest)
+
+Rows marked `yes` are reachable in the new mono UI with their own board-mapped surfaces where the board
+names one; settings-tab cards (notifications, support, FAQ/legal, mesh consent/diagnostics, places manager,
+contacts) are restyled at THEME level (mono palette/typography/shapes flow through every Material component)
+plus targeted component swaps — their layouts follow board-08/10 list-row tone.
