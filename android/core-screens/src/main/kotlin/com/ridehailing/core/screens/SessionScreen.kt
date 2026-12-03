@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,11 +61,10 @@ fun SessionScreen(
     val session by vm.session.collectAsState()
     val signedIn = !session?.accessToken.isNullOrEmpty()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
+    // ux-overhaul: NO own verticalScroll here — both shells already wrap the settings
+    // slot in a scrollable pane; an inner scroll inside it measures with infinite max
+    // height and crashes (caught by e2e-offline-maps on CI round 2).
+    Column(modifier = modifier.fillMaxSize()) {
         if (signedIn) {
             SignedInCard(
                 vm = vm,
