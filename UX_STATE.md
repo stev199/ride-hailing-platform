@@ -70,3 +70,14 @@ absent-features list). Token contract: board-13 ("Mono UI kit").
   f7e61b4 (Pages gallery had none).
 - Toolchain repair script: scripts/recover_toolchain.sh (idempotent-ish); init mirror
   tools/gradle-init-mirror.gradle (mavenLocal first). Build cmd in ROUND 1 note.
+
+## ROUND 7 (session 4 — applied after another recycle wiped the local commits)
+- Round-6 CI (run 47127551225) green: android-ui-driver, e2e-offline-maps, e2e-cross-actor.
+- Round-7 fix re-applied: RiderMapScreen passes testTag="map_search" through the SearchPill
+  PARAM (modifier-level tags land on the Surface wrapper, which can never expose
+  RequestFocus — merging boundaries do not absorb each other; CI rounds 4-6 lesson).
+  Should clear the remaining reds (e2e-booking, android-ui-rider, e2e-mesh-gate5,
+  e2e-driver-flow — all flow through map_search).
+- Build-verified in the previous session (core-map/app-rider/app-driver assembleDebug).
+- After green: pull storyboard PNGs from android-ui artifacts into docs/evidence/ux-overhaul/
+  and VIEW them, then Phase 4 (coverage wired=yes, PR).

@@ -81,10 +81,14 @@ fun RiderMapScreen(
                 query = query,
                 onQueryChange = placesVm::onQueryChange,
                 placeholder = stringResource(R.string.map_search_hint),
+                // Tag via the PARAM, not modifier.semantics: SearchPill routes the param
+                // onto the inner BasicTextField (the only node that can carry
+                // RequestFocus); a modifier-level tag lands on the Surface wrapper and
+                // performTextReplacement fails (CI rounds 4-6).
+                testTag = "map_search",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp)
-                    .semantics { testTag = "map_search" },
+                    .padding(12.dp),
             )
             if (results.isNotEmpty()) {
                 MonoCard(modifier = Modifier.padding(horizontal = 12.dp)) {
