@@ -394,8 +394,7 @@ private fun AssignRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .clickable { onAssign() }
-            .padding(vertical = 12.dp, horizontal = 4.dp)
-            .semantics { this.testTag = testTag },
+            .padding(vertical = 12.dp, horizontal = 4.dp),
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
@@ -406,7 +405,13 @@ private fun AssignRow(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
-        Text(text, style = MonoBodyStrong)
+        Text(
+            text,
+            style = MonoBodyStrong,
+            // Tag ON the text node: unmerged-tree readers (firstNodeText) see only
+            // this node's own config, and SemanticsProperties.Text lives here.
+            modifier = Modifier.semantics { this.testTag = testTag },
+        )
     }
 }
 
