@@ -277,13 +277,14 @@ fun DriverTripCard(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.semantics { this.testTag = "trip_status_driver" },
             ) {
                 Text(
                     text = ride.status,
                     style = MonoCaption,
                     fontWeight = FontWeight.W800,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .semantics { this.testTag = "trip_status_driver" },
                 )
             }
             OfferVenueRow(

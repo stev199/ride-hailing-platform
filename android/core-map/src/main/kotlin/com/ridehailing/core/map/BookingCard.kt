@@ -1109,13 +1109,18 @@ private fun ChatStep(
                     shape = RoundedCornerShape(14.dp, 14.dp, if (mine) 4.dp else 14.dp, if (mine) 14.dp else 4.dp),
                     color = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .widthIn(max = 280.dp)
-                        .semantics { testTag = "trip_chat_msg_${msg.seq}" },
+                    modifier = Modifier.widthIn(max = 280.dp),
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text(sender, style = MonoCaption, fontWeight = FontWeight.W800)
-                        Text(msg.body, style = MonoBody)
+                        Text(
+                            msg.body,
+                            style = MonoBody,
+                            // Tag ON the body node: unmerged-tree readers (firstNodeText)
+                            // see only this node's own config - a wrapper-level tag can
+                            // never expose the message text (CI run 47184597053 lesson).
+                            modifier = Modifier.semantics { testTag = "trip_chat_msg_${msg.seq}" },
+                        )
                     }
                 }
             }
