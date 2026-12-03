@@ -81,3 +81,15 @@ absent-features list). Token contract: board-13 ("Mono UI kit").
 - Build-verified in the previous session (core-map/app-rider/app-driver assembleDebug).
 - After green: pull storyboard PNGs from android-ui artifacts into docs/evidence/ux-overhaul/
   and VIEW them, then Phase 4 (coverage wired=yes, PR).
+
+## ROUND 10 (session 5) — ALL GREEN + evidence viewed + phase 4 done
+- run 47188662154 (f8f4101): 7/7 e2e + android-ui jobs GREEN (first all-green of the branch).
+  Fixes that got here: 9037a14 (map_search via SearchPill param), 04b3d66 (AssignRow tags on
+  Text), a9fd4be (chat bubble + trip_status_driver tags on Text; full audit of all 13
+  firstNodeText tags), f8f4101 (RiderLaunch performScrollTo before offline_download assert).
+- Evidence: 66 storyboard PNGs extracted into docs/evidence/ux-overhaul/ (ui-rider-0,
+  ui-driver-0); 6 screens VIEWED; one defect found (hero headline behind status bar) ->
+  fixed in 635af2d with statusBarsPadding.
+- Phase 4: FEATURE_COVERAGE refreshed (75 wired=yes, 0 plan; shorthand test names mapped to
+  the real instrumented classes; audit note added). PR #12 head = latest; kept DRAFT (merge
+  is the user's call). UX_STATE closes here.

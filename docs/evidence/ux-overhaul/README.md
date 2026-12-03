@@ -26,3 +26,20 @@ light set. Nothing here was claimed viewed without opening the file.
 - 6e6b8a6  driver cards (board-12)
 - 6582c29  offline maps card (board-09)
 - 50e8c24  driver wallet tab (D-UX-06 fix) + coverage refresh
+
+## Viewed evidence (2026-12-03, run 47188662154 - first all-green emulator run)
+Artifacts ui-rider-0 / ui-driver-0 extracted into this folder (66 storyboard PNGs).
+Opened and inspected (image-by-image):
+- rider launch: 00-settings-tab (board-01 login: hero, auth_subtitle, mono inputs,
+  offline-maps card) and 01-home-tab (board-02: floating search pill, recents chips,
+  greeting, drivers-heard pill, Book-a-ride card, mono nav).
+- chat+share: 03-book (board-05 booking card: status pill, final quote block, quote-vs-
+  estimate, cancellation policy) and 06-chat (trip chat transcript + input).
+- notifications: 06-inbox (accepted-ride banner over the account screen: Log out,
+  theme chips, language chips incl. RTL, offline maps card).
+- driver launch: 01-home-tab (board-12: duty card, Go-online toggle, honesty line,
+  mono nav Drive/Wallet/Earnings/Account).
+- FINDING fixed the same day: the board-01 headline rendered glyph-clipped behind the
+  status bar -> SessionScreen hero content now statusBarsPadding (635af2d). The dark
+  bar above the bottom nav in every screenshot is the system gesture pill, not an app
+  element. Everything else matches the boards.
