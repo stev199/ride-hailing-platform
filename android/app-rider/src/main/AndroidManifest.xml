@@ -7,7 +7,7 @@
 
     <application
         android:name=".RiderApplication"
-        android:label="@string/app_name"
+        android:label="@string/core_title_rider"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.RideHailing.App">

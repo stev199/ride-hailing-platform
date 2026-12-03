@@ -1,0 +1,2 @@
+{"testId":"MeshConsentInstrumentedTest#diagnosticsCard_onDriverSettings_showsOfflineBadge","test":"diagnosticsCard_onDriverSettings_showsOfflineBadge","app":"driver","shard":0,"step":"Driver diagnostics card + offline badge","at":"2026-12-03T19:59:42.455Z"}
+{"testId":"MeshConsentInstrumentedTest#diagnosticsCard_onDriverSettings_showsOfflineBadge","test":"diagnosticsCard_onDriverSettings_showsOfflineBadge","app":"driver","shard":0,"event":"test-end","status":"passed","at":"2026-12-03T19:59:42.458Z"}

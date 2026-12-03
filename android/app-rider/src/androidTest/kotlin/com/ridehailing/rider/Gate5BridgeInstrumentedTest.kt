@@ -341,7 +341,7 @@ class Gate5BridgeInstrumentedTest {
 
         storyboard.step("Login via the settings card") {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("login_identifier").performTextReplacement(phone)
@@ -398,7 +398,7 @@ class Gate5BridgeInstrumentedTest {
         }
 
         storyboard.step("Back to the map, assign pickup + dropoff -> estimate") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_home))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_ride))
                 .performClick()
             composeRule.waitForIdle()
             searchAndTap("Harbor", "gate5-harbor")

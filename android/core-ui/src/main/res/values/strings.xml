@@ -8,4 +8,11 @@
     <string name="core_body_settings">Theme, locale and account settings land with the auth UI (P2-4).</string>
     <string name="core_nav_wallet">Wallet</string>
     <string name="core_nav_earnings">Earnings</string>
+    <!-- ux-overhaul mono nav (boards 02/06/07/08/12): rider Ride/Activity/Wallet/Account, driver Drive/Earnings/Account -->
+    <string name="core_nav_ride">Ride</string>
+    <string name="core_nav_drive">Drive</string>
+    <string name="core_nav_activity">Activity</string>
+    <string name="core_nav_account">Account</string>
+    <!-- ux-overhaul: the permanent price note (board-05/13), rendered by every price-bearing surface -->
+    <string name="mono_price_note">Estimated price. This is not the final price.</string>
 </resources>

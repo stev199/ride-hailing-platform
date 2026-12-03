@@ -3,9 +3,14 @@
     <string name="core_title_rider">Ride Hailing — Passager</string>
     <string name="core_title_driver">Ride Hailing — Chauffeur</string>
     <string name="core_nav_home">Accueil</string>
-    <string name="core_nav_settings">Paramètres</string>
-    <string name="core_body_home">Coque prête. Cartes, réservation et boîte d\'envoi en P2-2/1c.</string>
-    <string name="core_body_settings">Thème, langue et réglages de compte avec l\'UI d\'authentification (P2-4).</string>
+    <string name="core_nav_settings">Réglages</string>
+    <string name="core_body_home">Coque prête. Cartes, réservation et outbox arrivent avec P2-2/1c.</string>
+    <string name="core_body_settings">Thème, langue et réglages du compte arrivent avec l\u0027UI d\u0027authentification (P2-4).</string>
     <string name="core_nav_wallet">Portefeuille</string>
     <string name="core_nav_earnings">Gains</string>
+    <string name="core_nav_ride">Trajet</string>
+    <string name="core_nav_drive">Conduire</string>
+    <string name="core_nav_activity">Activité</string>
+    <string name="core_nav_account">Compte</string>
+    <string name="mono_price_note">Prix estimé. Ce n\u0027est pas le prix final.</string>
 </resources>

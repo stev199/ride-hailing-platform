@@ -67,7 +67,12 @@ class MainActivity : ComponentActivity() {
                     mode = AppMode.RIDER,
                     homeBody = {
                         RiderMapScreen(
-                            config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL),
+                            // ux-overhaul: map display follows the persisted theme (mono
+                            // light/dark style variants); styleUrl stays the offline target.
+                            config = MapConfig(
+                                styleUrl = BuildConfig.MAP_STYLE_URL,
+                                darkMap = darkTheme,
+                            ),
                         )
                     },
                     settingsBody = {
@@ -92,8 +97,6 @@ class MainActivity : ComponentActivity() {
                                     LegalCard()
                                     // P9-1: notification inbox + preference center.
                                     NotificationsCard()
-                                    // P9-5: filterable ride history + receipt re-download + rebook prefill.
-                                    HistoryCard()
                                     // M-4c slice 2: rider mesh consent ("Use Offline Network") + aggregate diagnostics.
                                     MeshConsentCard(driverMode = false)
                                     MeshDiagnosticsCard()
@@ -101,7 +104,10 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     },
-                    // P7-3 rider wallet tab (driver shell stays two-tab by passing nothing).
+                    // ux-overhaul board-06: ride history leaves the settings pane and gets
+                    // its own mono Activity tab (filters, receipts, rebook, FTS search).
+                    activityBody = { HistoryCard() },
+                    // P7-3 rider wallet tab (driver shell passes nothing - stays earnings-only).
                     walletBody = { WalletScreen() },
                     banner = { NotificationBannerHost() },
                 )

@@ -36,10 +36,12 @@ class DriverLaunchInstrumentedTest {
 
     @Test
     fun shellLaunches_withLocalizedDriverTitle() {
-        storyboard.step("Driver shell shows the localized title") {
+        storyboard.step("Driver shell carries the localized title (mono shell has no top bar)") {
             composeRule.waitForIdle()
+            // ux-overhaul: the mono shell drops the TopAppBar (boards show no top bar), so
+            // localization coverage moves to the activity title itself.
             val expected = composeRule.activity.getString(R.string.core_title_driver)
-            composeRule.onNodeWithText(expected).assertIsDisplayed()
+            org.junit.Assert.assertEquals(expected, composeRule.activity.title)
         }
     }
 
@@ -60,7 +62,7 @@ class DriverLaunchInstrumentedTest {
             val expectedSettings = activity.getString(ScreensR.string.auth_subtitle)
             var onSettings = false
             for (attempt in 1..3) {
-                composeRule.onNodeWithText(activity.getString(R.string.core_nav_settings))
+                composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
                     .performClick()
                 try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {
@@ -82,7 +84,7 @@ class DriverLaunchInstrumentedTest {
             val expectedDuty = activity.getString(MapR.string.map_duty_offline)
             var onHome = false
             for (attempt in 1..3) {
-                composeRule.onNodeWithText(activity.getString(R.string.core_nav_home))
+                composeRule.onNodeWithText(activity.getString(R.string.core_nav_drive))
                     .performClick()
                 try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="map_search_hint">Search a place</string>
+    <string name="map_search_hint">Where to?</string>
+    <string name="home_greeting">Good evening.</string>
+    <string name="home_where_to">Where are we going?</string>
     <string name="map_recent_places">Recent places</string>
     <string name="map_recent_empty">No recent places yet</string>
     <string name="map_ride_standard">Standard</string>
@@ -372,4 +374,13 @@
     <string name="mesh_ride_request">Request over offline network</string>
     <string name="mesh_ride_accept">Accept quote</string>
     <string name="mesh_ride_reset">Back to start</string>
+    <string name="booking_now">Now</string>
+    <string name="home_saved_section">Saved</string>
+    <string name="home_visited_section">Visited · works offline</string>
+
+    <!-- ux-overhaul board-12 driver request card -->
+    <string name="driver_new_request">New request</string>
+    <string name="driver_offer_valid">valid %1$d min</string>
+    <string name="driver_offer_dropoff">Drop-off · %1$s</string>
+    <string name="driver_duty_toggle_title">Go online</string>
 </resources>

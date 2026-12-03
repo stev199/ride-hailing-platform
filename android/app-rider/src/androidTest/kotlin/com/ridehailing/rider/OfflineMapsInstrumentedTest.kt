@@ -74,7 +74,7 @@ class OfflineMapsInstrumentedTest {
 
         storyboard.step("Open Settings") {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
         }
@@ -163,12 +163,12 @@ class OfflineMapsInstrumentedTest {
 
         storyboard.step("App boots offline: rider shell shows") {
             composeRule.waitForIdle()
-            val expected = composeRule.activity.getString(R.string.core_title_rider)
+            val expected = composeRule.activity.getString(R.string.core_nav_ride) // mono shell: no top-bar title, assert the Ride tab
             composeRule.onNodeWithText(expected).assertIsDisplayed()
         }
 
         storyboard.step("Home map screen renders (offline region in settings)") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             // offline region list (any id) proves the store survives the process
@@ -185,7 +185,7 @@ class OfflineMapsInstrumentedTest {
         }
 
         storyboard.step("Back to the map screen (offline render evidence screenshot)") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_home))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_ride))
                 .performClick()
             composeRule.waitForIdle()
             // keep the screen on the map briefly so the storyboard captures the offline

@@ -22,6 +22,7 @@ import com.ridehailing.core.map.PlacesCard
 import com.ridehailing.core.map.SupportCard
 import com.ridehailing.core.screens.DriverEarningsScreen
 import com.ridehailing.core.screens.SessionScreen
+import com.ridehailing.core.screens.WalletScreen
 import com.ridehailing.core.ui.AppMode
 import com.ridehailing.core.ui.ModeNavApp
 import com.ridehailing.core.ui.RideHailingTheme
@@ -64,7 +65,12 @@ class MainActivity : ComponentActivity() {
                     mode = AppMode.DRIVER,
                     homeBody = {
                         DriverMapScreen(
-                            config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL),
+                            // ux-overhaul: map display follows the persisted theme (mono
+                            // light/dark style variants); styleUrl stays the offline target.
+                            config = MapConfig(
+                                styleUrl = BuildConfig.MAP_STYLE_URL,
+                                darkMap = darkTheme,
+                            ),
                         )
                     },
                     settingsBody = {
@@ -97,6 +103,10 @@ class MainActivity : ComponentActivity() {
                     },
                     // P7-4 driver earnings tab (rider shell passes nothing - stays wallet-only).
                     earningsBody = { DriverEarningsScreen() },
+                    // ux-overhaul defect D-UX-06 fix: the shared wallet surface finally
+                    // mounts in the driver app too (Drive · Earnings · Wallet · Account,
+                    // same mono tabs as the rider shell).
+                    walletBody = { WalletScreen() },
                     banner = { NotificationBannerHost() },
                 )
             }

@@ -20,7 +20,8 @@ class DriverShellUnitTest {
     @Test
     fun modeSchema_andThemeSchema_arePinned() {
         assertEquals(1, AppMode.CURRENT_SCHEMA)
-        assertEquals(2, ThemeVersion.SCHEMA)
+        // ux-overhaul: mono palette (board-13) replaces the mode-tinted scheme — schema re-pinned 2 -> 3
+        assertEquals(3, ThemeVersion.SCHEMA)
     }
 
     @Test

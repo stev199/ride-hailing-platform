@@ -1,5 +1,6 @@
 package com.ridehailing.core.map
 
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +15,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.ridehailing.core.map.R
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
@@ -103,11 +105,29 @@ fun MapScreen(
         factory = { _ ->
             mapView.apply {
                 getMapAsync { map ->
-                    map.setStyle(config.styleUrl) { style ->
-                        // Style load callback fires on success AND failure (null style):
-                        // keep the camera setup regardless, attribution stays rendered.
-                        if (style != null) {
-                            beaconSource = attachBeaconLayer(style)
+                    // ux-overhaul: display style = bundled mono JSON (board tokens); the
+                    // vector data + glyphs still come from the SAME self-hosted tileserver
+                    // (URLs derived from config.styleUrl's origin). If the mono JSON or its
+                    // data source fail (uncached + offline), fall back to the remote style
+                    // URL exactly as before - final failure still degrades gracefully with
+                    // attribution visible. config.styleUrl remains the offline-region
+                    // download target (OfflineMapManager) and the unit-test contract.
+                    val monoBuilder = loadMonoStyleBuilder(context, config)
+                    if (monoBuilder != null) {
+                        map.setStyle(monoBuilder) { style ->
+                            if (style != null) {
+                                attachMonoMarkerImages(style, context)
+                                beaconSource = attachBeaconLayer(style, config.darkMap)
+                            }
+                        }
+                    } else {
+                        map.setStyle(config.styleUrl) { style ->
+                            // Style load callback fires on success AND failure (null style):
+                            // keep the camera setup regardless, attribution stays rendered.
+                            if (style != null) {
+                                attachMonoMarkerImages(style, context)
+                                beaconSource = attachBeaconLayer(style, config.darkMap)
+                            }
                         }
                     }
                     map.cameraPosition = CameraPosition.Builder()
@@ -125,21 +145,58 @@ fun MapScreen(
     }
 }
 
+/**
+ * Bundled mono style with the runtime URL substitution: data + glyphs resolve to the
+ * origin of [config.styleUrl]. Returns null when the asset is missing/corrupt so the
+ * caller falls back to the remote style (same graceful-degrade contract).
+ */
+private fun loadMonoStyleBuilder(context: android.content.Context, config: MapConfig): Style.Builder? {
+    return try {
+        val raw = context.assets.open(config.monoStyleAssetPath).bufferedReader().use { it.readText() }
+        val substituted = raw
+            .replace("__DATA_URL__", MapConfig.dataUrlFrom(config.styleUrl))
+            .replace("__GLYPHS_URL__", MapConfig.glyphsUrlFrom(config.styleUrl))
+        Style.Builder().fromJson(substituted)
+    } catch (t: Throwable) {
+        org.maplibre.android.log.Logger.w(TAG, "mono style asset unavailable: ${t.message}")
+        null
+    }
+}
+
+/**
+ * Registers the mono marker bitmaps on the loaded style so trip/booking surfaces can
+ * reference them via SymbolLayer icon-image (black car + white border, pickup ring,
+ * drop-off square — boards 02/04/05/11).
+ */
+private fun attachMonoMarkerImages(style: Style, context: android.content.Context) {
+    style.addImage(IMAGE_CAR, BitmapFactory.decodeResource(context.resources, R.drawable.mono_car_marker))
+    style.addImage(IMAGE_PICKUP, BitmapFactory.decodeResource(context.resources, R.drawable.mono_pickup_pin))
+    style.addImage(IMAGE_DROPOFF, BitmapFactory.decodeResource(context.resources, R.drawable.mono_dropoff_pin))
+    style.addImage(IMAGE_RING, BitmapFactory.decodeResource(context.resources, R.drawable.mono_driver_ring))
+}
+
 /** Runtime-styled beacon overlay: one GeoJSON source + one CircleLayer, no plugin deps. */
-private fun attachBeaconLayer(style: Style): GeoJsonSource {
+private fun attachBeaconLayer(style: Style, darkMap: Boolean): GeoJsonSource {
     val source = GeoJsonSource(BEACON_SOURCE_ID)
     style.addSource(source)
     style.addLayer(
         CircleLayer(BEACON_LAYER_ID, BEACON_SOURCE_ID).withProperties(
             circleRadius(7f),
-            circleColor("#1E88E5"),
-            circleOpacity(0.85f),
+            // mono: beacons are black dots with a white border (dark: white dots) - the old
+            // #1E88E5 blue violated the no-accent-hues token rule (board-13).
+            circleColor(if (darkMap) "#FAFAFA" else "#0A0A0A"),
+            circleOpacity(0.9f),
             circleStrokeWidth(2f),
-            circleStrokeColor("#FFFFFF"),
+            circleStrokeColor(if (darkMap) "#101010" else "#FFFFFF"),
         ),
     )
     return source
 }
 
+private const val TAG = "MonoMapScreen"
 private const val BEACON_SOURCE_ID = "mesh-beacon-markers"
 private const val BEACON_LAYER_ID = "mesh-beacon-layer"
+const val IMAGE_CAR = "mono-car-marker"
+const val IMAGE_PICKUP = "mono-pickup-pin"
+const val IMAGE_DROPOFF = "mono-dropoff-pin"
+const val IMAGE_RING = "mono-driver-ring"

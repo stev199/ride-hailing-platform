@@ -51,6 +51,16 @@
     <string name="earnings_trip_commission">العمولة %1$s</string>
     <string name="earnings_no_commission">دون عمولة</string>
     <string name="earnings_payout_note">الدفعات v1: السجلات قابلة للقراءة فقط هنا - قائمة الدفع تقع في مركز المشرف (عمل موفر الخدمة قادم).</string>
+
+    <!-- ux-overhaul board-01 mono login -->
+    <string name="auth_hero_title">انقل في أي مكان.\nحتى بدون اتصال.</string>
+    <string name="auth_hero_subtitle">احجز في ثوانٍ، مع الإنترنت أو بدونه.</string>
+    <string name="auth_legal_note">بالمتابعة أنت توافق على الشروط وسياسة الخصوصية.</string>
+
+    <!-- ux-overhaul board-07 mono wallet -->
+    <string name="wallet_title">المحفظة</string>
+    <string name="wallet_topup_title">إيداع</string>
+    <string name="earnings_title">الأرباح</string>
 </resources>
 
 
