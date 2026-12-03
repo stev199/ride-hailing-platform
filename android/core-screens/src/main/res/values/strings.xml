@@ -52,5 +52,15 @@
     <string name="earnings_trip_commission">Commission %1$s</string>
     <string name="earnings_no_commission">No commission</string>
     <string name="earnings_payout_note">Payouts v1: records are read-only here - the payout queue lives in the admin center (provider work pending).</string>
+
+    <!-- ux-overhaul board-01 mono login -->
+    <string name="auth_hero_title">Ride anywhere.\nEven offline.</string>
+    <string name="auth_hero_subtitle">Book in seconds, with or without internet.</string>
+    <string name="auth_legal_note">By continuing you accept the Terms and Privacy Policy.</string>
+
+    <!-- ux-overhaul board-07 mono wallet -->
+    <string name="wallet_title">Wallet</string>
+    <string name="wallet_topup_title">Top up</string>
+    <string name="earnings_title">Earnings</string>
 </resources>
 

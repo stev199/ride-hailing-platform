@@ -38,10 +38,12 @@ class RiderLaunchInstrumentedTest {
 
     @Test
     fun shellLaunches_withLocalizedRiderTitle() {
-        storyboard.step("Rider shell shows the localized title") {
+        storyboard.step("Rider shell carries the localized title (mono shell has no top bar)") {
             composeRule.waitForIdle()
+            // ux-overhaul: the mono shell drops the TopAppBar (boards show no top bar), so
+            // localization coverage moves to the activity title itself.
             val expected = composeRule.activity.getString(R.string.core_title_rider)
-            composeRule.onNodeWithText(expected).assertIsDisplayed()
+            org.junit.Assert.assertEquals(expected, composeRule.activity.title)
         }
     }
 
@@ -50,7 +52,7 @@ class RiderLaunchInstrumentedTest {
         val activity = composeRule.activity
 
         storyboard.step("Switch to the Settings tab - session screen (P2-4)") {
-            composeRule.onNodeWithText(activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             // Round-15m: taps are intermittently eaten on this emulator (the login
@@ -91,7 +93,7 @@ class RiderLaunchInstrumentedTest {
         }
 
         storyboard.step("Return to the Home tab - rider map screen") {
-            composeRule.onNodeWithText(activity.getString(R.string.core_nav_home))
+            composeRule.onNodeWithText(activity.getString(R.string.core_nav_ride))
                 .performClick()
             composeRule.waitForIdle()
             // P4-4: the bottom card is the REAL booking flow now (the old Phase-5
@@ -107,7 +109,7 @@ class RiderLaunchInstrumentedTest {
                 var displayed = false
                 for (attempt in 0 until 3) {
                     if (attempt == 0) {
-                        composeRule.onNodeWithText(activity.getString(R.string.core_nav_home))
+                        composeRule.onNodeWithText(activity.getString(R.string.core_nav_ride))
                             .performClick()
                     } else {
                         composeRule.onNodeWithTag("tab_home", useUnmergedTree = true)

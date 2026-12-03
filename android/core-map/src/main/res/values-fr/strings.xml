@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="map_search_hint">Rechercher un lieu</string>
+    <string name="map_search_hint">Où aller ?</string>
+    <string name="home_greeting">Bonjour.</string>
+    <string name="home_where_to">Où allons-nous ?</string>
     <string name="map_recent_places">Lieux récents</string>
     <string name="map_recent_empty">Aucun lieu récent</string>
     <string name="map_ride_standard">Standard</string>

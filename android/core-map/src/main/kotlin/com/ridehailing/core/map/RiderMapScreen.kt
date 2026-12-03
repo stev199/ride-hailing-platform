@@ -1,35 +1,44 @@
 package com.ridehailing.core.map
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.ridehailing.core.ui.ListRow
+import com.ridehailing.core.ui.MonoBody
+import com.ridehailing.core.ui.MonoCard
+import com.ridehailing.core.ui.MonoChip
+import com.ridehailing.core.ui.MonoIcons
+import com.ridehailing.core.ui.MonoSheet
+import com.ridehailing.core.ui.MonoTitle
+import com.ridehailing.core.ui.SearchPill
+import com.ridehailing.core.ui.StatusChip
 
 /**
- * Rider main screen (P2-2 map + P4-4 booking): full-screen self-hosted map, search bar
- * on top, live local search results (tap = assign to the ACTIVE pickup/drop-off slot),
- * recent places strip, and the bottom card switching between the booking flow and the
- * active trip. Dispatch/nearby drivers land with Phase 5.
+ * Rider main screen (P2-2 map + P4-4 booking; ux-overhaul board-02): full-screen
+ * self-hosted mono map, floating search pill on top with saved/recents quick chips,
+ * live local search results (tap = assign to the ACTIVE pickup/drop-off slot), and the
+ * bottom mono sheet switching between the booking flow and the active trip. Dispatch /
+ * nearby drivers land with Phase 5.
  */
 @Composable
 fun RiderMapScreen(
@@ -65,41 +74,57 @@ fun RiderMapScreen(
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
-            TextField(
-                value = query,
-                onValueChange = placesVm::onQueryChange,
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.map_search_hint)) },
+            // Board-02: floating mono search pill.
+            SearchPill(
+                query = query,
+                onQueryChange = placesVm::onQueryChange,
+                placeholder = stringResource(R.string.map_search_hint),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp)
                     .semantics { testTag = "map_search" },
             )
             if (results.isNotEmpty()) {
-                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    Column {
-                        results.take(3).forEach { place ->
-                            Text(
-                                text = place.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        // Same tap feeds BOTH: place history (recents) and
-                                        // the active booking slot (P4-4 assign flow).
-                                        placesVm.onPlaceSelected(place)
-                                        bookingVm.onPlaceTapped(
-                                            BookingPlace(place.name, place.lat, place.lng),
-                                        )
-                                    }
-                                    .semantics { testTag = "map_result_${place.placeId}" },
-                            )
-                        }
+                MonoCard(modifier = Modifier.padding(horizontal = 12.dp)) {
+                    results.take(3).forEach { place ->
+                        ListRow(
+                            title = place.name,
+                            icon = MonoIcons.Pin,
+                            onClick = {
+                                // Same tap feeds BOTH: place history (recents) and
+                                // the active booking slot (P4-4 assign flow).
+                                placesVm.onPlaceSelected(place)
+                                bookingVm.onPlaceTapped(
+                                    BookingPlace(place.name, place.lat, place.lng),
+                                )
+                            },
+                            testTag = "map_result_${place.placeId}",
+                        )
+                    }
+                }
+            } else if (recents.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                ) {
+                    recents.take(3).forEach { place ->
+                        MonoChip(
+                            text = place.name,
+                            onClick = {
+                                placesVm.onPlaceSelected(place)
+                                bookingVm.onPlaceTapped(
+                                    BookingPlace(place.name, place.lat, place.lng),
+                                )
+                            },
+                            testTag = "home_recent_${place.placeId}",
+                        )
                     }
                 }
             }
 
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 if (booking.trip != null) {
                     Column {
                         TripCard(
@@ -147,7 +172,27 @@ fun RiderMapScreen(
                         }
                     }
                 } else {
-                    Column {
+                    // Board-02: one mono bottom sheet hosting the booking surface. The
+                    // greeting has no rider name behind it (no profile endpoint is
+                    // consumed yet) so it stays honest - no invented persona.
+                    MonoSheet {
+                        Text(
+                            stringResource(R.string.home_greeting),
+                            style = MonoBody,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(stringResource(R.string.home_where_to), style = MonoTitle)
+                        Row(
+                            modifier = Modifier.padding(top = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StatusChip(
+                                text = stringResource(R.string.mesh_ride_beacons, meshBeacons.size),
+                                leading = MonoIcons.Shield,
+                                modifier = Modifier.semantics { testTag = "home_beacon_count" },
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
                         // P8-4: the rider's other active trips (empty list renders nothing).
                         ActiveTripsCard(
                             state = booking,

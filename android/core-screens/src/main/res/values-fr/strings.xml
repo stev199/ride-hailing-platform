@@ -51,6 +51,16 @@
     <string name="earnings_trip_commission">Commission %1$s</string>
     <string name="earnings_no_commission">Sans commission</string>
     <string name="earnings_payout_note">Paiements v1 : les enregistrements sont en lecture seule ici - la file des paiements se trouve dans le centre d’administration (travail prestataire à venir).</string>
+
+    <!-- ux-overhaul board-01 mono login -->
+    <string name="auth_hero_title">Partout.\nMême hors ligne.</string>
+    <string name="auth_hero_subtitle">Réservez en quelques secondes, avec ou sans internet.</string>
+    <string name="auth_legal_note">En continuant, vous acceptez les Conditions et la Politique de confidentialité.</string>
+
+    <!-- ux-overhaul board-07 mono wallet -->
+    <string name="wallet_title">Portefeuille</string>
+    <string name="wallet_topup_title">Recharger</string>
+    <string name="earnings_title">Gains</string>
 </resources>
 
 

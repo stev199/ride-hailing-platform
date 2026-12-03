@@ -64,7 +64,12 @@ class MainActivity : ComponentActivity() {
                     mode = AppMode.DRIVER,
                     homeBody = {
                         DriverMapScreen(
-                            config = MapConfig(styleUrl = BuildConfig.MAP_STYLE_URL),
+                            // ux-overhaul: map display follows the persisted theme (mono
+                            // light/dark style variants); styleUrl stays the offline target.
+                            config = MapConfig(
+                                styleUrl = BuildConfig.MAP_STYLE_URL,
+                                darkMap = darkTheme,
+                            ),
                         )
                     },
                     settingsBody = {
