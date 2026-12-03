@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -88,7 +89,12 @@ class RiderLaunchInstrumentedTest {
             // this test may run SIGNED-IN: assert the offline-maps card - it renders
             // OUTSIDE the auth gate in BOTH states (signed-out login card / signed-in
             // session card).
+            // The pane scrolls (settings_pane_scroll) and the signed-out login card is
+            // tall (mono hero + auth_subtitle) - offline_download can be composed
+            // below the fold. Scroll it into view first; assertIsDisplayed without
+            // performScrollTo is the wrong API on a scrollable ancestor.
             composeRule.onNodeWithTag("offline_download", useUnmergedTree = true)
+                .performScrollTo()
                 .assertIsDisplayed()
         }
 
