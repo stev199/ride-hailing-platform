@@ -375,4 +375,6 @@
     <string name="mesh_ride_accept">Accept quote</string>
     <string name="mesh_ride_reset">Back to start</string>
     <string name="booking_now">Now</string>
+    <string name="home_saved_section">Saved</string>
+    <string name="home_visited_section">Visited · works offline</string>
 </resources>

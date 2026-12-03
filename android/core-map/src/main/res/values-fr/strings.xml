@@ -370,4 +370,6 @@
     <string name="mesh_ride_request">Demander via le réseau hors ligne</string>
     <string name="mesh_ride_reset">Revenir au début</string>
     <string name="booking_now">Maintenant</string>
+    <string name="home_saved_section">Favoris</string>
+    <string name="home_visited_section">Visités · fonctionne hors ligne</string>
 </resources>

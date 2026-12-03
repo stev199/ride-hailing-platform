@@ -46,9 +46,11 @@ fun RiderMapScreen(
     modifier: Modifier = Modifier,
 ) {
     val placesVm: PlacesViewModel = hiltViewModel()
+    val bucketsVm: PlacesCardViewModel = hiltViewModel()
     val bookingVm: BookingViewModel = hiltViewModel()
     val offlineVm: OfflineRideViewModel = hiltViewModel()
     val recents by placesVm.recentPlaces.collectAsState()
+    val buckets by bucketsVm.buckets.collectAsState()
     val query by placesVm.query.collectAsState()
     val results by placesVm.results.collectAsState()
     val booking by bookingVm.state.collectAsState()
@@ -120,6 +122,43 @@ fun RiderMapScreen(
                             },
                             testTag = "home_recent_${place.placeId}",
                         )
+                    }
+                }
+                // Board-03 sections under the quick chips: SAVED and VISITED · WORKS
+                // OFFLINE (real Room buckets; visited stays empty until completed rides
+                // and then renders nothing — honest zero-state, no invented places).
+                Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+                    if (buckets.saved.isNotEmpty()) {
+                        com.ridehailing.core.ui.SectionLabel(stringResource(R.string.home_saved_section))
+                        buckets.saved.take(2).forEach { place ->
+                            ListRow(
+                                title = place.name,
+                                icon = MonoIcons.Pin,
+                                onClick = {
+                                    placesVm.onPlaceSelected(place)
+                                    bookingVm.onPlaceTapped(
+                                        BookingPlace(place.name, place.lat, place.lng),
+                                    )
+                                },
+                                testTag = "home_saved_${place.placeId}",
+                            )
+                        }
+                    }
+                    if (buckets.visited.isNotEmpty()) {
+                        com.ridehailing.core.ui.SectionLabel(stringResource(R.string.home_visited_section))
+                        buckets.visited.take(2).forEach { place ->
+                            ListRow(
+                                title = place.name,
+                                icon = MonoIcons.Clock,
+                                onClick = {
+                                    placesVm.onPlaceSelected(place)
+                                    bookingVm.onPlaceTapped(
+                                        BookingPlace(place.name, place.lat, place.lng),
+                                    )
+                                },
+                                testTag = "home_visited_${place.placeId}",
+                            )
+                        }
                     }
                 }
             }

@@ -370,4 +370,6 @@
     <string name="mesh_ride_request">اطلب عبر الشبكة دون اتصال</string>
     <string name="mesh_ride_reset">العودة إلى البداية</string>
     <string name="booking_now">الآن</string>
+    <string name="home_saved_section">المحفوظات</string>
+    <string name="home_visited_section">المزارات · تعمل دون اتصال</string>
 </resources>
