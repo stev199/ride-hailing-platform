@@ -1,0 +1,2 @@
+{"testId":"DriverLaunchInstrumentedTest#shellLaunches_withLocalizedDriverTitle","test":"shellLaunches_withLocalizedDriverTitle","app":"driver","shard":0,"step":"Driver shell carries the localized title (mono shell has no top bar)","at":"2026-12-03T19:59:40.727Z"}
+{"testId":"DriverLaunchInstrumentedTest#shellLaunches_withLocalizedDriverTitle","test":"shellLaunches_withLocalizedDriverTitle","app":"driver","shard":0,"event":"test-end","status":"passed","at":"2026-12-03T19:59:40.736Z"}

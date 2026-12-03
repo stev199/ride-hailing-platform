@@ -1,0 +1,9 @@
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Precondition: backend compose stack reachable","at":"2026-12-03T19:54:58.056Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Seed local places + register rider","at":"2026-12-03T19:54:58.788Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Login via the settings card","at":"2026-12-03T19:55:11.984Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Back to the map, assign pickup from search","at":"2026-12-03T19:55:18.953Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Assign dropoff from search","at":"2026-12-03T19:55:20.383Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Estimate arrives with ride-type chips + permanent disclaimer","at":"2026-12-03T19:55:21.935Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Book -> trip screen with the server-signed quote","at":"2026-12-03T19:55:23.824Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"step":"Cancel -> CANCELLED","at":"2026-12-03T19:55:25.010Z"}
+{"testId":"BookingInstrumentedTest#bookingFlowEndToEnd","test":"bookingFlowEndToEnd","app":"rider","shard":0,"event":"test-end","status":"passed","at":"2026-12-03T19:55:25.015Z"}

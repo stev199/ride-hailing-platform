@@ -1,0 +1,3 @@
+{"testId":"RiderLaunchInstrumentedTest#navigationSwitchesToSettings_andBack","test":"navigationSwitchesToSettings_andBack","app":"rider","shard":0,"step":"Switch to the Settings tab - session screen (P2-4)","at":"2026-12-03T20:01:24.110Z"}
+{"testId":"RiderLaunchInstrumentedTest#navigationSwitchesToSettings_andBack","test":"navigationSwitchesToSettings_andBack","app":"rider","shard":0,"step":"Return to the Home tab - rider map screen","at":"2026-12-03T20:01:24.665Z"}
+{"testId":"RiderLaunchInstrumentedTest#navigationSwitchesToSettings_andBack","test":"navigationSwitchesToSettings_andBack","app":"rider","shard":0,"event":"test-end","status":"passed","at":"2026-12-03T20:01:24.674Z"}

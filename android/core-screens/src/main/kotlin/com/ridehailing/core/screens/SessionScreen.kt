@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -190,6 +191,9 @@ private fun SurfaceHero() {
                 MaterialTheme.colorScheme.primary,
                 RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp),
             )
+            // The block itself bleeds to the top edge (board-01); the CONTENT clears
+            // the status bar (CI screenshot: headline clipped behind the clock).
+            .statusBarsPadding()
             .padding(horizontal = 20.dp, vertical = 28.dp),
     ) {
         Column {

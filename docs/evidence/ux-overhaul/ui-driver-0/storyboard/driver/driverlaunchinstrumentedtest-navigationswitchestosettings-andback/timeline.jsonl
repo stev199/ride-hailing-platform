@@ -1,0 +1,3 @@
+{"testId":"DriverLaunchInstrumentedTest#navigationSwitchesToSettings_andBack","test":"navigationSwitchesToSettings_andBack","app":"driver","shard":0,"step":"Switch to the Settings tab - session screen (P2-4)","at":"2026-12-03T19:59:38.858Z"}
+{"testId":"DriverLaunchInstrumentedTest#navigationSwitchesToSettings_andBack","test":"navigationSwitchesToSettings_andBack","app":"driver","shard":0,"step":"Return to the Home tab - driver map screen","at":"2026-12-03T19:59:39.375Z"}
+{"testId":"DriverLaunchInstrumentedTest#navigationSwitchesToSettings_andBack","test":"navigationSwitchesToSettings_andBack","app":"driver","shard":0,"event":"test-end","status":"passed","at":"2026-12-03T19:59:39.381Z"}

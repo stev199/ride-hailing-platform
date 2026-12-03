@@ -1,0 +1,2 @@
+{"testId":"RiderLaunchInstrumentedTest#shellLaunches_withLocalizedRiderTitle","test":"shellLaunches_withLocalizedRiderTitle","app":"rider","shard":0,"step":"Rider shell carries the localized title (mono shell has no top bar)","at":"2026-12-03T20:01:25.824Z"}
+{"testId":"RiderLaunchInstrumentedTest#shellLaunches_withLocalizedRiderTitle","test":"shellLaunches_withLocalizedRiderTitle","app":"rider","shard":0,"event":"test-end","status":"passed","at":"2026-12-03T20:01:25.835Z"}

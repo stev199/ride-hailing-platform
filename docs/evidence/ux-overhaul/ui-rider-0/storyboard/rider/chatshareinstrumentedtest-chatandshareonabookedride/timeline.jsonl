@@ -1,0 +1,10 @@
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Precondition: backend compose stack reachable","at":"2026-12-03T20:00:08.844Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Seed local places + register rider","at":"2026-12-03T20:00:09.159Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Login via the settings card","at":"2026-12-03T20:00:12.315Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Book Harbor -> Airport","at":"2026-12-03T20:00:22.821Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Honest negative: NO pickup PIN before a driver accept","at":"2026-12-03T20:00:23.843Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Driver actor accepts the ride - chat becomes true 'with the driver'","at":"2026-12-03T20:00:24.811Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Chat opens, rider sends a message, it renders","at":"2026-12-03T20:00:42.266Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Share mints the public PII-free link","at":"2026-12-03T20:00:51.033Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"step":"Cleanup: sign out so sibling classes start from a clean state","at":"2026-12-03T20:00:52.164Z"}
+{"testId":"ChatShareInstrumentedTest#chatAndShareOnABookedRide","test":"chatAndShareOnABookedRide","app":"rider","shard":0,"event":"test-end","status":"passed","at":"2026-12-03T20:00:52.166Z"}
