@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.ridehailing.core.data.prefs.ThemeStore
 import com.ridehailing.core.ui.MonoBody
+import com.ridehailing.core.ui.MonoCaption
 import com.ridehailing.core.ui.MonoBodyStrong
 import com.ridehailing.core.ui.MonoButton
 import com.ridehailing.core.ui.MonoCard
@@ -97,6 +98,15 @@ private fun LoginCard(vm: SessionViewModel, modifier: Modifier = Modifier) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Restored for the mono restyle: the honest "errors are shown exactly as the
+        // server reports them" line - the driver nav test (and P2-4 contract) waits
+        // for this exact string on the login card.
+        Text(
+            text = stringResource(R.string.auth_subtitle),
+            style = MonoCaption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { testTag = "auth_subtitle" },
+        )
         MonoInput(
             value = identifier,
             onValueChange = { identifier = it },

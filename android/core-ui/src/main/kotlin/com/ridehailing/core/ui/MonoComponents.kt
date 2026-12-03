@@ -192,10 +192,6 @@ fun SearchPill(
         modifier = modifier
             .heightIn(min = 52.dp)
             .then(if (onClick != null && readOnly) Modifier.clickable { onClick() } else Modifier)
-            // mergeDescendants: the tag node must carry the inner field's EditableText +
-            // RequestFocus semantics or performTextInput on this tag fails
-            // ("Failed to perform text input" - CI round 4, run 47117592757).
-            .then(if (testTag != null) Modifier.semantics(mergeDescendants = true) { this.testTag = testTag } else Modifier),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -211,7 +207,12 @@ fun SearchPill(
                 singleLine = true,
                 textStyle = MonoBody.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary)),
-                modifier = Modifier.weight(1f),
+                // Tag ON the field node itself: merging boundaries do not absorb each
+                // other, so a wrapper-level tag can never expose RequestFocus to the
+                // test (run 47122583005 round-5 lesson).
+                modifier = Modifier.weight(1f).then(
+                    if (testTag != null) Modifier.semantics { this.testTag = testTag } else Modifier,
+                ),
                 decorationBox = { inner ->
                     Box {
                         if (query.isEmpty()) {
