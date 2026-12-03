@@ -377,4 +377,10 @@
     <string name="booking_now">Now</string>
     <string name="home_saved_section">Saved</string>
     <string name="home_visited_section">Visited · works offline</string>
+
+    <!-- ux-overhaul board-12 driver request card -->
+    <string name="driver_new_request">New request</string>
+    <string name="driver_offer_valid">valid %1$d min</string>
+    <string name="driver_offer_dropoff">Drop-off · %1$s</string>
+    <string name="driver_duty_toggle_title">Go online</string>
 </resources>

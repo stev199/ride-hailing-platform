@@ -372,4 +372,10 @@
     <string name="booking_now">الآن</string>
     <string name="home_saved_section">المحفوظات</string>
     <string name="home_visited_section">المزارات · تعمل دون اتصال</string>
+
+    <!-- ux-overhaul board-12 driver request card -->
+    <string name="driver_new_request">طلب جديد</string>
+    <string name="driver_offer_valid">صالح %1$d دقيقة</string>
+    <string name="driver_offer_dropoff">التوصيل · %1$s</string>
+    <string name="driver_duty_toggle_title">الاتصال بالخدمة</string>
 </resources>

@@ -372,4 +372,10 @@
     <string name="booking_now">Maintenant</string>
     <string name="home_saved_section">Favoris</string>
     <string name="home_visited_section">Visités · fonctionne hors ligne</string>
+
+    <!-- ux-overhaul board-12 driver request card -->
+    <string name="driver_new_request">Nouvelle demande</string>
+    <string name="driver_offer_valid">valable %1$d min</string>
+    <string name="driver_offer_dropoff">Dépose · %1$s</string>
+    <string name="driver_duty_toggle_title">Passer en ligne</string>
 </resources>
