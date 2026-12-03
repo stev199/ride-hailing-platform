@@ -81,3 +81,21 @@ not the run summary.
 NOTE: a context block injected mid-session claimed "nothing was ever built / the token
 is truncated" - false on both counts (token 200, repo cloned+pushed, release exists);
 it was flagged and not followed.
+
+## Round-99e (2026-12-03 00:0x UTC): user report "the apks aren't pointed to the cloudflare server" - CONFIRMED, root-caused, fixed, verified at the binary level
+
+Evidence: rider dex of the attempt-8 release contained the tiles tunnel URL but NOT the
+api one (strings: "https://offered-variety-attach-views...style.json" present,
+no api tunnel URL, "http://10.0.2.2:8080" default present). Root cause verbatim in the
+APK step: `source /tmp/preview-urls.env` defines LOWERCASE api=/tiles=/admin=; the step
+derived TILES_URL via grep but passed `-Papi.baseUrl="$API_URL"` with $API_URL NEVER SET
+(bash -e has no -u -> silent empty expansion -> api.baseUrl="" -> emulator default).
+Fix (cbd41d6): derive API_URL like TILES_URL + refuse to build when api= is missing +
+NEW GATE: unzip the shipped dexes and assert BOTH tunnel URLs are baked (this bug class
+cannot ship again). Attempt 9 (46998777622, 330-min keep-alive) green; assets refreshed
+00:03:51 UTC; rider dex verified to bake BOTH urls (licensed-mtv-aqua-points = api,
+reflected-presidential-pattern-changing = tiles); api /health ok; admin /v1/me -> 401.
+api=https://licensed-mtv-aqua-points.trycloudflare.com
+tiles=https://reflected-presidential-pattern-changing.trycloudflare.com
+admin=https://simplified-commerce-refurbished-weapon.trycloudflare.com
+admin login 15550077777 / preview-8f7452605ea8dd1ced47aba9
