@@ -374,4 +374,5 @@
     <string name="mesh_ride_request">Request over offline network</string>
     <string name="mesh_ride_accept">Accept quote</string>
     <string name="mesh_ride_reset">Back to start</string>
+    <string name="booking_now">Now</string>
 </resources>

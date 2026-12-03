@@ -369,4 +369,5 @@
     <string name="mesh_ride_no_config">لا توجد أسعار مخزنة - افتح التطبيق مرة واحدة أثناء الاتصال لتخزينها، بعدها تعمل التقديرات دون اتصال.</string>
     <string name="mesh_ride_request">اطلب عبر الشبكة دون اتصال</string>
     <string name="mesh_ride_reset">العودة إلى البداية</string>
+    <string name="booking_now">الآن</string>
 </resources>

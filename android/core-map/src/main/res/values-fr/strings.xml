@@ -369,4 +369,5 @@
     <string name="mesh_ride_no_config">Pas de tarifs en cache - ouvrez l\'app une fois en ligne pour les mettre en cache, ensuite les estimations marchent hors ligne.</string>
     <string name="mesh_ride_request">Demander via le réseau hors ligne</string>
     <string name="mesh_ride_reset">Revenir au début</string>
+    <string name="booking_now">Maintenant</string>
 </resources>
