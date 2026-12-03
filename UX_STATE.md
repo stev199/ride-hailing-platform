@@ -50,3 +50,23 @@ absent-features list). Token contract: board-13 ("Mono UI kit").
 2. Pull CI storyboard screenshots (artifacts ui-rider-0/ui-driver-0 + Pages gallery) -> view -> docs/evidence/ux-overhaul/ (before images: fetch the old gallery from https://stev199.github.io/ride-hailing-platform/latest/).
 3. Phase 3 remaining screens, one commit each: BookingCard+TripCard board-05/11 restyle (ride-type cards w/ car icon + Now/Schedule toggle + price block + PIN + status timeline; careful: 1100 lines, tags intact), search full-screen (board-03), driver duty/requests board-12 (countdown from quote.validUntil), account rows board-08, offline maps board-09, offline network board-10, chat/SOS/rating/report/scheduled/active-trips mono passes, HistoryCard -> Activity tab styling.
 4. Phase 4: per-flow instrumented tests (storyboard.step), screenshot matrix (light/dark/ar/font1.3), update FEATURE_COVERAGE wired=yes, open PR with gallery.
+
+## ROUND 2 RESULT (session 2, cut off mid-CI)
+- Pushed through 7a73b47. CI on 7a73b47 (run id 47117592757): android-build/lint/security GREEN;
+  emulator jobs still RED at cutoff.
+- FIXED on the way: (1) tests tapping old tab labels -> re-pointed to core_nav_account /
+  core_nav_ride / core_nav_drive (a6a04cc); (2) SessionScreen inner verticalScroll crashed
+  inside the shell's settings pane (infinite constraints) -> removed (7a73b47).
+- REMAINING RED SIGNATURE (next session starts here): BookingInstrumentedTest.searchAndTap
+  (BookingInstrumentedTest.kt:139) -> "AssertionError: Failed to perform text input" — the
+  mono SearchPill (core-ui MonoComponents.kt) wraps foundation BasicTextField inside a
+  Surface+Row with clickable/readOnly paths; performTextInput can't reach the field. Likely
+  fix: in SearchPill give the inner BasicTextField its own testTag passthrough (new param,
+  e.g. innerTag) and have tests target it, or drop the readOnly wrapper path. Check the
+  same pattern in MeshConsent/others (same error in e2e-driver-flow/e2e-mesh-gate5/
+  e2e-offline-maps + android-ui shards). NOT a backend issue; android-build green.
+- Everything else (coverage wired=yes refresh, evidence README, driver wallet tab) already
+  committed. Screenshots still pending first green emulator run; before-images by commit
+  f7e61b4 (Pages gallery had none).
+- Toolchain repair script: scripts/recover_toolchain.sh (idempotent-ish); init mirror
+  tools/gradle-init-mirror.gradle (mavenLocal first). Build cmd in ROUND 1 note.
