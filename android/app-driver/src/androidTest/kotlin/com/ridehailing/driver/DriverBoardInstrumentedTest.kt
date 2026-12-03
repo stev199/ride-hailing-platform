@@ -276,11 +276,11 @@ class DriverBoardInstrumentedTest {
         }
 
         storyboard.step("Driver login via the settings card") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             loginViaUi(driverPhone, password)
             // Back to the map - the duty card (offline) must show.
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_home))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_drive))
                 .performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("duty_toggle", useUnmergedTree = true).assertIsDisplayed()

@@ -284,7 +284,7 @@ class SafetyInstrumentedTest {
 
         storyboard.step("Login via the settings card") {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             ensureSignedOut()
@@ -356,7 +356,7 @@ class SafetyInstrumentedTest {
         }
 
         storyboard.step("Book Harbor -> Airport") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_home))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_ride))
                 .performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("map_search").performTextReplacement("Harbor")

@@ -174,7 +174,7 @@ class BookingInstrumentedTest {
 
         storyboard.step("Login via the settings card") {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             // Round-15g4: set the fields via SetText semantics - performTextInput
@@ -285,7 +285,7 @@ class BookingInstrumentedTest {
         }
 
         storyboard.step("Back to the map, assign pickup from search") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_home))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_ride))
                 .performClick()
             composeRule.waitForIdle()
             searchAndTap("Harbor", "e2e-harbor")

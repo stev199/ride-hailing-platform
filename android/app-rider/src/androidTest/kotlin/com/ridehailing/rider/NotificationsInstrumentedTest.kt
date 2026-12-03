@@ -284,7 +284,7 @@ class NotificationsInstrumentedTest {
 
         storyboard.step("Rider login via the settings card") {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             ensureSignedOut()
@@ -307,7 +307,7 @@ class NotificationsInstrumentedTest {
         }
 
         storyboard.step("Rider books Harbor -> Airport via the UI") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_home))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_ride))
                 .performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("map_search").performTextReplacement("Harbor")
@@ -348,7 +348,7 @@ class NotificationsInstrumentedTest {
         }
 
         storyboard.step("Inbox: the accepted notification renders after reload") {
-            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(composeRule.activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             // The settings pane has NO scrollable ancestor (run 46491544699: performScrollTo

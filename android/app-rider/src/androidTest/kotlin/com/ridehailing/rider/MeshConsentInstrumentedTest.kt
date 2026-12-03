@@ -69,7 +69,7 @@ class MeshConsentInstrumentedTest {
         val activity = composeRule.activity
         var there = false
         for (attempt in 1..3) {
-            composeRule.onNodeWithText(activity.getString(R.string.core_nav_settings))
+            composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
                 .performClick()
             composeRule.waitForIdle()
             there = composeRule.onAllNodesWithTag("mesh_toggle_rider_use")
