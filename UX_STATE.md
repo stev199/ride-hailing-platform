@@ -36,3 +36,17 @@ absent-features list). Token contract: board-13 ("Mono UI kit").
 - Emulator: API-34 google_apis x86_64 needed for screenshots (download emulator + system image if
   missing). JAVA: tools/jdk17. Gradle: tools/dl/gradle-8.10.2 (wrapper OK). Backend for UI tests:
   `make up-test` (compose) — screenshots can run without backend except flow tests.
+
+## ROUND 1 RESULT (this session)
+- Local builds green: :core-ui :core-map :core-screens :mesh-android :app-rider :app-driver assembleDebug + all module unit tests (build14.log GRADLE-EXIT:0).
+- Branch ux-overhaul pushed: commit 222d825 (phase-1 inventory + boards) + b7a4f57 (phase-2/3 batch: design system, map style, nav shell, rider home, login, wallet, driver earnings).
+- Local emulator IMPOSSIBLE in this sandbox (disk 100% full even after freeing; no KVM) -> screenshots come from CI emulators (ci.yml android-ui jobs + nightly screenshot cells) and land in the run artifacts + GitHub Pages gallery.
+- ENV FIXES that a resumed session must redo if recycled: android.jar + build-tools reinstalled via sdkmanager; gradle-home reset once; mesh-core published to mavenLocal (needed by :mesh-android); local.properties has sdk.dir; init mirror at /home/z/my-project/tools/gradle-init-mirror.gradle now includes mavenLocal(); gradle binary re-seeded from tools/dl (zip deleted after unzip - re-download if needed).
+- Build command: cd android && JAVA_HOME=../tools/jdk17 ANDROID_HOME=../tools/android-sdk GRADLE_USER_HOME=/home/z/my-project/tools/gradle-home ../gradle-8.10.2/bin/gradle -I /home/z/my-project/tools/gradle-init-mirror.gradle <tasks>.
+- Push with: source /home/z/my-project/tools/env.sh; git push https://x-access-token:$GH_TOKEN@github.com/stev199/ride-hailing-platform.git ux-overhaul
+
+## NEXT STEPS (in order)
+1. Watch CI on ux-overhaul (ci.yml 16 jobs; android-build + android-ui rider/driver are the gates for this branch). Fix red runs FIRST if any.
+2. Pull CI storyboard screenshots (artifacts ui-rider-0/ui-driver-0 + Pages gallery) -> view -> docs/evidence/ux-overhaul/ (before images: fetch the old gallery from https://stev199.github.io/ride-hailing-platform/latest/).
+3. Phase 3 remaining screens, one commit each: BookingCard+TripCard board-05/11 restyle (ride-type cards w/ car icon + Now/Schedule toggle + price block + PIN + status timeline; careful: 1100 lines, tags intact), search full-screen (board-03), driver duty/requests board-12 (countdown from quote.validUntil), account rows board-08, offline maps board-09, offline network board-10, chat/SOS/rating/report/scheduled/active-trips mono passes, HistoryCard -> Activity tab styling.
+4. Phase 4: per-flow instrumented tests (storyboard.step), screenshot matrix (light/dark/ar/font1.3), update FEATURE_COVERAGE wired=yes, open PR with gallery.
