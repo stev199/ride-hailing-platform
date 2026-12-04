@@ -109,55 +109,47 @@ jobs:
 
       - name: Three quick tunnels (backend / tiles / admin)
         run: |
+          # Cloudflare RATE-LIMITS anonymous quick-tunnel provisioning (run
+          # 47363985796: 429 after repeated re-mints). Strategy: start all three,
+          # grab each URL with a generous wait, and only RETRY THE EMPTY ONES after
+          # a real backoff - never tear down + re-mint healthy tunnels (that burns
+          # provisioning quota and can 429 the whole set).
           start_tunnel() { # $1 = local port, $2 = log file
             nohup /tmp/cloudflared tunnel --no-autoupdate --url "http://localhost:$1" \
               > "$2" 2>&1 &
           }
-          grab_url() { # $1 = log file
+          grab_url() { # $1 = log file - up to ~100 s (429 responses also appear in the log)
             URL=""
-            for _ in $(seq 1 45); do
+            for _ in $(seq 1 50); do
               URL=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$1" | head -n1 || true)
               [ -n "$URL" ] && break
               sleep 2
             done
             echo "$URL"
           }
-          tunnel_with_retry() { # $1 = port, $2 = logfile, $3 = env name
-            start_tunnel "$1" "$2"
-            URL=$(grab_url "$2")
-            if [ -z "$URL" ]; then
-              echo "::warning::tunnel for :$1 produced no URL - retrying with --protocol http2"
-              pkill -f "cloudflared tunnel" || true
-              sleep 2
-              start_tunnel "$1" --protocol http2 "$2" || true
-              # restart ALL tunnels with http2 (pkill above killed the first ones)
-              URL=""
-            fi
-            echo "$3=$URL" >> "$GITHUB_ENV"
+          # attempt: (port, logfile) -> URL; on failure sleeps 90 s (backoff for 429)
+          mint() { # $1 = port, $2 = logfile
+            for ATTEMPT in 1 2 3; do
+              start_tunnel "$1" "$2"
+              URL=$(grab_url "$2")
+              [ -n "$URL" ] && { echo "$URL"; return 0; }
+              echo "::warning::tunnel for :$1 attempt $ATTEMPT produced no URL - backing off 90 s" >&2
+              tail -3 "$2" >&2 || true
+              pkill -f "localhost:$1" || true
+              sleep 90
+            done
+            echo ""; return 0
           }
-          # First pass: start all three, then check each; if ANY came back empty,
-          # tear everything down and redo all three with --protocol http2 (one
-          # restart keeps the three tunnels consistent - they are minted as a set).
           start_tunnel 8080 /tmp/cf-backend.log
           start_tunnel 8081 /tmp/cf-tiles.log
           start_tunnel 8090 /tmp/cf-admin.log
           B=$(grab_url /tmp/cf-backend.log)
           T=$(grab_url /tmp/cf-tiles.log)
           A=$(grab_url /tmp/cf-admin.log)
-          if [ -z "$B" ] || [ -z "$T" ] || [ -z "$A" ]; then
-            echo "::warning::one or more tunnels empty - full retry with --protocol http2"
-            echo "--- cf-backend.log ---"; tail -5 /tmp/cf-backend.log || true
-            echo "--- cf-tiles.log ---";   tail -5 /tmp/cf-tiles.log || true
-            echo "--- cf-admin.log ---";   tail -5 /tmp/cf-admin.log || true
-            pkill -f "cloudflared tunnel" || true
-            sleep 3
-            start_tunnel 8080 --protocol http2 /tmp/cf-backend.log
-            start_tunnel 8081 --protocol http2 /tmp/cf-tiles.log
-            start_tunnel 8090 --protocol http2 /tmp/cf-admin.log
-            B=$(grab_url /tmp/cf-backend.log)
-            T=$(grab_url /tmp/cf-tiles.log)
-            A=$(grab_url /tmp/cf-admin.log)
-          fi
+          # re-mint ONLY the stragglers (healthy tunnels keep running)
+          if [ -z "$B" ]; then B=$(mint 8080 /tmp/cf-backend.log); fi
+          if [ -z "$T" ]; then T=$(mint 8081 /tmp/cf-tiles.log); fi
+          if [ -z "$A" ]; then A=$(mint 8090 /tmp/cf-admin.log); fi
           echo "BACKEND_TUNNEL_URL=$B" >> "$GITHUB_ENV"
           echo "TILES_TUNNEL_URL=$T" >> "$GITHUB_ENV"
           echo "ADMIN_TUNNEL_URL=$A" >> "$GITHUB_ENV"
