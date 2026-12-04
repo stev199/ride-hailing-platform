@@ -357,33 +357,42 @@ class NotificationsInstrumentedTest {
             // action directly: no hit-testing, no scroll needed.
             composeRule.onNodeWithTag("notif_reload", useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.OnClick)
+            // Pair title_i/body_i by the INDEX IN THE TAG within a SINGLE semantic
+            // scan (T16, run 47249009175): the old code fetched titles and bodies in
+            // TWO separate passes - between them the inbox list can recompose and the
+            // positional pairing latched a title of one row onto the body of another
+            // ("notification body must carry the ride id, got 'Ride <other-id>'").
+            // The contract stays precise: the row whose title says accepted AND whose
+            // body carries THIS ride's id must render after reload.
             val deadline = System.currentTimeMillis() + 15_000
-            var title: String? = null
-            var body: String? = null
-            while (System.currentTimeMillis() < deadline && title == null) {
-                val titles = nodesWithTagPrefix("notif_row_title_")
-                    .map { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") ?: "" }
-                val bodies = nodesWithTagPrefix("notif_row_body_")
-                    .map { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") ?: "" }
-                // The card emits title_i/body_i per row in order - pair by position.
-                for ((idx, t) in titles.withIndex()) {
-                    if (t.contains("accepted")) {
-                        title = t
-                        body = bodies.getOrNull(idx)
+            var matchedBody: String? = null
+            var rowsDump = "no rows composed yet"
+            while (System.currentTimeMillis() < deadline && matchedBody == null) {
+                val entries = mutableMapOf<Int, Pair<String, String>>() // row idx -> (title, body)
+                for (n in nodesWithTagPrefix("notif_row_")) {
+                    val tag = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) ?: continue
+                    val m = Regex("notif_row_(title|body)_(\\d+)").find(tag) ?: continue
+                    val text = n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") ?: ""
+                    val idx = m.groupValues[2].toInt()
+                    val prev = entries.getOrDefault(idx, "" to "")
+                    entries[idx] = if (m.groupValues[1] == "title") text to prev.second else prev.first to text
+                }
+                if (entries.isNotEmpty()) {
+                    rowsDump = entries.entries.sortedBy { it.key }
+                        .joinToString(" | ") { (i, tb) -> "#$i title='${tb.first}' body='${tb.second}'" }
+                }
+                for ((_, tb) in entries) {
+                    if (tb.first.contains("accepted") && tb.second.contains(acceptedRideId)) {
+                        matchedBody = tb.second
                         break
                     }
                 }
-                if (title == null) Thread.sleep(500)
+                if (matchedBody == null) Thread.sleep(500)
             }
             assertTrue(
-                "no 'accepted' notification in the rider inbox after reload (ride=$acceptedRideId, " +
-                    "bannerSeen=$bannerSeen, firstBody=$body)",
-                title != null,
-            )
-            val rowBody = body ?: ""
-            assertTrue(
-                "notification body must carry the ride id, got '$rowBody' (bannerSeen=$bannerSeen)",
-                rowBody.contains("Ride") && rowBody.contains(acceptedRideId),
+                "no inbox row pairs title 'accepted' with body carrying ride $acceptedRideId after reload " +
+                    "(bannerSeen=$bannerSeen, rows=[$rowsDump])",
+                matchedBody != null,
             )
         }
 

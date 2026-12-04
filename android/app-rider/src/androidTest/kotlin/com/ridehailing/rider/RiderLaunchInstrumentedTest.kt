@@ -126,7 +126,14 @@ class RiderLaunchInstrumentedTest {
                     val dl = System.currentTimeMillis() + 5_000
                     while (System.currentTimeMillis() < dl) {
                         try {
+                            // T17 (run 47249009175): the booking card has an INTERNAL
+                            // verticalScroll (round-6 fix) - with recents populated by a
+                            // sibling class's booking, the pickup row can be composed but
+                            // scrolled out of the CARD viewport. performScrollTo first
+                            // (same class as the T8 offline_download fix); fall back to a
+                            // plain display poll when no scrollable ancestor exists.
                             composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
+                                .performScrollTo()
                                 .assertIsDisplayed()
                             displayed = true
                             break
@@ -137,8 +144,20 @@ class RiderLaunchInstrumentedTest {
                     if (displayed) break
                 }
                 if (!displayed) {
-                    composeRule.onNodeWithTag("booking_pickup", useUnmergedTree = true)
-                        .assertIsDisplayed()
+                    // Round-15i pattern: the failure message carries the on-screen tag
+                    // map so a composed-but-invisible node is diagnosable from the log.
+                    val tags = composeRule.onAllNodes(
+                        androidx.compose.ui.test.SemanticsMatcher("any-node") { true },
+                        useUnmergedTree = true,
+                    ).fetchSemanticsNodes().mapNotNull { n ->
+                        val t = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+                            ?: return@mapNotNull null
+                        "$t=${n.boundsInRoot}"
+                    }
+                    org.junit.Assert.fail(
+                        "booking_pickup not displayed after 3 full switch cycles; on-screen tags: " +
+                            tags.joinToString()
+                    )
                 }
             }
         }
