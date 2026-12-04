@@ -217,11 +217,11 @@ run_direct() {
   if [ "$module" = "app-rider" ]; then
     pkg=com.ridehailing.rider; testpkg=com.ridehailing.rider.test; app=rider
     local apk="android/app-rider/build/outputs/apk/debug/app-rider-debug.apk"
-    local tapk="android/app-rider/build/outputs/androidTest/debug/app-rider-debug-androidTest.apk"
+    local tapk="android/app-rider/build/outputs/apk/androidTest/debug/app-rider-debug-androidTest.apk"
   else
     pkg=com.ridehailing.driver; testpkg=com.ridehailing.driver.test; app=driver
     local apk="android/app-driver/build/outputs/apk/debug/app-driver-debug.apk"
-    local tapk="android/app-driver/build/outputs/androidTest/debug/app-driver-debug-androidTest.apk"
+    local tapk="android/app-driver/build/outputs/apk/androidTest/debug/app-driver-debug-androidTest.apk"
   fi
   echo "== UI shard(direct) app=$app lane=$s/$n CLASS_LIST=${CLASS_LIST:-<all>} =="
   [ -f "$apk" ] || { echo "::error::$apk missing - android-build artifact not downloaded"; return 1; }
