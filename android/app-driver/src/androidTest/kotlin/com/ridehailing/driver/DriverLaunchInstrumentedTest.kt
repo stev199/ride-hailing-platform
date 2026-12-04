@@ -110,11 +110,12 @@ class DriverLaunchInstrumentedTest {
                 // Decisive diagnostics (runs 47441957253/47438039436): dump every
                 // visible text so the next round needs no guesswork.
                 val onScreen = composeRule.onAllNodes(
-                    androidx.compose.ui.semantics.SemanticsMatcher("any") { true },
+                    androidx.compose.ui.test.SemanticsMatcher("any-node") { true },
                 ).fetchSemanticsNodes()
                     .mapNotNull { node ->
-                        androidx.compose.ui.semantics.SemanticsProperties.Text.getOrNull(node)
-                            ?.joinToString(" ") { it.text }
+                        node.config.getOrNull(
+                            androidx.compose.ui.semantics.SemanticsProperties.Text,
+                        )?.joinToString(" ") { it.text }
                     }
                     .filter { it.isNotBlank() }
                     .distinct()
