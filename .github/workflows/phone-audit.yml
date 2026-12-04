@@ -85,10 +85,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -cores 2 -memory 3072 -camera-back none -camera-front none
           # ONE boot, all three suites sequentially (run-ui-tests.sh `all` in DIRECT_UI
-          # mode: prebuilt APKs, no gradle inside the session).
-          script: |
-            export DIRECT_UI=1
-            ./scripts/run-ui-tests.sh all 0 1
+          # mode: prebuilt APKs, no gradle inside the session). The env var rides the
+          # SAME command line: the runner executes script lines via separate shells,
+          # so a separate `export` line would not reach the script (run 47407911443).
+          script: DIRECT_UI=1 ./scripts/run-ui-tests.sh all 0 1
       - name: Logcat crash scan
         if: always()
         run: |
