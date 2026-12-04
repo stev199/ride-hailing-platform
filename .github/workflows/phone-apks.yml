@@ -1,0 +1,99 @@
+name: Phone APKs
+
+# TURBO/phone-demo: build DEBUG APKs (rider + driver) with the PUBLIC tunnel URLs
+# baked into BuildConfig (api.baseUrl -> API_BASE_URL, map.styleUrl -> MAP_STYLE_URL),
+# then publish them as PUBLIC release assets on the `phone-test` tag so they can be
+# downloaded straight onto a smartphone.
+#
+# Pair with public-backend.yml: dispatch that first, pass its backend/tiles URLs here.
+# When the backend is re-dispatched, the tunnel hostnames change -> rebuild the APKs
+# against the new URLs (old APKs point at dead tunnels).
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_url:
+        description: 'Public backend tunnel URL (from public-backend.yml), e.g. https://xxx.trycloudflare.com'
+        required: true
+      tiles_url:
+        description: 'Public tiles tunnel URL (from public-backend.yml), e.g. https://yyy.trycloudflare.com'
+        required: true
+      ref:
+        description: 'Branch/tag to build'
+        default: 'main'
+        required: false
+
+permissions:
+  contents: write # the public phone-test release with the APK assets
+
+concurrency:
+  group: phone-apks
+  cancel-in-progress: true # a new build replaces the previous release assets
+
+jobs:
+  apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build rider + driver debug APKs with the tunnel URLs baked in
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :app-rider:assembleDebug :app-driver:assembleDebug \
+            -Papi.baseUrl='${{ inputs.backend_url }}' \
+            -Pmap.styleUrl='${{ inputs.tiles_url }}/styles/basic-preview/style.json' \
+            --no-daemon --stacktrace
+
+      - name: Collect APKs + verify the URLs are inside the dex
+        run: |
+          mkdir -p dist
+          RIDER_APK=$(find android/app-rider/build/outputs/apk -name '*.apk' ! -path '*androidTest*' | head -1)
+          DRIVER_APK=$(find android/app-driver/build/outputs/apk -name '*.apk' ! -path '*androidTest*' | head -1)
+          [ -n "$RIDER_APK" ] && [ -n "$DRIVER_APK" ] || { echo "::error::no APKs produced"; exit 1; }
+          cp "$RIDER_APK" dist/rider-phone-debug.apk
+          cp "$DRIVER_APK" dist/driver-phone-debug.apk
+          ls -la dist
+          # both dex strings must contain the baked URLs (plain string constants)
+          for f in dist/*.apk; do
+            unzip -p "$f" 'classes*.dex' > /tmp/all.dex 2>/dev/null || cat <(unzip -o "$f" 'classes*.dex' -d /tmp/dx >/dev/null; cat /tmp/dx/classes*.dex) > /tmp/all.dex
+            grep -qF '${{ inputs.backend_url }}' /tmp/all.dex || { echo "::error::$f does not contain the backend URL"; exit 1; }
+            grep -qF '${{ inputs.tiles_url }}' /tmp/all.dex || { echo "::error::$f does not contain the tiles URL"; exit 1; }
+            echo "$f: URLs verified in dex"
+          done
+
+      - name: Publish the public phone-test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete phone-test --yes --cleanup-tag 2>/dev/null || true
+          gh release create phone-test \
+            --title "Phone test build (run ${{ github.run_id }})" \
+            --notes "Debug APKs pointing at the public demo backend:
+          - backend: ${{ inputs.backend_url }}
+          - map tiles: ${{ inputs.tiles_url }}
+          Demo logins (also in the public-backend run summary):
+          - rider: +37770000002 / driver-e2e-pass-42
+          - driver: +37770000001 / driver-e2e-pass-42
+          Install: download the APK on the phone and allow unknown sources. Valid while the public-backend run is alive." \
+            dist/rider-phone-debug.apk dist/driver-phone-debug.apk
+
+      - name: Job summary
+        run: |
+          {
+            echo "## Phone APKs (run ${{ github.run_id }})"
+            echo ""
+            echo "- backend: ${{ inputs.backend_url }}"
+            echo "- tiles: ${{ inputs.tiles_url }}"
+            echo "- release: https://github.com/${{ github.repository }}/releases/tag/phone-test"
+            echo "- rider APK: [rider-phone-debug.apk](https://github.com/${{ github.repository }}/releases/download/phone-test/rider-phone-debug.apk)"
+            echo "- driver APK: [driver-phone-debug.apk](https://github.com/${{ github.repository }}/releases/download/phone-test/driver-phone-debug.apk)"
+          } >> "$GITHUB_STEP_SUMMARY"
