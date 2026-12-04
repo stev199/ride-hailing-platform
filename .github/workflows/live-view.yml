@@ -98,22 +98,6 @@ jobs:
           # "stuck at loading" shipped because page fetches were unauthenticated;
           # a viewer regression now fails the run instead of a dead page.
           node smoke.js
-      - name: Publish URL+token to a maintainer-only DRAFT release
-        if: ${{ always() && env.TUNNEL_URL != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # GITHUB_ENV-injected values are never echoed (no step env: block carries
-          # them), so this printf does not leak. Draft releases are invisible to
-          # anonymous users - the only durable out-of-band channel on a public repo.
-          printf 'tunnel=%s\ntoken=%s\nnote=viewer requires ?token=<token>; delete this draft when done\n' \
-            "$TUNNEL_URL" "$VIEWER_TOKEN_VALUE" > live-view-urls.txt
-          gh release delete live-view-draft --yes --cleanup-tag 2>/dev/null || true
-          gh release create live-view-draft --draft --prerelease \
-            --title "Live View (run ${{ github.run_id }})" \
-            --notes "Maintainer-only draft: tunnel URL + viewer token. Delete after use." \
-            live-view-urls.txt
-
       - name: Install Android SDK components (emulator is NOT preinstalled on ubuntu-24.04)
         run: |
           export ANDROID_HOME=/usr/local/lib/android/sdk
@@ -176,6 +160,22 @@ jobs:
             # credential); the token itself is masked and delivered out-of-band.
             echo "::notice title=Live View ready::$URL (viewer token NOT logged - delivered out-of-band)"
           fi
+      - name: Publish URL+token to a maintainer-only DRAFT release
+        if: ${{ always() && env.TUNNEL_URL != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GITHUB_ENV-injected values are never echoed (no step env: block carries
+          # them), so this printf does not leak. Draft releases are invisible to
+          # anonymous users - the only durable out-of-band channel on a public repo.
+          printf 'tunnel=%s\ntoken=%s\nnote=viewer requires ?token=<token>; delete this draft when done\n' \
+            "$TUNNEL_URL" "$VIEWER_TOKEN_VALUE" > live-view-urls.txt
+          gh release delete live-view-draft --yes --cleanup-tag 2>/dev/null || true
+          gh release create live-view-draft --draft --prerelease \
+            --title "Live View (run ${{ github.run_id }})" \
+            --notes "Maintainer-only draft: tunnel URL + viewer token. Delete after use." \
+            live-view-urls.txt
+
       - name: Run scenario (slow motion / step mode)
         env:
           VIEWER_TOKEN: ${{ env.VIEWER_TOKEN_VALUE }}
