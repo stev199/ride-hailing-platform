@@ -202,7 +202,8 @@ jobs:
           reg "Demo Driver" "$DRIVER_PHONE"
           AT=$(curl -fsS -X POST "$B/v1/auth/login/password" -H 'Content-Type: application/json' \
             -d "{\"identifier\":\"$ADMIN_PHONE\",\"password\":\"$ADMIN_PASS\"}" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])')
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("tokens",d.get("pair",d)).get("accessToken",""))')
+          [ -n "$AT" ] || { echo "::error::admin login response had no tokens.accessToken"; exit 1; }
           # find the driver user id (admin users listing), then promote to DRIVER
           UID=$(curl -fsS "$B/v1/admin/users?query=$DRIVER_PHONE" -H "Authorization: Bearer $AT" \
             | python3 -c 'import json,sys; d=json.load(sys.stdin); u=d["users"][0] if isinstance(d,dict) and d.get("users") else (d[0] if isinstance(d,list) else d); print(u["id"])')
