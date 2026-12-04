@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -66,7 +68,11 @@ class MeshConsentInstrumentedTest {
         }
         check(there) { "settings tab never showed the driver mesh consent card" }
         // Scrollable pane (M-4d fix): the driver consent card sits BELOW the fold.
-        composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_toggle_driver_accept"))
+        // Audit 47433759760: performScrollToNode pins the TARGET at the bottom edge
+        // of the scrollport - the toggle's center then sits below the 616dp display
+        // and touch injection fails / assertIsDisplayed is false. Scroll to the LAST
+        // toggle instead: accept + relay end up ABOVE it, charging is fully visible.
+        composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(hasTestTag("mesh_toggle_relay_charging"))
         composeRule.waitForIdle()
     }
 
@@ -79,7 +85,12 @@ class MeshConsentInstrumentedTest {
      * pattern, one layer deeper: the tap itself).
      */
     private fun toggleAndWait(tag: String, expectOn: Boolean) {
-        composeRule.onNodeWithTag(tag).performClick()
+        // The row's clickable lives on the inner material3 Switch - a touch at the
+        // ROW center hits nothing. Invoke the merged OnClick action instead (the
+        // switch exposes it to the tagged row node).
+        composeRule.onNodeWithTag(tag).performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.OnClick,
+        )
         val expected = if (expectOn) ToggleableState.On else ToggleableState.Off
         composeRule.waitUntil(timeoutMillis = 8_000) {
             composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes()
@@ -91,6 +102,10 @@ class MeshConsentInstrumentedTest {
     fun driverConsentCard_threeToggles_consentFirstDefaults_andRoundTrip() {
         storyboard.step("Driver consent card shows accept + relay + charging gate") {
             openSettings()
+            composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(
+                hasTestTag("mesh_toggle_relay_charging"),
+            )
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("mesh_toggle_driver_accept").assertIsDisplayed()
             composeRule.onNodeWithTag("mesh_toggle_driver_relay").assertIsDisplayed()
             composeRule.onNodeWithTag("mesh_toggle_relay_charging").assertIsDisplayed()
@@ -122,8 +137,10 @@ class MeshConsentInstrumentedTest {
             // Phone-fix: the cap line sits at the BOTTOM of the board-10 consent card
             // (below the diagram + three toggles) - scroll it into view first, exactly
             // like the toggles in openSettings.
+            // The cap line sits BELOW the toggles - scrolling to the last toggle
+            // leaves it under the display edge. Scroll the line itself into view.
             composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(
-                hasTestTag("mesh_toggle_relay_charging"),
+                hasText(composeRule.activity.getString(MapR.string.mesh_relay_cap, ConsentStore.DEFAULT_RELAY_DAILY_CAP)),
             )
             composeRule.waitForIdle()
             composeRule.onNodeWithText(

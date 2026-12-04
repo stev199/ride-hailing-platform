@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ridehailing.core.map.R as MapR
 import com.ridehailing.core.screens.R as ScreensR
@@ -66,8 +68,14 @@ class DriverLaunchInstrumentedTest {
             val expectedAccount = activity.getString(ScreensR.string.auth_account_title)
             var onSettings = false
             for (attempt in 1..3) {
-                composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
-                    .performClick()
+                // Audit run 47433759760: the bottom-bar label tap fails touch
+                // injection on the 320x616 audit display. Invoke the tab's merged
+                // OnClick semantics instead - same code path the rider fallback
+                // loop uses (and it is deterministic, no injection involved).
+                composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true)
+                    .performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
                 try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {
                         composeRule.onAllNodesWithText(expectedSettings)

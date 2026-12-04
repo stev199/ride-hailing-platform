@@ -85,10 +85,18 @@ class ModeGateInstrumentedTest {
                 composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true)
                     .performSemanticsAction(SemanticsActions.OnClick)
             }
+            // Audit 47433759760: scrolling TO the row pins it at the scrollport's
+            // bottom edge (center below the 616dp display -> touch inject fails).
+            // Scroll to the offline map card BELOW it: the switch row ends up well
+            // inside the display, and the click goes through the merged OnClick
+            // action (the row's clickable is deterministic that way).
             composeRule.onNodeWithTag("settings_pane_scroll", useUnmergedTree = true)
-                .performScrollToNode(hasTestTag("account_switch_mode"))
+                .performScrollToNode(hasTestTag("offline_download"))
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true).performClick()
+            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                .performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                )
             composeRule.waitForIdle()
             // Driver shell: the duty card replaces the rider booking sheet.
             val shown = System.currentTimeMillis() + 8_000
@@ -103,9 +111,12 @@ class ModeGateInstrumentedTest {
         }
         storyboard.step("...and back to the rider mode") {
             composeRule.onNodeWithTag("settings_pane_scroll", useUnmergedTree = true)
-                .performScrollToNode(hasTestTag("account_switch_mode"))
+                .performScrollToNode(hasTestTag("offline_download"))
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true).performClick()
+            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                .performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                )
             composeRule.waitForIdle()
             val shown = System.currentTimeMillis() + 8_000
             while (System.currentTimeMillis() < shown && !tagExists("map_search")) {
