@@ -62,7 +62,7 @@ tests. Backend stack starts once per job (`make up-test`), seeded once per shard
 
 ## Test-timing file and shard balance (TURBO rule 8)
 
-- `tools/ci/ui-timings.json` v1 = per-class ESTIMATES (log-derived, flagged in-file).
+- `tools/ci/ui-timings.json` v1 = per-class ESTIMATES (log-derived, flagged in-file). v2 (TURBO batch 5) = REAL per-class wall-clock merged via `split-shards.py merge` from the `class-timings.json` of the first all-lanes-green run (47250970577). The v1 estimates were inflated 3-5x by shared boot/stack amortization (Safety 360s est vs 120s real); the v2 numbers are instrument-only.
 - The tuned runner now executes ONE instrument call PER CLASS when `CLASS_LIST` is known and
   writes real wall-clock per class to `artifacts/ui-<app>-<shard>/class-timings.json`
   (TURBO "JUnit timings" source; `am instrument` does not emit JUnit XML).
@@ -70,8 +70,7 @@ tests. Backend stack starts once per job (`make up-test`), seeded once per shard
   <artifacts-dir>` absorbs class-timings.json + any TEST-*.xml, then lanes are re-split LPT
   slowest-first and committed. Storyboard timeline spans alone are NOT used: they cover only
   stepped portions (ChatShare 44.7 s of a ~5 min class) and are an underestimate by design.
-- v1 LPT preview (4 rider lanes): 6.0 / 7.0 / 6.5 / 6.0 min (max drift 1.0 min).
-  Driver (2 lanes): 4.0 / 2.5 min — bounded by suite size, see deviation 2.
+- v2 LPT split (4 rider lanes): 2.0 / 1.4 / 1.4 / 1.4 min instrument time (max drift 0.6 min; Safety alone is the 2.0-min single-class floor). Driver (2 lanes): 0.5 / 0.2 min — bounded by suite size, see deviation 2. Lane WALL-clock stays ~4-5 min/job: boot + stack + seed + installs dominate once instrument time drops this low.
 
 ## Build-once and caches (TURBO rules 6-7)
 

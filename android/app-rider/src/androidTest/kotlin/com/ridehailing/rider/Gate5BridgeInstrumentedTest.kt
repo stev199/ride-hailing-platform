@@ -382,8 +382,21 @@ class Gate5BridgeInstrumentedTest {
                 .performScrollToNode(hasTestTag("mesh_toggle_rider_use"))
             composeRule.onNodeWithTag("mesh_toggle_rider_use").performClick()
             composeRule.waitForIdle()
-            val consent = runBlocking { entryPoint().consentStore().consent.first() }
-            assertTrue("consent toggle did not land in the REAL DataStore", consent.riderUseOfflineNetwork)
+            // T19 (run 47250970577): the settings toggle persists via the app's own
+            // coroutine scope - reading .first() immediately races the fire-and-forget
+            // write (green in runs 1-3, red in run 4). The MeshRevocationRecovery
+            // deadline poll is the established pattern; use it here too.
+            var consent = runBlocking { entryPoint().consentStore().consent.first() }
+            val dl = System.currentTimeMillis() + 5_000
+            while (!consent.riderUseOfflineNetwork && System.currentTimeMillis() < dl) {
+                Thread.sleep(100)
+                consent = runBlocking { entryPoint().consentStore().consent.first() }
+            }
+            assertTrue(
+                "consent toggle did not land in the REAL DataStore within 5s " +
+                    "(riderUseOfflineNetwork=${consent.riderUseOfflineNetwork}, meshConsent=${consent.meshConsent})",
+                consent.riderUseOfflineNetwork,
+            )
         }
 
         storyboard.step("Activate the bridge channel (the simulated transport switch)") {
