@@ -84,8 +84,19 @@ def split(app, lanes_n):
 
 
 def emit_ci(lanes):
+    """Emit classes_N=... as step outputs.
+
+    TURBO fix (run 47243093437): run-step outputs are captured ONLY via
+    $GITHUB_OUTPUT - stdout `name=value` lines are not, so CLASS_LIST rendered
+    empty for every lane. Write to $GITHUB_OUTPUT when present, stdout otherwise.
+    """
+    out = os.environ.get("GITHUB_OUTPUT")
     for i, lane in enumerate(lanes):
-        print(f"classes_{i}=" + ",".join(lane))
+        line = f"classes_{i}=" + ",".join(lane)
+        if out:
+            with open(out, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        print(line)
 
 
 def merge_xml(xml_dir):

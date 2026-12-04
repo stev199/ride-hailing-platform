@@ -310,7 +310,13 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           test -e /dev/kvm || { echo "KVM missing"; exit 1; }
       - uses: actions/download-artifact@v4
-        with: { name: android-apks }
+        with:
+          name: android-apks
+          # TURBO fix (run 47243093437): the artifact's LCA is `android/`, so a
+          # bare download lands at app-rider/build/... (the e2e cells' layout).
+          # run-ui-tests.sh expects android/app-rider/build/... - re-anchor here
+          # so the lane runner finds the APKs where its checks look for them.
+          path: android
       - name: Split the suite into duration-balanced lanes
         if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
         id: splitr
@@ -361,7 +367,10 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           test -e /dev/kvm || { echo "KVM missing"; exit 1; }
       - uses: actions/download-artifact@v4
-        with: { name: android-apks }
+        with:
+          name: android-apks
+          # Same re-anchor as the rider lanes (see the comment there).
+          path: android
       - name: Split the suite into duration-balanced lanes
         if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
         id: splitd
@@ -1023,10 +1032,22 @@ jobs:
                          -o -name '*.sqlite' -o -name '*.db' -o -name '*.dump' \
                          -o -name 'preview-urls*' -o -name '*.keystore' -o -name '*.jks' \) \
                  -type f -print -delete 2>/dev/null || true
+          # Redact credential-shaped strings from shipped text logs (TURBO: logcat
+          # containing tokens must not ship publicly). Everything here is material
+          # from the EPHEMERAL per-run test backend (seeded users, mesh bridge node
+          # keys) - dead when the compose stack dies, but never relied on: redact.
+          # Restored gallery history (runs/<id>/...) is scrubbed with the same pass.
+          find _site -type f \( -name '*.log' -o -name '*.txt' -o -name '*.json' -o -name '*.jsonl' \) \
+                 -size -8M -print0 | xargs -0 sed -i -E \
+            -e 's/(key["'"'"':= ]+)[0-9a-f]{16,}/\1***REDACTED***/Ig' \
+            -e 's/(authorization["'"'"':= ]+bearer["'"'"':= ]+)[A-Za-z0-9._~-]{12,}/\1***REDACTED***/Ig' \
+            -e 's/(token["'"'"':= ]+)[A-Za-z0-9._~-]{16,}/\1***REDACTED***/Ig' \
+            -e 's/(password["'"'"':= ]+)[^" ]{6,}/\1***REDACTED***/Ig' || true
           curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz"
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-          if ! /tmp/gitleaks detect --no-git --no-banner --redact --source _site; then
-            echo "::error::gitleaks found secrets in the report folder - refusing to publish"
+          if ! /tmp/gitleaks detect --no-git --no-banner --redact --report-path /tmp/leaks.json --report-format json --source _site; then
+            echo "::error::gitleaks found secrets in the report folder after scrub - refusing to publish"
+            python3 -c 'import json;d=json.load(open("/tmp/leaks.json"));[print(f.get("Rule"),f.get("File")) for f in d[:20]]' || true
             exit 1
           fi
       - uses: actions/upload-pages-artifact@v3
