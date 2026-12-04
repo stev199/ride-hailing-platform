@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, turbo-ci]   # TURBO: full matrix on every push to the working branch
   pull_request:
+    branches: [main]             # TURBO rule 3: PR runs only against main - no duplicate runs per push
   workflow_dispatch:   # forced full run: component jobs ignore path filters
 
 permissions:
@@ -20,13 +21,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      backend: ${{ steps.f.outputs.backend }}
-      contract: ${{ steps.f.outputs.contract }}
-      admin: ${{ steps.f.outputs.admin }}
-      android: ${{ steps.f.outputs.android }}
-      mesh: ${{ steps.f.outputs.mesh }}
-      infra: ${{ steps.f.outputs.infra }}
-      ci: ${{ steps.f.outputs.ci }}
+      # TURBO: on the working branch the FULL matrix runs on every push (rule 2) -
+      # path filters stay for main/PRs (fast signal), turbo-ci forces every component.
+      backend: ${{ steps.f.outputs.backend == 'true' || github.ref_name == 'turbo-ci' }}
+      contract: ${{ steps.f.outputs.contract == 'true' || github.ref_name == 'turbo-ci' }}
+      admin: ${{ steps.f.outputs.admin == 'true' || github.ref_name == 'turbo-ci' }}
+      android: ${{ steps.f.outputs.android == 'true' || github.ref_name == 'turbo-ci' }}
+      mesh: ${{ steps.f.outputs.mesh == 'true' || github.ref_name == 'turbo-ci' }}
+      infra: ${{ steps.f.outputs.infra == 'true' || github.ref_name == 'turbo-ci' }}
+      ci: ${{ steps.f.outputs.ci == 'true' || github.ref_name == 'turbo-ci' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -152,12 +155,16 @@ jobs:
           SCHEMATHESIS_HOOKS=tests/contract/auth_hooks.py schemathesis run docs/api/openapi.yaml --url "$BACKEND_URL" --checks all --max-examples 10 --seed 45188991107
           # k6 smoke with p95 thresholds (D3.3) - wired when load-sensitive endpoints land
 
-  # ---------- 4. admin web tests ----------
+  # ---------- 4. admin web tests (TURBO: one lane per browser, budget 2) ----------
   admin-web-test:
-    name: admin-web-test
+    name: admin-web-test (${{ matrix.browser }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
     if: ${{ needs.changes.outputs.admin == 'true' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v4
@@ -169,6 +176,12 @@ jobs:
           node-version: '20'
           cache: npm
           cache-dependency-path: admin-web/package-lock.json
+      - name: Playwright browser cache
+        if: ${{ hashFiles('admin-web/package.json') != '' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ matrix.browser }}-${{ hashFiles('admin-web/package-lock.json') }}
       - if: ${{ hashFiles('admin-web/package.json') != '' }}
         run: |
           cd admin-web
@@ -176,14 +189,14 @@ jobs:
           npm run typecheck
           npm run lint
           npm test                      # vitest/RTL
-          npx playwright install --with-deps chromium firefox
-          npx playwright test           # chromium+firefox, route-mocked API (P1-4), axe checks
+          npx playwright install --with-deps ${{ matrix.browser }}
+          npx playwright test --project=${{ matrix.browser }}   # route-mocked API (P1-4), axe checks
           # summary.json feeds the report gallery shard cards (tools/report/generate.js)
           node -e "const r=require('./artifacts/admin-playwright.json');const s=r.stats??{};require('fs').writeFileSync('artifacts/summary.json',JSON.stringify({tests:(s.expected??0)+(s.unexpected??0)+(s.skipped??0)+(s.flaky??0),passed:s.expected??0,failed:s.unexpected??0,skipped:s.skipped??0,flaky:[]}))"
       - uses: actions/upload-artifact@v4
         if: ${{ always() && hashFiles('admin-web/package.json') != '' }}
         with:
-          name: admin-web-evidence
+          name: admin-web-evidence-${{ matrix.browser }}
           path: |
             admin-web/playwright-report/
             admin-web/artifacts/
@@ -239,6 +252,16 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
+      - name: CI Gradle tuning (4 vCPU / 16 GB runners; repo file stays sandbox-tuned)
+        if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
+        run: |
+          cat >> android/gradle.properties <<'EOF'
+          # --- CI overrides (TURBO): bigger heap for 4-vCPU/16GB runners + config cache
+          org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8
+          kotlin.daemon.jvmargs=-Xmx2g
+          org.gradle.configuration-cache=true
+          org.gradle.configuration-cache.problems=warn
+          EOF
       - if: ${{ hashFiles('mesh-core/src/main/kotlin/**') != '' }}
         run: |
           cd mesh-core
@@ -246,7 +269,7 @@ jobs:
       - if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
         run: |
           cd android
-          gradle --no-daemon :app-rider:assembleDebug :app-driver:assembleDebug \
+          gradle --no-daemon --build-cache :app-rider:assembleDebug :app-driver:assembleDebug \
             :app-rider:assembleDebugAndroidTest :app-driver:assembleDebugAndroidTest \
             :app-rider:testDebugUnitTest :app-driver:testDebugUnitTest \
             :core-data:testDebugUnitTest :core-map:testDebugUnitTest \
@@ -260,9 +283,9 @@ jobs:
             android/**/build/outputs/apk/**/*.apk
             android/**/build/outputs/androidTest/**/*.apk
 
-  # ---------- 7/8. sharded emulator UI tests (rider and driver in parallel) ----------
+  # ---------- 7/8. sharded emulator UI tests (TURBO: 4 rider lanes + 2 driver lanes, duration-balanced) ----------
   android-ui-rider:
-    name: android-ui-rider
+    name: android-ui-rider (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: [changes, android-build]
@@ -270,9 +293,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Suites smaller than the shard count leave empty shards (connectedAndroidTest
-        # fails on zero tests) - collapse to 1 shard until the suites grow (P2-3 note).
-        shard: [0]
+        # Duration-balanced lanes (tools/ci/split-shards.py, LPT over ui-timings.json).
+        # Booking + Gate5Bridge own dedicated fail-closed cells (e2e-booking /
+        # e2e-mesh-gate5) - excluded from the lanes so no test runs twice.
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - if: ${{ hashFiles('android/**/build.gradle.kts') == '' }}
@@ -287,12 +311,10 @@ jobs:
           test -e /dev/kvm || { echo "KVM missing"; exit 1; }
       - uses: actions/download-artifact@v4
         with: { name: android-apks }
-      # The shard re-assembles the androidTest APK (connectedDebugAndroidTest), which
-      # re-resolves app-rider -> core-map -> mesh-android -> mesh-core:0.1.0 (M-4c
-      # slice 2 dependency edge) - publish mesh-core to mavenLocal FIRST (D78).
-      - run: |
-          cd mesh-core
-          ./gradlew --no-daemon publishToMavenLocal
+      - name: Split the suite into duration-balanced lanes
+        if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
+        id: splitr
+        run: python3 tools/ci/split-shards.py split rider --lanes 4 --emit ci
       - run: make up-test && ./scripts/wait-for-health.sh && ./scripts/seed-test.sh rider-${{ matrix.shard }}
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -303,8 +325,8 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: ./scripts/run-ui-tests.sh rider ${{ matrix.shard }} 1
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -cores 2 -memory 3072 -camera-back none -camera-front none
+          script: DIRECT_UI=1 CLASS_LIST="${{ steps.splitr.outputs[format('classes_{0}', matrix.shard)] }}" ./scripts/run-ui-tests.sh rider ${{ matrix.shard }} 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -312,7 +334,7 @@ jobs:
           path: artifacts/**
 
   android-ui-driver:
-    name: android-ui-driver
+    name: android-ui-driver (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: [changes, android-build]
@@ -320,9 +342,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Suites smaller than the shard count leave empty shards (connectedAndroidTest
-        # fails on zero tests) - collapse to 1 shard until the suites grow (P2-3 note).
-        shard: [0]
+        # Driver suite = 5 tests / 3 classes (DriverBoard owns the dedicated
+        # e2e-driver-flow cell). 4 lanes would leave empty shards - the LPT split
+        # fails on an empty lane by design, so the driver runs 2 balanced lanes
+        # (documented deviation in docs/TEST_BASELINE.md; peak concurrency still
+        # fits the 20-job free-plan limit).
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@v4
       - if: ${{ hashFiles('android/**/build.gradle.kts') == '' }}
@@ -337,21 +362,21 @@ jobs:
           test -e /dev/kvm || { echo "KVM missing"; exit 1; }
       - uses: actions/download-artifact@v4
         with: { name: android-apks }
-      # Same mesh-core publishToMavenLocal requirement as the rider shard above.
-      - run: |
-          cd mesh-core
-          ./gradlew --no-daemon publishToMavenLocal
+      - name: Split the suite into duration-balanced lanes
+        if: ${{ hashFiles('android/**/build.gradle.kts') != '' }}
+        id: splitd
+        run: python3 tools/ci/split-shards.py split driver --lanes 2 --emit ci
       - run: make up-test && ./scripts/wait-for-health.sh && ./scripts/seed-test.sh driver-${{ matrix.shard }}
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          # google_apis (NOT aosp_atd): ATD images disable the display pipeline by design -
-          # see the android-ui-rider comment.
+          # google_apis (NOT aosp_atd): ATD images disable the display pipeline - see
+          # the android-ui-rider comment.
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: CLASS_FILTER=com.ridehailing.driver.DriverLaunchInstrumentedTest,com.ridehailing.driver.MeshConsentInstrumentedTest ./scripts/run-ui-tests.sh driver ${{ matrix.shard }} 1
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -cores 2 -memory 3072 -camera-back none -camera-front none
+          script: DIRECT_UI=1 CLASS_LIST="${{ steps.splitd.outputs[format('classes_{0}', matrix.shard)] }}" ./scripts/run-ui-tests.sh driver ${{ matrix.shard }} 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -889,10 +914,16 @@ jobs:
           exit-code: '0'   # findings reported; gating starts when runtime code lands (DECISIONS)
           vuln-type: os,library
           format: table
-      - name: Trivy image scan (admin-web; backend image scan lands with shared build artifacts, D9)
+      - name: Set up Docker Buildx (TURBO item 6 - GHA layer cache for the image-scan build)
+        if: ${{ hashFiles('admin-web/Dockerfile') != '' }}
+        uses: docker/setup-buildx-action@v3
+      - name: Trivy image scan (admin-web; buildx layer cache via the GHA backend)
         if: ${{ hashFiles('admin-web/Dockerfile') != '' }}
         run: |
-          docker build --build-arg VITE_API_BASE=http://localhost:8080 -t admin-web:scan admin-web
+          docker buildx build --load \
+            --build-arg VITE_API_BASE=http://localhost:8080 \
+            --cache-from=type=gha --cache-to=type=gha,mode=max \
+            -t admin-web:scan admin-web
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
             aquasec/trivy:0.58.2 image --severity HIGH,CRITICAL --exit-code 0 admin-web:scan
       - name: Backend image scan - lands with image-build sharing
@@ -981,6 +1012,23 @@ jobs:
           rm -rf _site/latest && mkdir -p _site/latest
           find _site -maxdepth 1 -mindepth 1 ! -name runs ! -name latest \
             -exec cp -r {} _site/latest/ \;
+      - name: Scrub the report folder + gitleaks gate (public-repo safety, TURBO)
+        run: |
+          # Everything under _site ships to PUBLIC Pages and a public artifact
+          # (defense in depth before upload): drop credential-shaped files, then
+          # FAIL the job if gitleaks still finds a secret in the report. Test
+          # credentials are fake and seeded, but a real token must never ride a
+          # public report out of the repo's own evidence pipeline.
+          find _site \( -name '*.env' -o -name '*.env.*' -o -name '*secret*' \
+                         -o -name '*.sqlite' -o -name '*.db' -o -name '*.dump' \
+                         -o -name 'preview-urls*' -o -name '*.keystore' -o -name '*.jks' \) \
+                 -type f -print -delete 2>/dev/null || true
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz"
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          if ! /tmp/gitleaks detect --no-git --no-banner --redact --source _site; then
+            echo "::error::gitleaks found secrets in the report folder - refusing to publish"
+            exit 1
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -1023,11 +1071,26 @@ jobs:
           # shellcheck disable=SC2016
           node -e '
             const needs = JSON.parse(process.env.RESULTS);
-            const order = ["changes","lint-and-static","backend-test","api-contract","admin-web-test","mesh-core-sim","android-build","android-ui-rider","android-ui-driver","e2e-cross-actor","e2e-offline-maps","e2e-booking","e2e-driver-flow","e2e-mesh-gate5","security","report-publish","ci-summary"];
+            // TURBO: matrix jobs (admin-web-test, android-ui-rider/driver) arrive as
+            // maps { "job (instance)": {result} } - flatten to worst-case per job id.
             const icon = r => r === "success" ? "PASS" : r === "skipped" ? "SKIP" : "FAIL";
-            const rows = order.filter(n => needs[n]).map(n => `| ${n} | ${icon(needs[n].result)} |`).join("\n");
-            const bad = order.filter(n => needs[n] && (needs[n].result === "failure" || needs[n].result === "cancelled"));
-            const md = `### CI summary (${process.env.GITHUB_SHA})\n\n| job | result |\n|---|---|\n${rows}\n\nRun: ${process.env.RUN_URL}\nReport: ${process.env.PAGES_BASE}/runs/${process.env.GITHUB_RUN_ID}/ (artifact test-report-${process.env.GITHUB_RUN_ID})\n`;
+            const rank = { success: 0, skipped: 0, failure: 1, cancelled: 1 };
+            const rows = [];
+            const bad = [];
+            for (const [k, v] of Object.entries(needs)) {
+              if (v && typeof v === "object" && !("result" in v)) {
+                let worst = "success";
+                for (const [name, inst] of Object.entries(v)) {
+                  if (rank[inst.result] > rank[worst]) worst = inst.result;
+                  rows.push(`| ${name} | ${icon(inst.result)} |`);
+                }
+                if (worst === "failure" || worst === "cancelled") bad.push(k);
+              } else if (v) {
+                rows.push(`| ${k} | ${icon(v.result)} |`);
+                if (v.result === "failure" || v.result === "cancelled") bad.push(k);
+              }
+            }
+            const md = `### CI summary (${process.env.GITHUB_SHA})\n\n| job | result |\n|---|---|\n${rows.join("\n")}\n\nRun: ${process.env.RUN_URL}\nReport: ${process.env.PAGES_BASE}/runs/${process.env.GITHUB_RUN_ID}/ (artifact test-report-${process.env.GITHUB_RUN_ID})\n`;
             require("fs").writeFileSync("/tmp/summary.md", md);
             require("fs").writeFileSync("/tmp/bad.txt", bad.join(" "));
           '

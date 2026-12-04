@@ -1,0 +1,15 @@
+{
+  "_comment": "Per-class instrumented durations in seconds. v1: estimates from CI runs 47188662154/47192882240 logs (recycled sandbox lost the raw logs). Rebalance after the first tuned run with split-shards.py --merge on uploaded JUnit XMLs (batch 2).",
+  "com.ridehailing.rider.ChatShareInstrumentedTest": 300,
+  "com.ridehailing.rider.SafetyInstrumentedTest": 360,
+  "com.ridehailing.rider.NotificationsInstrumentedTest": 240,
+  "com.ridehailing.rider.OfflineMapsInstrumentedTest": 180,
+  "com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest": 180,
+  "com.ridehailing.rider.MeshConsentInstrumentedTest": 120,
+  "com.ridehailing.rider.RiderLaunchInstrumentedTest": 150,
+  "com.ridehailing.rider.BookingInstrumentedTest": 300,
+  "com.ridehailing.rider.Gate5BridgeInstrumentedTest": 240,
+  "com.ridehailing.driver.DriverBoardInstrumentedTest": 480,
+  "com.ridehailing.driver.MeshConsentInstrumentedTest": 240,
+  "com.ridehailing.driver.DriverLaunchInstrumentedTest": 150
+}

@@ -126,3 +126,11 @@ release run 46745096425 on c683811 (r77, v0.11.0 re-tag) - signed APKs built,
 apksigner verification passed, SBOMs emitted, artifact download scoped to the
 shipped artifacts. No user action required.
 Status: closed (r86b - verified by run 46745096425)
+
+## TURBO quarantine log (verification pass, 2026-12-03)
+
+Policy (TURBO): 3 failed fix attempts per issue -> QUARANTINE with a BACKLOG entry and this
+BLOCKERS note, then move on. No issue is currently quarantined: every known failure class of
+the pre-tuning era is root-caused and fixed with a regression gate (see docs/DEFECTS.md T1-T12).
+This section is updated per batch if anything earns a third strike.
+Status: empty (no open quarantines)

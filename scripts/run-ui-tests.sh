@@ -207,7 +207,117 @@ run_shard() {
   return "$gradle_rc"
 }
 
+run_direct() {
+  # TURBO direct mode: APKs come from the android-build artifact (built ONCE per run);
+  # no gradle in the shard at all (the gradle path re-resolved mesh-core per shard and
+  # paid an installDebugAndroidTest cycle every lane). Same evidence pipeline: viewer
+  # POST -> collector, run-as drain, screenrecord, fail-closed OK + png gates.
+  local module="$1" s="$2" n="$3"
+  local pkg testpkg app
+  if [ "$module" = "app-rider" ]; then
+    pkg=com.ridehailing.rider; testpkg=com.ridehailing.rider.test; app=rider
+    local apk="android/app-rider/build/outputs/apk/debug/app-rider-debug.apk"
+    local tapk="android/app-rider/build/outputs/androidTest/debug/app-rider-debug-androidTest.apk"
+  else
+    pkg=com.ridehailing.driver; testpkg=com.ridehailing.driver.test; app=driver
+    local apk="android/app-driver/build/outputs/apk/debug/app-driver-debug.apk"
+    local tapk="android/app-driver/build/outputs/androidTest/debug/app-driver-debug-androidTest.apk"
+  fi
+  echo "== UI shard(direct) app=$app lane=$s/$n CLASS_LIST=${CLASS_LIST:-<all>} =="
+  [ -f "$apk" ] || { echo "::error::$apk missing - android-build artifact not downloaded"; return 1; }
+  adb install -r "$apk" >/dev/null || return 1
+  adb install -r "$tapk" >/dev/null || return 1
+  adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  adb shell settings put system screen_off_timeout 600000 >/dev/null 2>&1 || true
+  start_collector
+  start_recorder "$app"
+  local log="artifacts/ui-${app}-${s}/instrumentation.log"
+  mkdir -p "$(dirname "$log")"
+  local inst_args=(-e runId "$RUN_ID" -e viewerUrl http://127.0.0.1:7070)
+  [ -n "${CLASS_LIST:-}" ] && inst_args+=(-e class "$CLASS_LIST")
+  # TURBO rule 8 (shared test-timing file): when the lane's CLASS_LIST is known, run
+  # ONE instrument call PER CLASS and record real wall-clock per class into
+  # class-timings.json - the LPT rebalance (tools/ci/split-shards.py merge) consumes
+  # these instead of estimates after the first tuned run. Cross-class contracts
+  # still hold: app state is disk-backed (DataStore/Room) and survives the per-class
+  # process restarts. Without CLASS_LIST (nightly NOT_CLASS lanes) use one call.
+  local timings="artifacts/ui-${app}-${s}/class-timings.json"
+  echo '{}' > "$timings"
+  local pull_pid=""
+  ( while true; do
+      pull_storyboards com.ridehailing.rider rider
+      pull_storyboards com.ridehailing.driver driver
+      sleep 1
+    done ) & pull_pid=$!
+  if [ -n "${CLASS_LIST:-}" ]; then
+    : > "$log"
+    local cls t0 t1 ok_count=0 ntests=0 want
+    for cls in ${CLASS_LIST//,/ }; do
+      t0=$(date +%s)
+      adb shell am instrument -w -e class "$cls" "${inst_args[@]}" \
+        "$testpkg/androidx.test.runner.AndroidJUnitRunner" | tee -a "$log" || true
+      t1=$(date +%s)
+      python3 - "$timings" "$cls" "$((t1 - t0))" <<'PY'
+import json, sys
+p, c, d = sys.argv[1], sys.argv[2], int(sys.argv[3])
+data = json.load(open(p))
+data[c] = data.get(c, 0) + d
+json.dump(data, open(p, "w"), indent=2, sort_keys=True)
+PY
+    done
+    kill "$pull_pid" 2>/dev/null || true
+    pull_storyboards com.ridehailing.rider rider
+    pull_storyboards com.ridehailing.driver driver
+    ok_count=$(grep -cE '^OK \([0-9]+ tests?\)' "$log" || true)
+    want=$(echo "${CLASS_LIST//,/ }" | wc -w)
+    if [ "$ok_count" -ne "$want" ]; then
+      echo "::error::lane $s: $ok_count/$want classes reported OK (fail-closed)"
+      grep -E "INSTRUMENTATION_STATUS: stream=|INSTRUMENTATION_FAILED|There were" "$log" | tail -6 || true
+      stop_recorder "$app"; stop_collector
+      return 1
+    fi
+    ntests=$(grep -oE '^OK \([0-9]+' "$log" | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
+    [ "${ntests:-0}" -ge 1 ] || { echo "::error::lane $s ran 0 tests"; stop_recorder "$app"; stop_collector; return 1; }
+    echo "[ok] lane $s: $ntests tests OK across $want classes; timings -> $timings"
+    tail -3 "$log" || true
+  else
+    adb shell am instrument -w "${inst_args[@]}" \
+      "$testpkg/androidx.test.runner.AndroidJUnitRunner" > "$log" 2>&1 &
+    local inst_pid=$!
+    while kill -0 "$inst_pid" 2>/dev/null; do
+      sleep 1
+    done
+    wait "$inst_pid" || true
+    kill "$pull_pid" 2>/dev/null || true
+    pull_storyboards com.ridehailing.rider rider
+    pull_storyboards com.ridehailing.driver driver
+    tail -3 "$log" || true
+    # Fail-closed gates (same policy as the e2e cells): a JUnit OK line with >=1 test
+    # AND at least one storyboard png. An empty lane or a skipped suite must NOT be green.
+    if ! grep -qE '^OK \([0-9]+ tests?\)' "$log"; then
+      echo "::error::lane $s instrumentation did not report OK (tail above)"
+      grep -E "INSTRUMENTATION_(STATUS|FAILED)" "$log" | tail -5 || true
+      stop_recorder "$app"; stop_collector
+      return 1
+    fi
+    local ntests
+    ntests=$(grep -oE '^OK \([0-9]+' "$log" | grep -oE '[0-9]+')
+    [ "$ntests" -ge 1 ] || { echo "::error::lane $s ran 0 tests (empty shard)"; stop_recorder "$app"; stop_collector; return 1; }
+    echo "[ok] lane $s: $ntests tests OK"
+  fi
+  stop_recorder "$app"
+  stop_collector
+}
+
 overall_rc=0
+if [ "${DIRECT_UI:-0}" = "1" ]; then
+  case "$APP" in
+    rider)  run_direct "app-rider" "$SHARD" "$NUM" || overall_rc=$? ;;
+    driver) run_direct "app-driver" "$SHARD" "$NUM" || overall_rc=$? ;;
+    *) echo "unknown app $APP"; exit 1 ;;
+  esac
+else
 case "$APP" in
   rider)  run_shard "app-rider" "$SHARD" "$NUM" || overall_rc=$? ;;
   driver) run_shard "app-driver" "$SHARD" "$NUM" || overall_rc=$? ;;
@@ -215,6 +325,7 @@ case "$APP" in
           run_shard "app-driver" "$SHARD" "$NUM" || overall_rc=$? ;;
   *) echo "unknown app $APP"; exit 1 ;;
 esac
+fi
 
 # Always collect evidence (D4/D8: storyboards, logcat, dumpsys even on failure), then
 # propagate the test result.

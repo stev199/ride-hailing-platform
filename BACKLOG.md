@@ -146,3 +146,4 @@ Ordered granular tasks. Each is finishable and verifiable in one work session. D
 |---|---|---|---|
 | P0-8 | local SDK/AVD | sandbox: no KVM, 2 vCPU | Phase 2 start / environment change |
 | X-06 Stage 6 | physical devices for BLE | none available in sandbox | per Part C: mark simulation/emulator-verified only, list unverified items - r63: docs/MESH_DEVICE_TEST_PLAN.md WRITTEN (3-OEM hardware matrix, 8-scenario test matrix incl. sniffer capture, evidence format, the verified-boundary table + the explicit unverified list); mesh is simulation/emulator-verified only |
+| P0-8b | restore the warm AVD snapshot in CI UI jobs (needs the manual avdmanager boot refactor of 6 green jobs; runner AVD creation conflicts with snapshot restore) | destabilizing green jobs for ~90s/job saving | after the verification pass |
