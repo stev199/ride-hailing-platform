@@ -1,24 +1,30 @@
 name: Public Backend
 
 # TURBO/phone-demo: run the REAL compose stack (backend + admin-web + tileserver) on a
-# hosted runner and expose it through three cloudflared quick tunnels so a REAL
+# hosted runner and expose it through ONE public cloudflared quick tunnel so a REAL
 # smartphone can exercise the debug APKs (rider + driver) and the admin dashboard.
 #
-#   tunnel 1 -> backend      :8080  (apps' API_BASE_URL + wss chat/notifications)
-#   tunnel 2 -> tileserver   :8081  (apps' MAP_STYLE_URL; tileserver-gl rewrites tile
-#                                    URLs to the request host, so tiles follow the style)
-#   tunnel 3 -> admin-web    :8090  (same-origin nginx proxies /v1 -> backend)
+# ONE origin, path-routed by a host-network nginx (router.conf, embedded base64):
+#   /v1/* + /health    -> backend :8080    (apps' API_BASE_URL + wss chat/notifications)
+#   /styles/*, /data/* -> tileserver :8081 (apps' MAP_STYLE_URL; tileserver-gl rewrites
+#                         tile URLs to the request origin, so tiles follow the style)
+#   /                  -> admin-web :8090  (dashboard SPA; it proxies its own /v1)
 #
-# Demo accounts are seeded through the PUBLIC API (register rider -> admin-promote ->
-# driver login), using the same credentials the instrumented suite already ships in
-# this public repo (DriverBoardInstrumentedTest) - nothing new is exposed.
+# Why one tunnel: Cloudflare RATE-LIMITS anonymous quick-tunnel provisioning
+# (runs 47363985796 + 47368742699: "429 [10000] Tunnelstore request failed" after
+# repeated 3-tunnel mints from shared runner egress). One mint per dispatch minimizes
+# the quota pressure; the app URL-building (Ktor defaultRequest base + "/v1/..." paths,
+# wss upgrade of https bases) and tileserver-gl origin-relative tiles make a single
+# origin sufficient. The demo accounts are seeded through the PUBLIC API (register
+# rider -> admin-promote -> driver login), using the same credentials the instrumented
+# suite already ships in this public repo (DriverBoardInstrumentedTest).
 #
 # Constraints (honest): a GitHub Actions job hard-caps at 6 h, so the stack dies after
-# the keep-alive window and the tunnel hostnames are ephemeral (quick tunnels). A new
-# dispatch mints new URLs -> APKs built against the old URL stop working and must be
-# rebuilt with the new URL (phone-apks.yml). Nominatim/Photon are NOT started: nothing
-# in the app or backend consumes them yet (search geocoder unwired); OSRM is not
-# needed (backend ships its own estimator).
+# the keep-alive window and the tunnel hostname is ephemeral (quick tunnel). A new
+# dispatch mints a new URL -> APKs built against the old URL stop working and must be
+# rebuilt (phone-apks.yml). Nominatim/Photon are NOT started: nothing in the app or
+# backend consumes them yet (search geocoder unwired); OSRM is not needed (backend
+# ships its own estimator).
 
 on:
   workflow_dispatch:
@@ -33,7 +39,7 @@ permissions:
 
 concurrency:
   group: public-backend
-  cancel-in-progress: true # a new dispatch replaces the old stack (old tunnels die)
+  cancel-in-progress: true # a new dispatch replaces the old stack (old tunnel dies)
 
 jobs:
   public-backend:
@@ -42,11 +48,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build map tiles (Monaco extract via Planetiler) + seed the tiles volume
+      - name: Build map tiles (Monaco extract via Planetiler)
         run: |
           # tileserver-gl is profile [geo]; up-test does not include it. Build the
-          # small city extract here (Monaco PBF is ~MB-scale; Planetiler is fast) and
-          # copy it into the tiles-data named volume the service mounts.
+          # small city extract here (Monaco PBF is ~MB-scale; Planetiler is fast).
           mkdir -p infra/data && cd infra/data
           if [ ! -f city.osm.pbf ]; then
             curl -fsSL -o city.osm.pbf "https://download.geofabrik.de/europe/monaco-latest.osm.pbf"
@@ -68,16 +73,6 @@ jobs:
             --profile infra --profile app --profile test up -d tileserver backend admin-web
           ./scripts/wait-for-health.sh
           ./scripts/seed-test.sh public-${{ github.run_id }}
-          # The tileserver mounts the EMPTY tiles-data named volume (built files live
-          # in infra/data) - copy the mbtiles into the running container and restart
-          # so tileserver-gl rescans /data. Container lookup via docker ps: compose
-          # v2 `ps -q` returned empty on the runner (run 47357825657 died on
-          # "must specify at least one container source").
-          TSV=$(docker ps --filter "name=tileserver" -q | head -1)
-          [ -n "$TSV" ] || { echo "::error::tileserver container not found"; exit 1; }
-          docker cp infra/data/city.mbtiles "$TSV:/data/city.mbtiles"
-          docker restart "$TSV"
-          sleep 5
           # Discover the style id from the tileserver's own catalog - the style key
           # is derived from the mbtiles metadata, NOT guaranteed to be basic-preview.
           # grep the catalog JSON for any style path, then fall back to probing
@@ -101,62 +96,53 @@ jobs:
           curl -fsS "http://localhost:8090/" > /dev/null \
             || { echo "::error::admin-web not serving"; exit 1; }
 
+      - name: Path-router (single origin - backend, tiles, admin)
+        run: |
+          # Host-network nginx: a single origin path-routed to the three services.
+          # The config ships base64-encoded (a heredoc body would collide with the
+          # YAML block-scalar indentation rules).
+          echo 'c2VydmVyIHsKICBsaXN0ZW4gOTAwMDsKICBjbGllbnRfbWF4X2JvZHlfc2l6ZSA2NG07CiAgbG9jYXRpb24gL3YxLyB7CiAgICBwcm94eV9wYXNzIGh0dHA6Ly9sb2NhbGhvc3Q6ODA4MDsKICAgIHByb3h5X2h0dHBfdmVyc2lvbiAxLjE7CiAgICBwcm94eV9zZXRfaGVhZGVyIFVwZ3JhZGUgJGh0dHBfdXBncmFkZTsKICAgIHByb3h5X3NldF9oZWFkZXIgQ29ubmVjdGlvbiAidXBncmFkZSI7CiAgICBwcm94eV9yZWFkX3RpbWVvdXQgMzYwMHM7CiAgfQogIGxvY2F0aW9uIC9oZWFsdGggeyBwcm94eV9wYXNzIGh0dHA6Ly9sb2NhbGhvc3Q6ODA4MDsgfQogIGxvY2F0aW9uIC9zdHlsZXMvIHsgcHJveHlfcGFzcyBodHRwOi8vbG9jYWxob3N0OjgwODE7IH0KICBsb2NhdGlvbiAvZGF0YS8gIHsgcHJveHlfcGFzcyBodHRwOi8vbG9jYWxob3N0OjgwODE7IH0KICBsb2NhdGlvbiAvIHsgcHJveHlfcGFzcyBodHRwOi8vbG9jYWxob3N0OjgwOTA7IH0KfQo=' \
+            | base64 -d > /tmp/router.conf
+          docker run -d --name pub-router --network host \
+            -v /tmp/router.conf:/etc/nginx/conf.d/default.conf:ro nginx:1.27-alpine
+          sleep 2
+          curl -fsS "http://localhost:9000/health" > /dev/null \
+            || { echo "::error::router -> backend /health failed"; exit 1; }
+          curl -fsS "http://localhost:9000/" > /dev/null \
+            || { echo "::error::router -> admin failed"; exit 1; }
+          curl -fsS "http://localhost:9000$STYLE_PATH" > /dev/null \
+            || { echo "::error::router -> tiles style failed"; exit 1; }
+
       - name: Install cloudflared (pinned)
         run: |
           curl -fsSL -o /tmp/cloudflared \
             "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
           chmod +x /tmp/cloudflared
 
-      - name: Three quick tunnels (backend / tiles / admin)
+      - name: Single quick tunnel (the one public origin)
         run: |
-          # Cloudflare RATE-LIMITS anonymous quick-tunnel provisioning (run
-          # 47363985796: 429 after repeated re-mints). Strategy: start all three,
-          # grab each URL with a generous wait, and only RETRY THE EMPTY ONES after
-          # a real backoff - never tear down + re-mint healthy tunnels (that burns
-          # provisioning quota and can 429 the whole set).
-          start_tunnel() { # $1 = local port, $2 = log file
-            nohup /tmp/cloudflared tunnel --no-autoupdate --url "http://localhost:$1" \
-              > "$2" 2>&1 &
-          }
-          grab_url() { # $1 = log file - up to ~100 s (429 responses also appear in the log)
+          # One mint per dispatch (429 pressure, see the header). 5 attempts with
+          # 120 s backoff if the Tunnelstore refuses.
+          TUNNEL_URL=""
+          for ATTEMPT in 1 2 3 4 5; do
+            nohup /tmp/cloudflared tunnel --no-autoupdate \
+              --url http://localhost:9000 > /tmp/cf-router.log 2>&1 &
             URL=""
             for _ in $(seq 1 50); do
-              URL=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$1" | head -n1 || true)
+              URL=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf-router.log | head -n1 || true)
               [ -n "$URL" ] && break
               sleep 2
             done
-            echo "$URL"
-          }
-          # attempt: (port, logfile) -> URL; on failure sleeps 90 s (backoff for 429)
-          mint() { # $1 = port, $2 = logfile
-            for ATTEMPT in 1 2 3; do
-              start_tunnel "$1" "$2"
-              URL=$(grab_url "$2")
-              [ -n "$URL" ] && { echo "$URL"; return 0; }
-              echo "::warning::tunnel for :$1 attempt $ATTEMPT produced no URL - backing off 90 s" >&2
-              tail -3 "$2" >&2 || true
-              pkill -f "localhost:$1" || true
-              sleep 90
-            done
-            echo ""; return 0
-          }
-          start_tunnel 8080 /tmp/cf-backend.log
-          start_tunnel 8081 /tmp/cf-tiles.log
-          start_tunnel 8090 /tmp/cf-admin.log
-          B=$(grab_url /tmp/cf-backend.log)
-          T=$(grab_url /tmp/cf-tiles.log)
-          A=$(grab_url /tmp/cf-admin.log)
-          # re-mint ONLY the stragglers (healthy tunnels keep running)
-          if [ -z "$B" ]; then B=$(mint 8080 /tmp/cf-backend.log); fi
-          if [ -z "$T" ]; then T=$(mint 8081 /tmp/cf-tiles.log); fi
-          if [ -z "$A" ]; then A=$(mint 8090 /tmp/cf-admin.log); fi
-          echo "BACKEND_TUNNEL_URL=$B" >> "$GITHUB_ENV"
-          echo "TILES_TUNNEL_URL=$T" >> "$GITHUB_ENV"
-          echo "ADMIN_TUNNEL_URL=$A" >> "$GITHUB_ENV"
-          [ -n "$B" ] && [ -n "$T" ] && [ -n "$A" ] \
-            || { echo "::error::tunnels unavailable - see logs above"; exit 1; }
+            if [ -n "$URL" ]; then TUNNEL_URL="$URL"; break; fi
+            echo "::warning::tunnel attempt $ATTEMPT produced no URL - backing off 120 s" >&2
+            tail -3 /tmp/cf-router.log >&2 || true
+            pkill -f "cloudflared tunnel" || true
+            sleep 120
+          done
+          echo "TUNNEL_URL=$TUNNEL_URL" >> "$GITHUB_ENV"
+          [ -n "$TUNNEL_URL" ] || { echo "::error::tunnel unavailable - see logs above"; exit 1; }
 
-      - name: Smoke through the public tunnels
+      - name: Smoke through the public origin
         run: |
           # A freshly minted trycloudflare hostname takes seconds to ~1 min to
           # propagate in DNS (run 47361997095: "Could not resolve host" on the very
@@ -168,16 +154,16 @@ jobs:
             done
             return 1
           }
-          wait_url "$BACKEND_TUNNEL_URL/health" || { echo "::error::backend /health via tunnel failed"; exit 1; }
-          wait_url "$TILES_TUNNEL_URL$STYLE_PATH" || { echo "::error::map style via tunnel failed"; exit 1; }
+          wait_url "$TUNNEL_URL/health" || { echo "::error::backend /health via tunnel failed"; exit 1; }
+          wait_url "$TUNNEL_URL$STYLE_PATH" || { echo "::error::map style via tunnel failed"; exit 1; }
           # the admin SPA must serve through its tunnel AND reach the API through the
           # same-origin /v1 proxy (nginx -> backend) - the real admin login proves
           # both (the /v1/admin/* routes are permission-guarded, so a real login is
           # the cheapest reliable proxy check)
-          wait_url "$ADMIN_TUNNEL_URL/" || { echo "::error::admin SPA via tunnel failed"; exit 1; }
+          wait_url "$TUNNEL_URL/" || { echo "::error::admin SPA via tunnel failed"; exit 1; }
           LOGIN_OK=0
           for _ in $(seq 1 9); do
-            if curl -fsS -m 15 -X POST "$ADMIN_TUNNEL_URL/v1/auth/login/password" \
+            if curl -fsS -m 15 -X POST "$TUNNEL_URL/v1/auth/login/password" \
               -H 'Content-Type: application/json' \
               -d '{"identifier":"15550088888","password":"contract-admin-pass-42"}' > /dev/null 2>&1; then
               LOGIN_OK=1; break
@@ -185,14 +171,14 @@ jobs:
             sleep 10
           done
           [ "$LOGIN_OK" = "1" ] || { echo "::error::admin login via same-origin proxy failed"; exit 1; }
-          echo "all three tunnels verified"
+          echo "public origin verified (backend + tiles + admin + app-style /v1 login)"
 
       - name: Seed demo accounts (register rider, admin-promote driver, verify logins)
         run: |
           # Same credentials the instrumented suite ships in this public repo
           # (DriverBoardInstrumentedTest e2e defaults). Nothing new is exposed: the
           # backend is the disposable seeded test stack, the data is fake.
-          B="$BACKEND_TUNNEL_URL"
+          B="$TUNNEL_URL"
           RIDER_PHONE="+37770000002"; DRIVER_PHONE="+37770000001"
           PASS="driver-e2e-pass-42"; ADMIN_PHONE="15550088888"; ADMIN_PASS="contract-admin-pass-42"
           reg() { curl -fsS -X POST "$B/v1/auth/register" -H 'Content-Type: application/json' \
@@ -218,21 +204,21 @@ jobs:
           echo "demo accounts ready (rider $RIDER_PHONE, driver $DRIVER_PHONE promoted, logins verified)"
 
       - name: Publish URLs to a maintainer-only DRAFT release
-        if: ${{ always() && env.BACKEND_TUNNEL_URL != '' }}
+        if: ${{ always() && env.TUNNEL_URL != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Draft releases are invisible to anonymous users - the durable out-of-band
-          # copy of the URL triple + demo credentials. The URLs are ALSO public-safe
-          # (job summary) by design: the stack is the disposable seeded test backend.
-          printf 'backend=%s\ntiles=%s\nstyle_path=%s\nadmin=%s\nrider_phone=%s\ndriver_phone=%s\npassword=%s\nadmin_phone=%s\nadmin_password=%s\nnote=valid until the keep-alive window ends; rebuild APKs (phone-apks.yml) against THIS backend+tiles URLs\n' \
-            "$BACKEND_TUNNEL_URL" "$TILES_TUNNEL_URL" "$STYLE_PATH" "$ADMIN_TUNNEL_URL" \
+          # copy of the URL + demo credentials. The URL is ALSO public-safe (job
+          # summary) by design: the stack is the disposable seeded test backend.
+          printf 'public_url=%s\nstyle_path=%s\nrider_phone=%s\ndriver_phone=%s\npassword=%s\nadmin_phone=%s\nadmin_password=%s\nnote=one origin serves the backend API (/v1/*, /health), the map tiles (/styles/*, /data/*) and the admin dashboard (/). Valid until the keep-alive window ends; rebuild APKs (phone-apks.yml) with backend_url=tiles_url=THIS URL\n' \
+            "$TUNNEL_URL" "$STYLE_PATH" \
             "+37770000002" "+37770000001" "driver-e2e-pass-42" \
             "15550088888" "contract-admin-pass-42" > public-backend-urls.txt
           gh release delete public-backend-draft --yes --cleanup-tag 2>/dev/null || true
           gh release create public-backend-draft --draft --prerelease \
             --title "Public backend (run ${{ github.run_id }})" \
-            --notes "Maintainer-only draft: tunnel URLs + demo credentials. Delete after use." \
+            --notes "Maintainer-only draft: tunnel URL + demo credentials. Delete after use." \
             public-backend-urls.txt
 
       - name: Job summary (public-safe)
@@ -240,12 +226,13 @@ jobs:
           {
             echo "## Public backend is up (run ${{ github.run_id }})"
             echo ""
-            echo "| Surface | URL |"
+            echo "ONE public origin (path-routed): **$TUNNEL_URL**"
+            echo ""
+            echo "| Surface | Path on the origin |"
             echo "| --- | --- |"
-            echo "| Backend API (apps) | $BACKEND_TUNNEL_URL |"
-            echo "| Map tiles (apps) | $TILES_TUNNEL_URL |"
-            echo "| Style path | $STYLE_PATH |"
-            echo "| Admin dashboard | $ADMIN_TUNNEL_URL |"
+            echo "| Backend API (apps) | \`/v1/*\`, \`/health\` |"
+            echo "| Map tiles (apps) | \`$STYLE_PATH\` + \`/data/*\` |"
+            echo "| Admin dashboard | \`/\` |"
             echo ""
             echo "### Demo logins (fake seeded data, disposable stack)"
             echo ""
@@ -255,7 +242,7 @@ jobs:
             echo "| Driver | +37770000001 | driver-e2e-pass-42 |"
             echo "| Admin (dashboard) | 15550088888 | contract-admin-pass-42 |"
             echo ""
-            echo "APKs: build with \`phone-apks.yml\` (backend_url = $BACKEND_TUNNEL_URL)."
+            echo "APKs: build with \`phone-apks.yml\` (backend_url = tiles_url = $TUNNEL_URL)."
             echo "Keep-alive: ${{ inputs.keep_alive_minutes || 300 }} min (GitHub job cap 6 h)."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -270,8 +257,10 @@ jobs:
             sleep 30
             curl -fsS --max-time 10 "http://localhost:8080/health" > /dev/null \
               || echo "::warning::backend health hiccup at iteration $i (tunnel may still be fine)"
+            curl -fsS --max-time 10 "http://localhost:9000/health" > /dev/null \
+              || echo "::warning::router hiccup at iteration $i"
             if ! pgrep -f "cloudflared tunnel" > /dev/null; then
-              echo "::error::cloudflared died - tunnel URLs are dead; APKs must be rebuilt after a re-dispatch"
+              echo "::error::cloudflared died - the tunnel URL is dead; APKs must be rebuilt after a re-dispatch"
               exit 1
             fi
           done

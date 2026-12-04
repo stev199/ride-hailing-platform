@@ -18,6 +18,10 @@ on:
       tiles_url:
         description: 'Public tiles tunnel URL (from public-backend.yml), e.g. https://yyy.trycloudflare.com'
         required: true
+      style_path:
+        description: 'Style path on the tiles origin (from public-backend.yml asset)'
+        default: '/styles/basic-preview/style.json'
+        required: false
       ref:
         description: 'Branch/tag to build'
         default: 'main'
@@ -50,7 +54,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app-rider:assembleDebug :app-driver:assembleDebug \
             -Papi.baseUrl='${{ inputs.backend_url }}' \
-            -Pmap.styleUrl='${{ inputs.tiles_url }}/styles/basic-preview/style.json' \
+            -Pmap.styleUrl='${{ inputs.tiles_url }}${{ inputs.style_path }}' \
             --no-daemon --stacktrace
 
       - name: Collect APKs + verify the URLs are inside the dex
