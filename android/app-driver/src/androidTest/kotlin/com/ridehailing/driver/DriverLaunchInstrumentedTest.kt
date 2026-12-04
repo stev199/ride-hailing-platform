@@ -109,18 +109,11 @@ class DriverLaunchInstrumentedTest {
             if (!onSettings) {
                 // Decisive diagnostics (runs 47441957253/47438039436): dump every
                 // visible text so the next round needs no guesswork.
+                // SemanticsNode.toString() carries text + testTags - no imports needed.
                 val onScreen = composeRule.onAllNodes(
                     androidx.compose.ui.test.SemanticsMatcher("any-node") { true },
                 ).fetchSemanticsNodes()
-                    .mapNotNull { node ->
-                        node.config.getOrNull(
-                            androidx.compose.ui.semantics.SemanticsProperties.Text,
-                        )?.joinToString(" ") { it.text }
-                    }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .take(30)
-                    .joinToString(" | ")
+                    .joinToString(" | ") { it.toString() }
                 assert(false) {
                     "Settings markers missing after 3 dual taps; on-screen texts: [$onScreen]"
                 }
