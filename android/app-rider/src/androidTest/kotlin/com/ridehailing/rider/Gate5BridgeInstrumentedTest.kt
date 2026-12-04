@@ -394,7 +394,7 @@ class Gate5BridgeInstrumentedTest {
             }
             assertTrue(
                 "consent toggle did not land in the REAL DataStore within 5s " +
-                    "(riderUseOfflineNetwork=${consent.riderUseOfflineNetwork}, meshConsent=${consent.meshConsent})",
+                    "(riderUseOfflineNetwork=${consent.riderUseOfflineNetwork}, driverAcceptOfflineRiders=${consent.driverAcceptOfflineRiders})",
                 consent.riderUseOfflineNetwork,
             )
         }
