@@ -67,7 +67,7 @@ jobs:
             aquasec/trivy:0.58.2 image --format cyclonedx --output /out/backend-sbom.json \
             ghcr.io/${{ github.repository }}/backend:${{ github.ref_name }}
           python3 -c 'import json; d=json.load(open("backend-sbom.json")); print("backend SBOM components:", len(d.get("components", [])))'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && steps.guard.outputs.present == 'true'
         with:
           name: sbom-backend
@@ -100,7 +100,7 @@ jobs:
             aquasec/trivy:0.58.2 image --format cyclonedx --output /out/admin-sbom.json \
             ghcr.io/${{ github.repository }}/admin:${{ github.ref_name }}
           python3 -c 'import json; d=json.load(open("admin-sbom.json")); print("admin SBOM components:", len(d.get("components", [])))'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && steps.guard.outputs.present == 'true'
         with:
           name: sbom-admin
@@ -198,7 +198,7 @@ jobs:
               "$SDK_TOOLS/apksigner" verify "$apk" || { echo "::error::$apk is NOT a valid signed APK"; exit 1; }
             fi
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ always() && steps.guard.outputs.present == 'true' }}
         with:
           name: android-release

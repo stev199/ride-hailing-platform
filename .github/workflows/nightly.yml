@@ -118,7 +118,7 @@ jobs:
       # r91 (run 46779283397 lesson): the driver-shard regression was UNDEBUGGABLE
       # because this job captured 62 storyboards + the logcat but UPLOADED NOTHING -
       # ship the evidence like android-screenshot-cells does.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && steps.guard.outputs.present == 'true'
         with:
           name: ui-nightly-${{ matrix.api-level }}-${{ matrix.locale }}-${{ matrix.theme }}
@@ -186,7 +186,7 @@ jobs:
             # font_scale put restarts the UI on a 2-core emulator, the launcher ANRs
             # and steals focus - RootViewWithoutFocusException) and are layout-irrelevant.
             NOT_CLASS="com.ridehailing.rider.BookingInstrumentedTest,com.ridehailing.rider.ChatShareInstrumentedTest,com.ridehailing.rider.NotificationsInstrumentedTest,com.ridehailing.rider.SafetyInstrumentedTest,com.ridehailing.rider.Gate5BridgeInstrumentedTest,com.ridehailing.driver.DriverBoardInstrumentedTest" ./scripts/run-ui-tests.sh all 0 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && steps.guard.outputs.present == 'true'
         with:
           name: shots-${{ matrix.profile }}-font${{ matrix.font-scale }}
@@ -261,7 +261,7 @@ jobs:
             adb shell am instrument -w -e class com.ridehailing.rider.MeshRevocationRecoveryInstrumentedTest#relaunchAfterRevoke_consentSurvived_appRecovers -e revocationLane true -e viewerUrl http://127.0.0.1:7070 com.ridehailing.rider.test/androidx.test.runner.AndroidJUnitRunner | tee rr-inv2.log
             grep -q "OK (1 test)" rr-inv2.log && ! grep -qi "ignored" rr-inv2.log || { echo "::error::inv2 (recovery after revoke) did not report OK"; tail -40 rr-inv2.log; exit 1; }
             echo "B-3 recovery lane GREEN: consent survived the platform process death + the app recovers with the permission revoked"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && steps.guard.outputs.present == 'true'
         with:
           name: mesh-revocation-recovery
@@ -299,7 +299,7 @@ jobs:
           if grep -qE "✗" load-test.log; then
             echo "::error::load threshold/check breached - see load-test.log"; exit 1
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: load-test-evidence

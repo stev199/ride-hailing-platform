@@ -44,7 +44,7 @@ jobs:
           ./gradlew :app-rider:assembleDebug :app-driver:assembleDebug :app-mobile:assembleDebug \
             :app-rider:assembleDebugAndroidTest :app-driver:assembleDebugAndroidTest :app-mobile:assembleDebugAndroidTest \
             --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: audit-apks
           path: android/app-*/build/outputs/apk/**/*.apk
@@ -93,7 +93,7 @@ jobs:
         if: always()
         run: |
           rg -l "FATAL EXCEPTION" artifacts/ && { echo "::error::crash found in logcat"; exit 1; } || echo "no crashes"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phone-audit-evidence
