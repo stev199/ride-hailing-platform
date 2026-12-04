@@ -191,9 +191,9 @@ jobs:
             | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("tokens",d.get("pair",d)).get("accessToken",""))')
           [ -n "$AT" ] || { echo "::error::admin login response had no tokens.accessToken"; exit 1; }
           # find the driver user id (admin users listing), then promote to DRIVER
-          UID=$(curl -fsS "$B/v1/admin/users?query=$DRIVER_PHONE" -H "Authorization: Bearer $AT" \
+          TARGET_UID=$(curl -fsS "$B/v1/admin/users?query=$DRIVER_PHONE" -H "Authorization: Bearer $AT" \
             | python3 -c 'import json,sys; d=json.load(sys.stdin); u=d["users"][0] if isinstance(d,dict) and d.get("users") else (d[0] if isinstance(d,list) else d); print(u["id"])')
-          curl -fsS -X PATCH "$B/v1/admin/users/$UID" -H "Authorization: Bearer $AT" \
+          curl -fsS -X PATCH "$B/v1/admin/users/$TARGET_UID" -H "Authorization: Bearer $AT" \
             -H 'Content-Type: application/json' -d '{"role":"DRIVER"}' > /dev/null
           # both logins must succeed through the tunnel
           for P in "$RIDER_PHONE" "$DRIVER_PHONE"; do
