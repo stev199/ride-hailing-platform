@@ -20,16 +20,12 @@ on:
       step_mode:
         description: 'Tests wait for Next in the viewer'
         default: 'false'
-      viewer_token:
-        description: 'Pre-generated viewer token (hex). Leave empty to let the run generate one; the token is NEVER printed to the public log - it is delivered out-of-band to the dispatcher.'
-        default: ''
-        required: false
       keep_alive_minutes:
         description: 'Inspect window after tests (max 30)'
         default: '10'
 
 permissions:
-  contents: read
+  contents: write   # live-view-draft release asset (maintainer-only delivery); dispatch-only workflow, never runs on PRs
 
 jobs:
   guard:
@@ -83,14 +79,14 @@ jobs:
         env:
           KEEP: ${{ inputs.keep_alive_minutes }}
         run: |
-          # TURBO public-repo safety: the dispatcher may supply the token as an input
-          # (so it exists ONLY in the dispatch call and the dispatcher's own records);
-          # UI dispatches fall back to a per-run random token. Either way it is
-          # ::add-mask::-ed for the WHOLE job log - every accidental print renders as
-          # *** - and the URL+token pair is NEVER written to annotations or summaries
-          # (TURBO: the pair travels out-of-band only, e.g. a one-line chat message).
-          TOKEN="${{ inputs.viewer_token }}"
-          [ -n "$TOKEN" ] || TOKEN=$(openssl rand -hex 16)
+          # T21 (run 47301744313): a dispatch INPUT is echoed RAW in the "Run" script
+          # block BEFORE any in-script ::add-mask:: can register - the input leaked
+          # once. The token is therefore ALWAYS generated here (nothing to echo) and
+          # masked for the whole job before anything else runs. Delivery is
+          # out-of-band only: a maintainer-only DRAFT release asset (see the
+          # publish step) plus a one-line message to the dispatcher; the URL+token
+          # pair NEVER appears in annotations, summaries or logs.
+          TOKEN=$(openssl rand -hex 16)
           echo "::add-mask::$TOKEN"
           echo "VIEWER_TOKEN_VALUE=$TOKEN" >> "$GITHUB_ENV"
           cd tools/test-viewer && npm ci --no-audit --no-fund
@@ -102,6 +98,22 @@ jobs:
           # "stuck at loading" shipped because page fetches were unauthenticated;
           # a viewer regression now fails the run instead of a dead page.
           node smoke.js
+      - name: Publish URL+token to a maintainer-only DRAFT release
+        if: ${{ always() && env.TUNNEL_URL != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GITHUB_ENV-injected values are never echoed (no step env: block carries
+          # them), so this printf does not leak. Draft releases are invisible to
+          # anonymous users - the only durable out-of-band channel on a public repo.
+          printf 'tunnel=%s\ntoken=%s\nnote=viewer requires ?token=<token>; delete this draft when done\n' \
+            "$TUNNEL_URL" "$VIEWER_TOKEN_VALUE" > live-view-urls.txt
+          gh release delete live-view-draft --yes --cleanup-tag 2>/dev/null || true
+          gh release create live-view-draft --draft --prerelease \
+            --title "Live View (run ${{ github.run_id }})" \
+            --notes "Maintainer-only draft: tunnel URL + viewer token. Delete after use." \
+            live-view-urls.txt
+
       - name: Install Android SDK components (emulator is NOT preinstalled on ubuntu-24.04)
         run: |
           export ANDROID_HOME=/usr/local/lib/android/sdk
