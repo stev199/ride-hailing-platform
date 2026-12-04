@@ -93,3 +93,26 @@ absent-features list). Token contract: board-13 ("Mono UI kit").
 - Phase 4: FEATURE_COVERAGE refreshed (75 wired=yes, 0 plan; shorthand test names mapped to
   the real instrumented classes; audit note added). PR #12 head = latest; kept DRAFT (merge
   is the user's call). UX_STATE closes here.
+
+## TURBO VERIFICATION PASS (2026-12-04) — pipeline live, UI lanes green, gate5 open
+Batch log (all on turbo-ci; each push = full matrix):
+- 81ea6d6 batch-1: tuned 17-job pipeline + docs (TEST_BASELINE/DEFECTS/BLOCKERS quarantine).
+  Push-event lag caused a dispatch/push concurrency collision (47243093437 cancelled 47242753090) - benign.
+- ff5b310 batch-2: T13 (lane CLASS_LIST needs $GITHUB_OUTPUT, not stdout), T14 (UI-lane
+  download re-anchored path: android), T15 (report scrub now redacts mesh node keys/bearer/
+  passwords; gitleaks gate kept - it BLOCKED 39 credential-shaped strings in run 2, working as intended).
+- 3734fdb batch-3: T18 (direct-mode TAPK path = outputs/apk/androidTest - AGP layout; run 47247316782 = 15/21).
+- 4da441b batch-4: T16 (Notifications inbox pairing was two-pass racy -> single-scan
+  ride-anchored matcher), T17 (booking_pickup scrolled out of the CARD viewport -> performScrollTo).
+  Run 47249009175 = 17/18; run 47250970577 (batch-4) = ALL 6 UI LANES GREEN + all e2e except gate5.
+- OPEN: e2e-mesh-gate5 red in 47250970577 - "consent toggle did not land in the REAL DataStore"
+  (bridge itself ready+healthy; the failure is the consent-first toggle step of Gate5Bridge
+  InstrumentedTest). Not yet root-caused - it was GREEN in runs 1-3, so suspect per-class
+  process isolation interacting with the consent step, or a flake. NEXT SESSION: pull the
+  gate5 log of 47250970577, check the consent step's fresh-process assumption, 3-strike rule applies.
+- STILL PENDING: e2e-cross-actor verdict of 47250970577 (was in_progress at cutoff);
+  lane rebalance from class-timings.json (the runner now emits real per-class wall-clock);
+  live-view dispatch (token via dispatch input, masked - one chat line to the user);
+  merge turbo-ci -> main; Pages /runs/<id>/ + /latest/; docs/VERIFICATION_REPORT.md.
+NOTE: this UX_STATE commit is LOCAL ONLY (pushing docs now would cancel the in-flight
+cross-actor job via the concurrency group). Push it together with the gate5 fix.
