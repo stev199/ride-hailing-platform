@@ -106,7 +106,24 @@ class DriverLaunchInstrumentedTest {
                     // tap eaten or not yet composed - bounded retry
                 }
             }
-            assert(onSettings) { "Settings tab never showed the login card after 3 taps" }
+            if (!onSettings) {
+                // Decisive diagnostics (runs 47441957253/47438039436): dump every
+                // visible text so the next round needs no guesswork.
+                val onScreen = composeRule.onAllNodes(
+                    androidx.compose.ui.semantics.SemanticsMatcher("any") { true },
+                ).fetchSemanticsNodes()
+                    .mapNotNull { node ->
+                        androidx.compose.ui.semantics.SemanticsProperties.Text.getOrNull(node)
+                            ?.joinToString(" ") { it.text }
+                    }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(30)
+                    .joinToString(" | ")
+                assert(false) {
+                    "Settings markers missing after 3 dual taps; on-screen texts: [$onScreen]"
+                }
+            }
         }
 
         storyboard.step("Return to the Home tab - driver map screen") {

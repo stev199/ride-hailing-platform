@@ -107,10 +107,20 @@ class ModeGateInstrumentedTest {
             composeRule.onNodeWithTag("settings_pane_scroll", useUnmergedTree = true)
                 .performScrollToNode(hasTestTag("offline_download"))
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
-                .performSemanticsAction(
-                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
-                )
+            // Audit 47441957253: the OnClick action itself can fail when the mode
+            // flip recreates the shell mid-action - fall back to a touch click.
+            try {
+                composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                    .performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+            } catch (_: Throwable) {
+                try {
+                    composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                        .performClick()
+                } catch (_: Throwable) {
+                }
+            }
             composeRule.waitForIdle()
             // Driver shell: the duty card replaces the rider booking sheet.
             val shown = System.currentTimeMillis() + 8_000
