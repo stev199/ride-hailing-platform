@@ -252,8 +252,11 @@ fun RiderMapScreen(
                     MonoSheet {
                         Column(
                             modifier = Modifier
-                                .verticalScroll(rememberScrollState())
+                                // heightIn FIRST (outer), then the scroll: the other
+                                // order made the column a FIXED 520dp box whose children
+                                // past the budget measured 0x0 (CI run 47410847654 dump).
                                 .heightIn(max = 520.dp)
+                                .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {

@@ -21,6 +21,7 @@ import com.ridehailing.core.data.prefs.ModeStore
 import com.ridehailing.core.data.prefs.Session
 import com.ridehailing.core.data.prefs.ThemeStore
 import com.ridehailing.core.data.network.AuthRepository
+import com.ridehailing.core.data.network.BackendUrlResolver
 import com.ridehailing.core.map.ContactsCard
 import com.ridehailing.core.map.DriverMapScreen
 import com.ridehailing.core.map.FaqCard
@@ -72,10 +73,18 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var auth: AuthRepository
 
+    @Inject
+    lateinit var backendUrlResolver: BackendUrlResolver
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Outbox v1: drain on start (same contract as the single-mode shells).
         lifecycleScope.launch { outbox.drain(transport = null) }
+        // Durable-URL: resolve the CURRENT backend tunnel at startup (empty bootstrap
+        // in dev/CI -> no-op). Login/booking keep working across tunnel re-mints.
+        lifecycleScope.launch {
+            backendUrlResolver.refresh(BuildConfig.BACKEND_URL_BOOTSTRAP)
+        }
         setContent {
             val systemDark = isSystemInDarkTheme()
             val themePref by themeStore.themePreference

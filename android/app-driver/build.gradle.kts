@@ -34,6 +34,13 @@ android {
         )
         buildConfigField(
             "String",
+            // Durable-URL bootstrap: the STABLE raw.githubusercontent file that always
+            // carries the CURRENT backend tunnel URL. Empty for dev/CI (10.0.2.2 path).
+            "BACKEND_URL_BOOTSTRAP",
+            "\"${project.findProperty("backend.bootstrap") as? String ?: ""}\"",
+        )
+        buildConfigField(
+            "String",
             "MAP_STYLE_URL",
             // Round-13: default MUST match MapConfig.EMULATOR_STYLE_URL ("basic-preview" is
             // the only style tileserver-gl v4.6.2 bundles). The stale /styles/basic default

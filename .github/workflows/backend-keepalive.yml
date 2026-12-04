@@ -1,0 +1,34 @@
+name: Backend keepalive
+
+# Durable-URL design (2026-12): quick-tunnel hostnames die with their runner job, so a
+# schedule re-mints the public backend every 6h. Each public-backend run publishes the
+# fresh hostname to the `phone-backend` branch (backend-url.txt); the phone app resolves
+# that STABLE raw.githubusercontent URL at startup, so the APK never needs a rebuild and
+# the backend stays reachable around the clock. Manual dispatch also works.
+
+on:
+  schedule:
+    # Every 6 hours, just before the previous keep-alive window ends.
+    - cron: '45 5,11,17,23 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  actions: write # only to re-dispatch public-backend.yml
+
+concurrency:
+  group: backend-keepalive
+  cancel-in-progress: false
+
+jobs:
+  re-mint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-dispatch Public Backend (fresh tunnel + fresh URL file)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run public-backend.yml \
+            --repo "${{ github.repository }}" \
+            --ref main
+          echo "dispatched public-backend.yml from schedule $(date -u +%FT%TZ)"

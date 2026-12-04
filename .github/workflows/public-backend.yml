@@ -203,6 +203,24 @@ jobs:
           done
           echo "demo accounts ready (rider $RIDER_PHONE, driver $DRIVER_PHONE promoted, logins verified)"
 
+      - name: Publish stable URL file to the phone-backend branch
+        run: |
+          # Durable-URL design: quick-tunnel hostnames die with the runner, so the
+          # phone app resolves the CURRENT backend at startup from a STABLE file URL
+          # (raw.githubusercontent on this branch). This step force-refreshes that
+          # file every run; the backend-keepalive schedule re-runs this workflow every
+          # 6h so the file always points at a live tunnel. The URL is public by design
+          # (disposable seeded demo backend - no real user data, no secrets inside).
+          git config user.name "phone-backend-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch origin phone-backend 2>/dev/null || true
+          git checkout -B phone-backend "$(git rev-parse origin/phone-backend 2>/dev/null || echo HEAD)"
+          printf '%s\n' "$TUNNEL_URL" > backend-url.txt
+          printf 'style_path=%s\nrefreshed_at=%s\nrun=%s\n' "$STYLE_PATH" "$(date -u +%FT%TZ)" "${{ github.run_id }}" >> backend-url.txt
+          git add backend-url.txt
+          git commit -m "backend url refresh (run ${{ github.run_id }})" || true
+          git push origin phone-backend --force
+
       - name: Publish URLs to a maintainer-only DRAFT release
         if: ${{ always() && env.TUNNEL_URL != '' }}
         env:

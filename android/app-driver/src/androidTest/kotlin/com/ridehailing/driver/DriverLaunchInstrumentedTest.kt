@@ -59,7 +59,11 @@ class DriverLaunchInstrumentedTest {
             // CI driver shard on a fresh boot passes) - wait for the node to be
             // COMPOSED (bounded waitUntil) before the displayed assert, so the check
             // stays honest (still fails if the card never comes) without racing layout.
+            // Phone-fix: a sibling class (DriverBoard) signs in before this class runs,
+            // so the settings tab shows the board-08 ACCOUNT board (auth_account_title)
+            // instead of the signed-out login card (auth_subtitle). Either counts.
             val expectedSettings = activity.getString(ScreensR.string.auth_subtitle)
+            val expectedAccount = activity.getString(ScreensR.string.auth_account_title)
             var onSettings = false
             for (attempt in 1..3) {
                 composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
@@ -67,9 +71,16 @@ class DriverLaunchInstrumentedTest {
                 try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {
                         composeRule.onAllNodesWithText(expectedSettings)
-                            .fetchSemanticsNodes().isNotEmpty()
+                            .fetchSemanticsNodes().isNotEmpty() ||
+                            composeRule.onAllNodesWithText(expectedAccount)
+                                .fetchSemanticsNodes().isNotEmpty()
                     }
-                    composeRule.onNodeWithText(expectedSettings).assertIsDisplayed()
+                    if (composeRule.onAllNodesWithText(expectedAccount)
+                            .fetchSemanticsNodes().isNotEmpty()) {
+                        composeRule.onNodeWithText(expectedAccount).assertIsDisplayed()
+                    } else {
+                        composeRule.onNodeWithText(expectedSettings).assertIsDisplayed()
+                    }
                     onSettings = true
                     break
                 } catch (_: AssertionError) {

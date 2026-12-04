@@ -33,6 +33,13 @@ android {
         )
         buildConfigField(
             "String",
+            // Durable-URL bootstrap: the STABLE raw.githubusercontent file that always
+            // carries the CURRENT backend tunnel URL. Empty for dev/CI (10.0.2.2 path).
+            "BACKEND_URL_BOOTSTRAP",
+            "\"${project.findProperty("backend.bootstrap") as? String ?: ""}\"",
+        )
+        buildConfigField(
+            "String",
             "MAP_STYLE_URL",
             "\"${project.findProperty("map.styleUrl") as? String ?: "http://10.0.2.2:8081/styles/basic-preview/style.json"}\"",
         )

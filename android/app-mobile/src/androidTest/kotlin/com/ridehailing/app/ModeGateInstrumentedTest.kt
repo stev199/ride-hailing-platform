@@ -5,7 +5,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ridehailing.core.ui.R
@@ -83,6 +85,9 @@ class ModeGateInstrumentedTest {
                 composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true)
                     .performSemanticsAction(SemanticsActions.OnClick)
             }
+            composeRule.onNodeWithTag("settings_pane_scroll", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("account_switch_mode"))
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
             // Driver shell: the duty card replaces the rider booking sheet.
@@ -97,6 +102,9 @@ class ModeGateInstrumentedTest {
                 .assertExists("the bottom bar label must read Drive in the driver shell")
         }
         storyboard.step("...and back to the rider mode") {
+            composeRule.onNodeWithTag("settings_pane_scroll", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("account_switch_mode"))
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
             val shown = System.currentTimeMillis() + 8_000

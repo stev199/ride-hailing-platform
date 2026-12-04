@@ -68,6 +68,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app-mobile:assembleDebug \
             -Papi.baseUrl='${{ inputs.backend_url }}' \
+            -Pbackend.bootstrap='https://raw.githubusercontent.com/${{ github.repository }}/phone-backend/backend-url.txt' \
             -Pmap.styleUrl='${{ inputs.tiles_url }}${{ inputs.style_path }}' \
             --no-daemon --stacktrace
 

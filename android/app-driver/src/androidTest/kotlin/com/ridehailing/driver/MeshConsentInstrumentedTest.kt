@@ -119,6 +119,13 @@ class MeshConsentInstrumentedTest {
             org.junit.Assert.assertTrue(c.relayOnlyWhileCharging)
         }
         storyboard.step("Relay cap honesty line shows the default cap") {
+            // Phone-fix: the cap line sits at the BOTTOM of the board-10 consent card
+            // (below the diagram + three toggles) - scroll it into view first, exactly
+            // like the toggles in openSettings.
+            composeRule.onNodeWithTag("settings_pane_scroll").performScrollToNode(
+                hasTestTag("mesh_toggle_relay_charging"),
+            )
+            composeRule.waitForIdle()
             composeRule.onNodeWithText(
                 composeRule.activity.getString(MapR.string.mesh_relay_cap, ConsentStore.DEFAULT_RELAY_DAILY_CAP),
             ).assertIsDisplayed()

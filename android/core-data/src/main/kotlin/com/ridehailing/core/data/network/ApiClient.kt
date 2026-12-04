@@ -69,7 +69,13 @@ object ApiClientFactory {
                 requestTimeoutMillis = 15_000
                 socketTimeoutMillis = 15_000
             }
-            if (baseUrl != null) defaultRequest { url(baseUrl.trimEnd('/')) }
+            // Durable-URL: re-resolve the base PER REQUEST so a runtime-refreshed
+            // tunnel URL (BackendUrlResolver -> BackendUrl.current) applies without
+            // rebuilding the client or the APK. Null current = baked baseUrl.
+            defaultRequest {
+                val effective = BackendUrl.current ?: baseUrl
+                if (effective != null) url(effective.trimEnd('/'))
+            }
         }
 }
 

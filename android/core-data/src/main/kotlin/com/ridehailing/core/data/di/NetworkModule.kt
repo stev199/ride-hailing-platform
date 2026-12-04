@@ -37,7 +37,11 @@ object NetworkModule {
     @Named("apiBaseUrl")
     fun apiBaseUrl(@ApplicationContext context: Context): String = resolveBaseUrl(context)
 
-    private fun resolveBaseUrl(context: Context): String = try {
+    private fun resolveBaseUrl(context: Context): String =
+        // Durable-URL: a startup-refreshed override wins over the baked constant
+        // (the phone APK keeps working after the tunnel re-mints).
+        com.ridehailing.core.data.network.BackendUrl.current
+            ?: try {
         val field = Class.forName(context.packageName + ".BuildConfig")
             .getDeclaredField("API_BASE_URL")
         field.get(null) as? String

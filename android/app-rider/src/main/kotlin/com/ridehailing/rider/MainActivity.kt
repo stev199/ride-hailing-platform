@@ -29,6 +29,7 @@ import com.ridehailing.core.ui.AppMode
 import com.ridehailing.core.ui.ModeNavApp
 import com.ridehailing.core.ui.RideHailingTheme
 import com.ridehailing.rider.BuildConfig
+import com.ridehailing.core.data.network.BackendUrlResolver
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -45,11 +46,19 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var outbox: OutboxRepository
 
+    @Inject
+    lateinit var backendUrlResolver: com.ridehailing.core.data.network.BackendUrlResolver
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Outbox v1: drain on start. No transport is bound yet (Phase 5 wires the network
         // client); the call is a real graph exercise that reports every due row as skipped.
         lifecycleScope.launch { outbox.drain(transport = null) }
+        // Durable-URL: resolve the CURRENT backend tunnel before the first screen
+        // composes (dev/CI bootstrap is empty -> no-op, baked 10.0.2.2 stays).
+        lifecycleScope.launch {
+            backendUrlResolver.refresh(BuildConfig.BACKEND_URL_BOOTSTRAP)
+        }
         setContent {
             val systemDark = isSystemInDarkTheme()
             // Persisted theme choice (null = follow system). Until the settings screen
