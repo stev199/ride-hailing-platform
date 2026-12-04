@@ -116,3 +116,30 @@ Batch log (all on turbo-ci; each push = full matrix):
   merge turbo-ci -> main; Pages /runs/<id>/ + /latest/; docs/VERIFICATION_REPORT.md.
 NOTE: this UX_STATE commit is LOCAL ONLY (pushing docs now would cancel the in-flight
 cross-actor job via the concurrency group). Push it together with the gate5 fix.
+
+## TURBO VERIFICATION PASS continued (2026-12-04, session 2)
+- Batch-5 4aa817a: gate5 consent DataStore race (T19 deadline poll) + ui-timings v2 REAL
+  per-class wall-clock merged from run 47250970577's green lanes (safety 120s, chatshare 66s,
+  meshconsent 64s, riderlaunch 42s, notifications 39s, offline 22s, revocation 21s, driver
+  meshconsent 27s, driverlaunch 15s; v1 estimates were 3-5x inflated). LPT split now
+  2.0/1.4/1.4/1.4 min rider instrument time. Run 47297112477: android-build red - MeshConsent
+  has no meshConsent field (T19 assert message) -> batch-6 e5c0e00 field fix.
+- Run 47298538658 (batch-6): ALL 22 TEST CELLS GREEN (gate5 green, all lanes green, all e2e
+  green) - only report-publish red: gitleaks 24 post-scrub findings ALL in
+  logcat/emulator-5554.log > the 8MB scrub cap (11.5MB per-class logcats; T20). Batch-7
+  a258231: scrub cap 200MB for text logs (verified locally: zero findings on the real logcat).
+- Live-view: run 47301744313 exposed T21 - the viewer_token dispatch input was echoed RAW in
+  the "Run" script block BEFORE ::add-mask:: registered (tunnel dead by then, worthless).
+  Batch-8 9eb1828: token ALWAYS generated in-script + masked first; delivery via maintainer-only
+  DRAFT release (live-view-draft, asset live-view-urls.txt) + chat line; contents:write scoped
+  to this dispatch-only workflow.
+- Run 47307912775 (live-view, in flight at cutoff): fixed workflow; when it reaches the
+  publish step, fetch the draft asset via authenticated API and send the user the tunnel
+  URL + token one-liner; verify 200 with token / 401 without.
+- Run 47307891130 (CI batch-8, cut short at cutoff): android-build red on
+  :core-map:testDebugUnitTest (unit test, batch-8 touched NO Kotlin - flake or cache issue;
+  root-cause next session; consider gradle test retry or re-run first).
+- NEXT SESSION ORDER: (1) root-cause/re-run android-build unit test red on 9eb1828; (2) live-view
+  draft-asset fetch + user chat line; (3) re-run failed jobs or push for the clean 22/22 verdict;
+  (4) merge turbo-ci -> main (Pages deploy /runs/<id>/ + /latest/); (5) docs/VERIFICATION_REPORT.md
+  (FEATURE_COVERAGE 75 wired=yes rows -> test -> evidence; DEFECTS T13-T21; deviations).
