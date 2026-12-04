@@ -1037,8 +1037,14 @@ jobs:
           # from the EPHEMERAL per-run test backend (seeded users, mesh bridge node
           # keys) - dead when the compose stack dies, but never relied on: redact.
           # Restored gallery history (runs/<id>/...) is scrubbed with the same pass.
-          find _site -type f \( -name '*.log' -o -name '*.txt' -o -name '*.json' -o -name '*.jsonl' \) \
-                 -size -8M -print0 | xargs -0 sed -i -E \
+          find _site -type f \( -name '*.log' -o -name '*.txt' \) -size -200M -print0 \
+            | xargs -0 sed -i -E \
+            -e 's/(key["'"'"':= ]+)[0-9a-f]{16,}/\1***REDACTED***/Ig' \
+            -e 's/(authorization["'"'"':= ]+bearer["'"'"':= ]+)[A-Za-z0-9._~-]{12,}/\1***REDACTED***/Ig' \
+            -e 's/(token["'"'"':= ]+)[A-Za-z0-9._~-]{16,}/\1***REDACTED***/Ig' \
+            -e 's/(password["'"'"':= ]+)[^" ]{6,}/\1***REDACTED***/Ig' || true
+          find _site -type f \( -name '*.json' -o -name '*.jsonl' \) -size -8M -print0 \
+            | xargs -0 sed -i -E \
             -e 's/(key["'"'"':= ]+)[0-9a-f]{16,}/\1***REDACTED***/Ig' \
             -e 's/(authorization["'"'"':= ]+bearer["'"'"':= ]+)[A-Za-z0-9._~-]{12,}/\1***REDACTED***/Ig' \
             -e 's/(token["'"'"':= ]+)[A-Za-z0-9._~-]{16,}/\1***REDACTED***/Ig' \
