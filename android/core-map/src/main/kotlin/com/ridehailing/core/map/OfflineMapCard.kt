@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +33,13 @@ private sealed interface OfflineStatus {
 }
 
 /**
- * Offline maps card (P3-1): download the city extract for airplane-mode use, list
- * stored regions, delete one. Lives OUTSIDE the auth gate (offline-first: an anonymous
- * rider can prepare offline maps too). CI visibility: rendered signed-out in the
- * Settings tab. All composable string formatting happens at composition; the download
- * callbacks only update [OfflineStatus] state.
+ * Offline maps card (P3-1; ux-overhaul board-09): download the city extract for
+ * airplane-mode use, list stored regions with delete, progress bar while downloading.
+ * Lives OUTSIDE the auth gate (offline-first: an anonymous rider can prepare offline
+ * maps too). CI visibility: rendered signed-out in the Settings tab. All composable
+ * string formatting happens at composition; the download callbacks only update
+ * [OfflineStatus] state. Board-09 look: mono title + caption, region rows with a
+ * delete chip, then the black "Download a city" button.
  */
 @Composable
 fun OfflineMapCard(
@@ -61,74 +64,94 @@ fun OfflineMapCard(
 
     LaunchedEffect(Unit) { refresh() }
 
-    Card(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = stringResource(R.string.offline_title), style = com.ridehailing.core.ui.MonoBodyStrong)
-            com.ridehailing.core.ui.MonoButton(
-                text = stringResource(R.string.offline_download),
-                onClick = {
-                    scope.launch {
-                        manager.download(config = config, name = "city-extract").collect { result ->
-                            status = when (result) {
-                                is OfflineDownloadResult.Progress -> OfflineStatus.Progress(result.percent)
-                                is OfflineDownloadResult.Success -> OfflineStatus.Done
-                                is OfflineDownloadResult.Failure -> OfflineStatus.Failed(result.reason)
-                            }
-                            if (result !is OfflineDownloadResult.Progress) refresh()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text = stringResource(R.string.offline_title), style = com.ridehailing.core.ui.MonoTitle)
+        Text(
+            text = stringResource(R.string.offline_caption),
+            style = com.ridehailing.core.ui.MonoCaption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        com.ridehailing.core.ui.MonoButton(
+            text = stringResource(R.string.offline_download),
+            onClick = {
+                scope.launch {
+                    manager.download(config = config, name = "city-extract").collect { result ->
+                        status = when (result) {
+                            is OfflineDownloadResult.Progress -> OfflineStatus.Progress(result.percent)
+                            is OfflineDownloadResult.Success -> OfflineStatus.Done
+                            is OfflineDownloadResult.Failure -> OfflineStatus.Failed(result.reason)
                         }
+                        if (result !is OfflineDownloadResult.Progress) refresh()
                     }
-                },
-                enabled = status !is OfflineStatus.Progress,
-                modifier = Modifier.semantics { testTag = "offline_download" },
-            )
-            when (val s = status) {
-                is OfflineStatus.Progress -> Text(
+                }
+            },
+            enabled = status !is OfflineStatus.Progress,
+            modifier = Modifier.semantics { testTag = "offline_download" },
+        )
+        when (val s = status) {
+            is OfflineStatus.Progress -> {
+                LinearProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
                     text = stringResource(R.string.offline_progress, s.percent),
                     style = com.ridehailing.core.ui.MonoCaption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { testTag = "offline_status" },
                 )
-                is OfflineStatus.Done -> Text(
-                    text = stringResource(R.string.offline_done),
-                    style = com.ridehailing.core.ui.MonoCaption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { testTag = "offline_status" },
-                )
-                is OfflineStatus.Failed -> Text(
-                    text = stringResource(R.string.offline_failed, s.reason),
-                    style = com.ridehailing.core.ui.MonoBody,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { testTag = "offline_status" },
-                )
-                OfflineStatus.Idle -> {}
             }
-            regions.forEach { region ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = region.name,
-                        style = com.ridehailing.core.ui.MonoBodyStrong,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { testTag = "offline_region_${region.id}" },
-                    )
-                    com.ridehailing.core.ui.MonoChip(
-                        text = stringResource(R.string.offline_delete),
-                        onClick = {
-                            scope.launch {
-                                manager.deleteRegion(region.id)
-                                refresh()
-                            }
-                        },
-                    )
-                }
-            }
-            if (regions.isEmpty() && status !is OfflineStatus.Progress) {
+            is OfflineStatus.Done -> Text(
+                text = stringResource(R.string.offline_done),
+                style = com.ridehailing.core.ui.MonoCaption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { testTag = "offline_status" },
+            )
+            is OfflineStatus.Failed -> Text(
+                text = stringResource(R.string.offline_failed, s.reason),
+                style = com.ridehailing.core.ui.MonoBody,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { testTag = "offline_status" },
+            )
+            OfflineStatus.Idle -> {}
+        }
+        regions.forEach { region ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Icon(
+                    com.ridehailing.core.ui.MonoIcons.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
-                    text = stringResource(R.string.offline_noRegions),
-                    style = com.ridehailing.core.ui.MonoCaption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = region.name,
+                    style = com.ridehailing.core.ui.MonoBodyStrong,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { testTag = "offline_region_${region.id}" },
+                )
+                com.ridehailing.core.ui.MonoChip(
+                    text = stringResource(R.string.offline_delete),
+                    onClick = {
+                        scope.launch {
+                            manager.deleteRegion(region.id)
+                            refresh()
+                        }
+                    },
                 )
             }
+        }
+        if (regions.isEmpty() && status !is OfflineStatus.Progress) {
+            Text(
+                text = stringResource(R.string.offline_noRegions),
+                style = com.ridehailing.core.ui.MonoCaption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

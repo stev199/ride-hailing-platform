@@ -1,0 +1,101 @@
+name: Phone audit (one emulator session)
+
+# The full-app audit the phone-fix round needs: ONE emulator boot, EVERYTHING inside
+# it - the backend compose stack up on the host, the rider suite, the driver suite and
+# the unified app's mode-gate suite run back-to-back against the same device, with
+# storyboard screenshots + recordings + logcat collected for every module. No repeated
+# emulator spins: this job is the single visual/functional gate for a UI overhaul.
+#
+# Dispatch after pushing the UI changes; artifacts land as ui-all-0/*.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch/tag to audit'
+        default: 'main'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-audit
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build debug APKs (all three modules)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Publish mesh-core to mavenLocal
+        run: |
+          cd mesh-core && chmod +x gradlew && ./gradlew --no-daemon publishToMavenLocal
+      - name: Assemble app-rider / app-driver / app-mobile (+ their androidTest APKs)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :app-rider:assembleDebug :app-driver:assembleDebug :app-mobile:assembleDebug \
+            :app-rider:assembleDebugAndroidTest :app-driver:assembleDebugAndroidTest :app-mobile:assembleDebugAndroidTest \
+            --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-apks
+          path: android/app-*/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+  one-session:
+    name: ONE emulator session - all suites, all screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Enable KVM (D4)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm || { echo "KVM missing"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: audit-apks
+          path: android
+      - name: Backend test stack up + healthy + seeded (rider AND driver)
+        run: |
+          make up-test && ./scripts/wait-for-health.sh
+          ./scripts/seed-test.sh audit-rider
+          ./scripts/seed-test.sh audit-driver
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          # google_apis (NOT aosp_atd): ATD renders black screenshots - this job IS the
+          # visual evidence pass, so it needs the real display pipeline.
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -cores 2 -memory 3072 -camera-back none -camera-front none
+          # ONE boot, all three suites sequentially (run-ui-tests.sh `all` in DIRECT_UI
+          # mode: prebuilt APKs, no gradle inside the session).
+          script: |
+            export DIRECT_UI=1
+            ./scripts/run-ui-tests.sh all 0 1
+      - name: Logcat crash scan
+        if: always()
+        run: |
+          rg -l "FATAL EXCEPTION" artifacts/ && { echo "::error::crash found in logcat"; exit 1; } || echo "no crashes"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-audit-evidence
+          path: artifacts/**
+          if-no-files-found: warn

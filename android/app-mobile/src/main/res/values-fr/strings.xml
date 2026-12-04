@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ride — passager &amp; chauffeur</string>
+
+    <!-- Mode gate (premier lancement) -->
+    <string name="gate_hero_title">Roulez partout.\nMême hors ligne.</string>
+    <string name="gate_hero_subtitle">Une app. Deux modes. Réservez en quelques secondes, avec ou sans internet.</string>
+    <string name="gate_title">Comment roulez-vous ?</string>
+    <string name="gate_ride">Passager</string>
+    <string name="gate_ride_caption">Réserver des trajets en ville</string>
+    <string name="gate_drive">Chauffeur</string>
+    <string name="gate_drive_caption">Accepter des offres et gagner</string>
+    <string name="gate_switch_hint">Vous pouvez changer de mode à tout moment dans Compte.</string>
+
+    <!-- Sections Compte (lignes dépliables board-08) -->
+    <string name="section_mode_rider">Cette installation est en mode Passager</string>
+    <string name="section_mode_driver">Cette installation est en mode Chauffeur</string>
+    <string name="section_switch_to_driver">Passer en mode Chauffeur</string>
+    <string name="section_switch_to_rider">Passer en mode Passager</string>
+    <string name="section_offline_maps">Cartes hors ligne</string>
+    <string name="section_places">Lieux enregistrés</string>
+    <string name="section_contacts">Contacts d\'urgence</string>
+    <string name="section_history">Historique des trajets</string>
+    <string name="section_mesh">Réseau hors ligne</string>
+    <string name="section_notifications">Notifications</string>
+    <string name="section_support">Aide et assistance</string>
+</resources>

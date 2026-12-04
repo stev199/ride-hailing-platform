@@ -29,11 +29,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.ridehailing.core.data.prefs.Session
 import com.ridehailing.core.data.prefs.ThemeStore
+import com.ridehailing.core.ui.ExpandableSection
+import com.ridehailing.core.ui.MonoAvatar
 import com.ridehailing.core.ui.MonoBody
-import com.ridehailing.core.ui.MonoCaption
 import com.ridehailing.core.ui.MonoBodyStrong
 import com.ridehailing.core.ui.MonoButton
+import com.ridehailing.core.ui.MonoButtonVariant
+import com.ridehailing.core.ui.MonoCaption
 import com.ridehailing.core.ui.MonoCard
 import com.ridehailing.core.ui.MonoChip
 import com.ridehailing.core.ui.MonoDisplay
@@ -42,13 +46,13 @@ import com.ridehailing.core.ui.MonoInput
 import com.ridehailing.core.ui.MonoTitle
 
 /**
- * Account tab auth surface (P2-4; ux-overhaul board-01): signed out -> mono login with a
- * dark hero ("Ride anywhere. Even offline."), identifier = phone OR email + password
- * (the only login methods the backend client implements - the board's Telegram/OTP chips
- * have no Android client and are therefore NOT faked). Server errors verbatim; banned
- * state carries the honest appeal path. Signed in -> session card + theme picker (real,
- * applied through the compose theme) + language picker (PERSISTED now; per-app locale
- * application is a follow-up - honest note shown in the UI).
+ * Account tab (P2-4; ux-overhaul board-01 + board-08): signed out -> the mono login
+ * (dark hero, identifier = phone OR email + password — the only methods the backend
+ * client implements; the board's Telegram/OTP chips have no client and are NOT faked).
+ * Signed in -> the board-08 ACCOUNT page: profile card (real display name from the
+ * login response), Language / Appearance as expandable rows, the app-provided sections
+ * below, and the Log out row. Server errors verbatim; banned state keeps the honest
+ * appeal path.
  */
 @Composable
 fun SessionScreen(
@@ -68,8 +72,9 @@ fun SessionScreen(
     // height and crashes (caught by e2e-offline-maps on CI round 2).
     Column(modifier = modifier.fillMaxSize()) {
         if (signedIn) {
-            SignedInCard(
-                vm = vm,
+            AccountBoard(
+                session = session,
+                onLogout = { vm.logout() },
                 currentTheme = currentTheme,
                 onThemeChange = onThemeChange,
                 currentLanguage = currentLanguage,
@@ -78,8 +83,8 @@ fun SessionScreen(
         } else {
             LoginCard(vm = vm)
         }
-        // App-provided card (P3-1 offline maps) renders OUTSIDE the auth gate: an anonymous
-        // rider can prepare offline maps too.
+        // App-provided sections (P3-1 offline maps, places, contacts, support...)
+        // render OUTSIDE the auth gate: an anonymous rider can prepare offline maps too.
         extraCard()
     }
 }
@@ -231,70 +236,112 @@ private fun SurfaceHero() {
     }
 }
 
+/**
+ * Board-08 Account page: big mono title, profile card (avatar initial + display name +
+ * signed-in-as line), Language / Appearance expandable rows (chips inline, board copy),
+ * then the app sections + the Log out row. All prior tags preserved (session_info,
+ * session_logout, theme_*, lang_*).
+ */
 @Composable
-private fun SignedInCard(
-    vm: SessionViewModel,
+private fun AccountBoard(
+    session: Session?,
+    onLogout: () -> Unit,
     currentTheme: String?,
     onThemeChange: (String?) -> Unit,
     currentLanguage: String?,
     onLanguageChange: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val session by vm.session.collectAsState()
-    MonoCard(modifier = modifier.padding(12.dp)) {
-        Text(text = stringResource(R.string.auth_session_title), style = MonoTitle)
-        Spacer(Modifier.height(6.dp))
-        session?.let { s ->
+    Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(text = stringResource(R.string.auth_account_title), style = MonoTitle)
+
+        // Profile card: the REAL name the login response carried (never invented);
+        // falls back to phone / userId when no display name exists.
+        val name = session?.displayName?.takeIf { it.isNotBlank() }
+            ?: session?.phone?.takeIf { it.isNotBlank() }
+            ?: session?.userId
+            ?: "-"
+        val initial = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+        MonoCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MonoAvatar(initial = initial, size = 52.dp)
+                Column {
+                    Text(
+                        text = name,
+                        style = MonoBodyStrong,
+                        modifier = Modifier.semantics { testTag = "session_info" },
+                    )
+                    session?.phone?.takeIf { it.isNotBlank() && it != name }?.let {
+                        Text(it, style = MonoCaption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        ExpandableSection(
+            title = stringResource(R.string.auth_language),
+            trailing = languageLabel(currentLanguage),
+            testTag = "account_language_row",
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceRow(
+                    current = currentLanguage,
+                    onSelect = onLanguageChange,
+                    choices = listOf(
+                        Choice("en", R.string.auth_languageEn, "lang_en"),
+                        Choice("fr", R.string.auth_languageFr, "lang_fr"),
+                        Choice("ar", R.string.auth_languageAr, "lang_ar"),
+                    ),
+                )
+            }
             Text(
-                text = stringResource(R.string.auth_signedInAs, s.userId ?: "-"),
-                style = MonoBody,
-                modifier = Modifier.semantics { testTag = "session_info" },
+                text = stringResource(R.string.auth_languageNote),
+                style = MonoCaption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
-        Spacer(Modifier.height(6.dp))
+
+        ExpandableSection(
+            title = stringResource(R.string.auth_theme),
+            trailing = themeLabel(currentTheme),
+            testTag = "account_theme_row",
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceRow(
+                    current = currentTheme,
+                    onSelect = onThemeChange,
+                    choices = listOf(
+                        Choice(null, R.string.auth_themeSystem, "theme_system"),
+                        Choice(ThemeStore.THEME_LIGHT, R.string.auth_themeLight, "theme_light"),
+                        Choice(ThemeStore.THEME_DARK, R.string.auth_themeDark, "theme_dark"),
+                    ),
+                )
+            }
+        }
+
         MonoButton(
             text = stringResource(R.string.auth_logOut),
-            variant = com.ridehailing.core.ui.MonoButtonVariant.SECONDARY,
-            onClick = { vm.logout() },
+            variant = MonoButtonVariant.SECONDARY,
+            onClick = onLogout,
             modifier = Modifier.semantics { testTag = "session_logout" },
         )
-
-        Spacer(Modifier.height(12.dp))
-        Text(text = stringResource(R.string.auth_theme), style = MonoBodyStrong)
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceRow(
-                current = currentTheme,
-                onSelect = onThemeChange,
-                choices = listOf(
-                    Choice(null, R.string.auth_themeSystem, "theme_system"),
-                    Choice(ThemeStore.THEME_LIGHT, R.string.auth_themeLight, "theme_light"),
-                    Choice(ThemeStore.THEME_DARK, R.string.auth_themeDark, "theme_dark"),
-                ),
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-        Text(text = stringResource(R.string.auth_language), style = MonoBodyStrong)
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceRow(
-                current = currentLanguage,
-                onSelect = onLanguageChange,
-                choices = listOf(
-                    Choice("en", R.string.auth_languageEn, "lang_en"),
-                    Choice("fr", R.string.auth_languageFr, "lang_fr"),
-                    Choice("ar", R.string.auth_languageAr, "lang_ar"),
-                ),
-            )
-        }
-        Text(
-            text = stringResource(R.string.auth_languageNote),
-            style = com.ridehailing.core.ui.MonoCaption,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
     }
+}
+
+@Composable
+private fun languageLabel(value: String?): String = when (value) {
+    "en" -> stringResource(R.string.auth_languageEn)
+    "fr" -> stringResource(R.string.auth_languageFr)
+    "ar" -> stringResource(R.string.auth_languageAr)
+    else -> stringResource(R.string.auth_languageSystem)
+}
+
+@Composable
+private fun themeLabel(value: String?): String = when (value) {
+    ThemeStore.THEME_LIGHT -> stringResource(R.string.auth_themeLight)
+    ThemeStore.THEME_DARK -> stringResource(R.string.auth_themeDark)
+    else -> stringResource(R.string.auth_themeSystem)
 }
 
 private class Choice(val value: String?, val labelRes: Int, val tag: String)

@@ -1,0 +1,111 @@
+package com.ridehailing.app
+
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ridehailing.core.ui.R
+import com.ridehailing.test.storyboard.StoryboardRule
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Unified phone app smoke (one APK, two modes): the mode gate routes into the rider
+ * shell, the Account switch flips to the driver shell and back. State note: the chosen
+ * mode persists in DataStore - on a fresh emulator the gate shows; when an earlier
+ * class already picked one, the test asserts the shell directly (both paths end at
+ * "rider shell visible", so the test is deterministic either way).
+ */
+@RunWith(AndroidJUnit4::class)
+class ModeGateInstrumentedTest {
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    // Outermost (order 2): begin runs before the compose-rule activity launch (same
+    // contract as the rider/driver launch suites).
+    @get:Rule(order = 2)
+    val storyboard = StoryboardRule(app = "mobile")
+
+    private fun tagExists(tag: String): Boolean =
+        composeRule.onAllNodesWithTag(tag, useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun shellBoots_afterModeChosen() {
+        storyboard.step("Mode gate routes into the rider shell") {
+            composeRule.waitForIdle()
+            val deadline = System.currentTimeMillis() + 5_000
+            var gate = false
+            while (System.currentTimeMillis() < deadline) {
+                if (tagExists("gate_mode_rider")) {
+                    gate = true
+                    break
+                }
+                if (tagExists("map_search")) break
+                Thread.sleep(300)
+            }
+            if (gate) {
+                composeRule.onNodeWithTag("gate_mode_rider", useUnmergedTree = true).performClick()
+            }
+            composeRule.waitForIdle()
+            // The rider shell is up when the floating search field exists.
+            val shown = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < shown && !tagExists("map_search")) {
+                Thread.sleep(300)
+            }
+            composeRule.onNodeWithTag("map_search", useUnmergedTree = true).assertExists(
+                "rider shell (map search) must be visible after the mode is chosen",
+            )
+        }
+    }
+
+    @Test
+    fun switchMode_roundTrip_riderToDriverAndBack() {
+        val activity = composeRule.activity
+        storyboard.step("Account switch flips the shell to the driver mode") {
+            composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            var switched = false
+            val dl = System.currentTimeMillis() + 3_000
+            while (System.currentTimeMillis() < dl) {
+                if (tagExists("account_switch_mode")) {
+                    switched = true
+                    break
+                }
+                Thread.sleep(300)
+            }
+            if (!switched) {
+                composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.OnClick)
+            }
+            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            // Driver shell: the duty card replaces the rider booking sheet.
+            val shown = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < shown && !tagExists("duty_state")) {
+                Thread.sleep(300)
+            }
+            composeRule.onNodeWithTag("duty_state", useUnmergedTree = true).assertExists(
+                "driver shell (duty card) must be visible after switching modes",
+            )
+            composeRule.onNodeWithText(activity.getString(R.string.core_nav_drive))
+                .assertExists("the bottom bar label must read Drive in the driver shell")
+        }
+        storyboard.step("...and back to the rider mode") {
+            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            val shown = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < shown && !tagExists("map_search")) {
+                Thread.sleep(300)
+            }
+            composeRule.onNodeWithTag("map_search", useUnmergedTree = true).assertExists(
+                "rider shell must be visible after switching back",
+            )
+        }
+    }
+}

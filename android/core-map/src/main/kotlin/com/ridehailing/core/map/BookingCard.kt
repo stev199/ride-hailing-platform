@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -43,6 +44,7 @@ import com.ridehailing.core.data.db.PlaceEntity
 import com.ridehailing.core.data.db.RideStatus
 import com.ridehailing.core.data.network.MyRatingDto
 import com.ridehailing.core.data.network.ReportCategory
+import com.ridehailing.core.ui.Mono
 import com.ridehailing.core.ui.MonoBanner
 import com.ridehailing.core.ui.MonoBody
 import com.ridehailing.core.ui.MonoBodyStrong
@@ -152,6 +154,73 @@ fun BookingCard(
                             .fillMaxWidth()
                             .clickable { onPlace(BookingPlace(place.name, place.lat, place.lng)) }
                             .semantics { testTag = "booking_recent_${place.placeId}" },
+                    )
+                }
+            }
+
+            // Board-05: Now | Schedule segmented toggle ABOVE the ride cards (the
+            // Schedule segment keeps the original booking_schedule_later tag so tests
+            // stay untouched).
+            SegmentedToggle(
+                segments = listOf(
+                    SegmentedOption(
+                        text = stringResource(R.string.booking_now),
+                        selected = !state.scheduleLater,
+                        onClick = { if (state.scheduleLater) onToggleSchedule() },
+                        testTag = "booking_now",
+                    ),
+                    SegmentedOption(
+                        text = stringResource(R.string.booking_schedule_later),
+                        selected = state.scheduleLater,
+                        onClick = { if (!state.scheduleLater) onToggleSchedule() },
+                        testTag = "booking_schedule_later",
+                    ),
+                ),
+                modifier = Modifier.semantics { testTag = "booking_when_toggle" },
+            )
+            // P8-3: "schedule for later" - a booking INTENT for a future pickup (no
+            // quote, no hold: the dispatch poller materializes the real ride inside
+            // the admin-configured lead window). Minutes-from-now entry, honest note
+            // with the bundle's window when known, server errors VERBATIM.
+            if (state.scheduleLater) {
+                val sched = state.scheduling
+                MonoInput(
+                    value = state.scheduleMinutes,
+                    onValueChange = onScheduleMinutes,
+                    label = stringResource(R.string.booking_schedule_minutes_hint),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.semantics { testTag = "booking_schedule_minutes" },
+                )
+                Text(
+                    text = if (sched != null) {
+                        stringResource(
+                            R.string.booking_schedule_note_window,
+                            sched.minLeadTimeSec / 60,
+                            sched.maxHorizonDays,
+                            sched.dispatchLeadTimeSec / 60,
+                        )
+                    } else {
+                        stringResource(R.string.booking_schedule_note_generic)
+                    },
+                    style = MonoCaption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { testTag = "booking_schedule_note" },
+                )
+                MonoButton(
+                    text = stringResource(R.string.booking_schedule),
+                    onClick = onSchedule,
+                    enabled = state.pickup != null && state.dropoff != null &&
+                        state.selectedRideType != null && !state.schedulingBusy &&
+                        (state.scheduleMinutes.toLongOrNull() ?: 0L) > 0,
+                    variant = MonoButtonVariant.SECONDARY,
+                    modifier = Modifier.semantics { testTag = "booking_schedule" },
+                )
+                if (state.scheduleError != null) {
+                    Text(
+                        text = stringResource(R.string.booking_schedule_error, state.scheduleError),
+                        style = MonoBody,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { testTag = "booking_schedule_error" },
                     )
                 }
             }
@@ -296,69 +365,6 @@ fun BookingCard(
                 modifier = Modifier.semantics { testTag = "booking_promo" },
             )
 
-            // P8-3: "schedule for later" - a booking INTENT for a future pickup (no
-            // quote, no hold: the dispatch poller materializes the real ride inside
-            // the admin-configured lead window). Minutes-from-now entry, honest note
-            // with the bundle's window when known, server errors VERBATIM.
-            // Board-05: Now | Schedule segmented toggle (the Schedule segment keeps the
-            // original booking_schedule_later tag so tests stay untouched).
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MonoChip(
-                    text = stringResource(R.string.booking_now),
-                    selected = !state.scheduleLater,
-                    onClick = { if (state.scheduleLater) onToggleSchedule() },
-                    testTag = "booking_now",
-                )
-                MonoChip(
-                    text = stringResource(R.string.booking_schedule_later),
-                    selected = state.scheduleLater,
-                    onClick = { if (!state.scheduleLater) onToggleSchedule() },
-                    testTag = "booking_schedule_later",
-                )
-            }
-            if (state.scheduleLater) {
-                val sched = state.scheduling
-                MonoInput(
-                    value = state.scheduleMinutes,
-                    onValueChange = onScheduleMinutes,
-                    label = stringResource(R.string.booking_schedule_minutes_hint),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.semantics { testTag = "booking_schedule_minutes" },
-                )
-                Text(
-                    text = if (sched != null) {
-                        stringResource(
-                            R.string.booking_schedule_note_window,
-                            sched.minLeadTimeSec / 60,
-                            sched.maxHorizonDays,
-                            sched.dispatchLeadTimeSec / 60,
-                        )
-                    } else {
-                        stringResource(R.string.booking_schedule_note_generic)
-                    },
-                    style = MonoCaption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { testTag = "booking_schedule_note" },
-                )
-                MonoButton(
-                    text = stringResource(R.string.booking_schedule),
-                    onClick = onSchedule,
-                    enabled = state.pickup != null && state.dropoff != null &&
-                        state.selectedRideType != null && !state.schedulingBusy &&
-                        (state.scheduleMinutes.toLongOrNull() ?: 0L) > 0,
-                    variant = MonoButtonVariant.SECONDARY,
-                    modifier = Modifier.semantics { testTag = "booking_schedule" },
-                )
-                if (state.scheduleError != null) {
-                    Text(
-                        text = stringResource(R.string.booking_schedule_error, state.scheduleError),
-                        style = MonoBody,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { testTag = "booking_schedule_error" },
-                    )
-                }
-            }
-
             MonoButton(
                 text = stringResource(R.string.booking_book),
                 onClick = onBook,
@@ -379,6 +385,55 @@ fun BookingCard(
     }
 }
 
+/** One segment of [SegmentedToggle]. */
+private data class SegmentedOption(
+    val text: String,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+    val testTag: String,
+)
+
+/**
+ * Board-05 segmented control: surface-2 track, white pill on the selected segment
+ * (Now | Schedule). Equal weights, 48dp+ touch floor, per-segment test tags preserved.
+ */
+@Composable
+private fun SegmentedToggle(
+    segments: List<SegmentedOption>,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(Mono.Radius.control.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(modifier = Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            segments.forEach { segment ->
+                Surface(
+                    shape = RoundedCornerShape(Mono.Radius.control.dp),
+                    color = if (segment.selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = if (segment.selected) 2.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(RoundedCornerShape(Mono.Radius.control.dp))
+                        .clickable { segment.onClick() }
+                        .semantics { testTag = segment.testTag },
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        Text(
+                            segment.text,
+                            style = MonoBodyStrong,
+                            fontWeight = if (segment.selected) FontWeight.W800 else FontWeight.W500,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Mono pickup/drop-off row (board-05 tappable venue rows). */
 @Composable
 private fun AssignRow(
@@ -386,8 +441,7 @@ private fun AssignRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onAssign: () -> Unit,
     testTag: String,
-) {
-    Row(
+) {    Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -486,6 +540,16 @@ private fun statusLabelRes(status: RideStatus): Int = when (status) {
     RideStatus.CANCELLED -> R.string.trip_status_CANCELLED
 }
 
+/** Board-11 headline: the status becomes the rider-facing sentence. */
+private fun headlineRes(status: RideStatus): Int? = when (status) {
+    RideStatus.REQUESTED -> R.string.trip_headline_REQUESTED
+    RideStatus.OFFERED -> R.string.trip_headline_OFFERED
+    RideStatus.ACCEPTED -> R.string.trip_headline_ACCEPTED
+    RideStatus.IN_PROGRESS -> R.string.trip_headline_IN_PROGRESS
+    RideStatus.COMPLETED -> R.string.trip_headline_COMPLETED
+    RideStatus.CANCELLED -> null
+}
+
 /**
  * P4-4 trip card (ux-overhaul board-11): mono sheet with the status chip, the signed
  * final quote once synced (amount vs the estimate delta, mode, validity window + expiry),
@@ -536,21 +600,14 @@ fun TripCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(stringResource(R.string.trip_title), style = MonoBodyStrong)
+            // Board-11: the headline IS the status ("Driver is on the way"...) - no
+            // separate chip + title stack. Tag stays trip_status.
             trip.status?.let {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                Text(
+                    text = headlineRes(it)?.let { res -> stringResource(res) } ?: stringResource(R.string.trip_title),
+                    style = MonoTitle,
                     modifier = Modifier.semantics { testTag = "trip_status" },
-                ) {
-                    Text(
-                        text = stringResource(statusLabelRes(it)),
-                        style = MonoCaption,
-                        fontWeight = FontWeight.W800,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
+                )
             }
             if (!trip.syncedToServer && !trip.cancelled) {
                 MonoBanner(

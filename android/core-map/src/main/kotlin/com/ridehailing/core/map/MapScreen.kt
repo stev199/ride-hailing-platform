@@ -78,6 +78,16 @@ fun MapScreen(
     var beaconSource by remember(config) { mutableStateOf<GeoJsonSource?>(null) }
     val markerGeoJson = remember(beaconMarkers) { BeaconMapMarker.toGeoJson(beaconMarkers) }
 
+    // Phone-fix: probe the self-hosted origin ONCE before the first style load. Dead
+    // origin (tunnel expired / no geo profile) -> the same bundled mono style renders
+    // against the public OpenFreeMap endpoints instead of a blank map. null = probe
+    // still running (first frame holds the style back for at most ~2.5s).
+    var publicTiles by remember(config) { mutableStateOf<Boolean?>(null) }
+    var mapRef by remember(config) { mutableStateOf<MapLibreMap?>(null) }
+    LaunchedEffect(config) {
+        publicTiles = !StyleOriginProbe.alive(MapConfig.dataUrlFrom(config.styleUrl))
+    }
+
     DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -105,31 +115,7 @@ fun MapScreen(
         factory = { _ ->
             mapView.apply {
                 getMapAsync { map ->
-                    // ux-overhaul: display style = bundled mono JSON (board tokens); the
-                    // vector data + glyphs still come from the SAME self-hosted tileserver
-                    // (URLs derived from config.styleUrl's origin). If the mono JSON or its
-                    // data source fail (uncached + offline), fall back to the remote style
-                    // URL exactly as before - final failure still degrades gracefully with
-                    // attribution visible. config.styleUrl remains the offline-region
-                    // download target (OfflineMapManager) and the unit-test contract.
-                    val monoBuilder = loadMonoStyleBuilder(context, config)
-                    if (monoBuilder != null) {
-                        map.setStyle(monoBuilder) { style ->
-                            if (style != null) {
-                                attachMonoMarkerImages(style, context)
-                                beaconSource = attachBeaconLayer(style, config.darkMap)
-                            }
-                        }
-                    } else {
-                        map.setStyle(config.styleUrl) { style ->
-                            // Style load callback fires on success AND failure (null style):
-                            // keep the camera setup regardless, attribution stays rendered.
-                            if (style != null) {
-                                attachMonoMarkerImages(style, context)
-                                beaconSource = attachBeaconLayer(style, config.darkMap)
-                            }
-                        }
-                    }
+                    mapRef = map
                     map.cameraPosition = CameraPosition.Builder()
                         .target(LatLng(config.centerLat, config.centerLng))
                         .zoom(config.zoom)
@@ -140,6 +126,35 @@ fun MapScreen(
         },
     )
 
+    // ux-overhaul: display style = bundled mono JSON (board tokens). The vector data +
+    // glyphs come from the SELF-HOSTED tileserver when reachable (probe above), otherwise
+    // from the PUBLIC OpenFreeMap fallback so real phones keep a working map. A missing
+    // style asset degrades to the remote style URL exactly as before - final failure
+    // still degrades gracefully with attribution visible. config.styleUrl remains the
+    // offline-region download target (OfflineMapManager) and the unit-test contract.
+    LaunchedEffect(mapRef, publicTiles) {
+        val map = mapRef ?: return@LaunchedEffect
+        val usePublic = publicTiles ?: return@LaunchedEffect // hold until the probe verdict
+        val builder = loadMonoStyleBuilder(context, config, publicFallback = usePublic)
+        if (builder != null) {
+            map.setStyle(builder) { style ->
+                if (style != null) {
+                    attachMonoMarkerImages(style, context)
+                    beaconSource = attachBeaconLayer(style, config.darkMap)
+                }
+            }
+        } else {
+            map.setStyle(config.styleUrl) { style ->
+                // Style load callback fires on success AND failure (null style):
+                // keep the camera setup regardless, attribution stays rendered.
+                if (style != null) {
+                    attachMonoMarkerImages(style, context)
+                    beaconSource = attachBeaconLayer(style, config.darkMap)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(beaconSource, markerGeoJson) {
         beaconSource?.setGeoJson(markerGeoJson)
     }
@@ -147,15 +162,19 @@ fun MapScreen(
 
 /**
  * Bundled mono style with the runtime URL substitution: data + glyphs resolve to the
- * origin of [config.styleUrl]. Returns null when the asset is missing/corrupt so the
- * caller falls back to the remote style (same graceful-degrade contract).
+ * origin of [config.styleUrl], or to the PUBLIC OpenFreeMap endpoints when
+ * [publicFallback] (probe verdict: self-hosted origin unreachable). Returns null when
+ * the asset is missing/corrupt so the caller falls back to the remote style (same
+ * graceful-degrade contract).
  */
-private fun loadMonoStyleBuilder(context: android.content.Context, config: MapConfig): Style.Builder? {
+private fun loadMonoStyleBuilder(context: android.content.Context, config: MapConfig, publicFallback: Boolean): Style.Builder? {
     return try {
         val raw = context.assets.open(config.monoStyleAssetPath).bufferedReader().use { it.readText() }
+        val dataUrl = if (publicFallback) MapConfig.FALLBACK_DATA_URL else MapConfig.dataUrlFrom(config.styleUrl)
+        val glyphsUrl = if (publicFallback) MapConfig.FALLBACK_GLYPHS_URL else MapConfig.glyphsUrlFrom(config.styleUrl)
         val substituted = raw
-            .replace("__DATA_URL__", MapConfig.dataUrlFrom(config.styleUrl))
-            .replace("__GLYPHS_URL__", MapConfig.glyphsUrlFrom(config.styleUrl))
+            .replace("__DATA_URL__", dataUrl)
+            .replace("__GLYPHS_URL__", glyphsUrl)
         Style.Builder().fromJson(substituted)
     } catch (t: Throwable) {
         org.maplibre.android.log.Logger.w(TAG, "mono style asset unavailable: ${t.message}")

@@ -378,4 +378,23 @@
     <string name="driver_offer_valid">valable %1$d min</string>
     <string name="driver_offer_dropoff">Dépose · %1$s</string>
     <string name="driver_duty_toggle_title">Passer en ligne</string>
+    <string name="home_search_destination">Choisir une destination</string>
+    <string name="home_search_now">Maintenant</string>
+    <string name="home_row_recent">Récents</string>
+    <string name="home_greeting_morning">Bonjour.</string>
+    <string name="home_greeting_afternoon">Bon après-midi.</string>
+    <string name="home_greeting_evening">Bonsoir.</string>
+    <string name="home_greeting_morning_name">Bonjour, %1$s</string>
+    <string name="home_greeting_afternoon_name">Bon après-midi, %1$s</string>
+    <string name="home_greeting_evening_name">Bonsoir, %1$s</string>
+    <string name="trip_headline_REQUESTED">Recherche de votre chauffeur</string>
+    <string name="trip_headline_OFFERED">Offre chauffeur reçue</string>
+    <string name="trip_headline_ACCEPTED">Votre chauffeur arrive</string>
+    <string name="trip_headline_IN_PROGRESS">Trajet en cours</string>
+    <string name="trip_headline_COMPLETED">Trajet terminé</string>
+    <string name="offline_caption">Les lieux visités sont enregistrés avec leurs tuiles de carte.</string>
+    <string name="mesh_diagram_you">Vous</string>
+    <string name="mesh_diagram_relay">Relais</string>
+    <string name="mesh_diagram_driver">Chauffeur</string>
+    <string name="mesh_diagram_good_link">Bon lien</string>
 </resources>

@@ -62,5 +62,7 @@
     <string name="wallet_title">Wallet</string>
     <string name="wallet_topup_title">Top up</string>
     <string name="earnings_title">Earnings</string>
+    <string name="auth_account_title">Account</string>
+    <string name="auth_languageSystem">System</string>
 </resources>
 

@@ -61,6 +61,8 @@
     <string name="wallet_title">المحفظة</string>
     <string name="wallet_topup_title">إيداع</string>
     <string name="earnings_title">الأرباح</string>
+    <string name="auth_account_title">الحساب</string>
+    <string name="auth_languageSystem">النظام</string>
 </resources>
 
 

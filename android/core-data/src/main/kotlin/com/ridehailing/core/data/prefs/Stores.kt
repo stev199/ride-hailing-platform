@@ -27,6 +27,8 @@ data class Session(
     val refreshToken: String?,
     val userId: String?,
     val phone: String?,
+    /** Account display name from the login response (board-08 profile card). */
+    val displayName: String? = null,
 )
 
 /**
@@ -41,6 +43,7 @@ class SessionStore @Inject constructor(@SessionDataStore private val dataStore: 
         val refresh = stringPreferencesKey("session.refresh_token")
         val userId = stringPreferencesKey("session.user_id")
         val phone = stringPreferencesKey("session.phone")
+        val displayName = stringPreferencesKey("session.display_name")
     }
 
     val sessionFlow: Flow<Session> = dataStore.data.map { p ->
@@ -49,6 +52,7 @@ class SessionStore @Inject constructor(@SessionDataStore private val dataStore: 
             refreshToken = p[Keys.refresh],
             userId = p[Keys.userId],
             phone = p[Keys.phone],
+            displayName = p[Keys.displayName]?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -58,6 +62,7 @@ class SessionStore @Inject constructor(@SessionDataStore private val dataStore: 
             p[Keys.refresh] = session.refreshToken.orEmpty()
             p[Keys.userId] = session.userId.orEmpty()
             p[Keys.phone] = session.phone.orEmpty()
+            p[Keys.displayName] = session.displayName.orEmpty()
         }
     }
 
@@ -94,6 +99,30 @@ class ThemeStore @Inject constructor(@SettingsDataStore private val dataStore: D
     suspend fun setLanguage(value: String?) {
         dataStore.edit { p ->
             if (value == null) p.remove(languageKey) else p[languageKey] = value
+        }
+    }
+}
+
+/**
+ * Unified-app mode persistence (one phone APK, two modes): the first launch shows the
+ * mode gate (Ride / Drive); the choice lands here and the shell boots straight into the
+ * selected mode. Switching modes from the Account tab writes the same key. "RIDER" |
+ * "DRIVER" (AppMode names); null = not chosen yet.
+ */
+@Singleton
+class ModeStore @Inject constructor(@SettingsDataStore private val dataStore: DataStore<Preferences>) {
+    companion object {
+        const val MODE_RIDER = "RIDER"
+        const val MODE_DRIVER = "DRIVER"
+    }
+
+    private val modeKey = stringPreferencesKey("settings.app_mode")
+
+    val mode: Flow<String?> = dataStore.data.map { it[modeKey] }
+
+    suspend fun setMode(value: String?) {
+        dataStore.edit { p ->
+            if (value == null) p.remove(modeKey) else p[modeKey] = value
         }
     }
 }

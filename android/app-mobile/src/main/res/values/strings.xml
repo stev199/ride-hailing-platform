@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ride — rider &amp; driver</string>
+
+    <!-- Mode gate (first launch) -->
+    <string name="gate_hero_title">Ride anywhere.\nEven offline.</string>
+    <string name="gate_hero_subtitle">One app. Two modes. Book in seconds, with or without internet.</string>
+    <string name="gate_title">How do you ride?</string>
+    <string name="gate_ride">Ride</string>
+    <string name="gate_ride_caption">Book trips in the city</string>
+    <string name="gate_drive">Drive</string>
+    <string name="gate_drive_caption">Accept offers and earn</string>
+    <string name="gate_switch_hint">You can switch modes anytime in Account.</string>
+
+    <!-- Account sections (board-08 expandable rows) -->
+    <string name="section_mode_rider">This install is in Rider mode</string>
+    <string name="section_mode_driver">This install is in Driver mode</string>
+    <string name="section_switch_to_driver">Switch to Drive</string>
+    <string name="section_switch_to_rider">Switch to Ride</string>
+    <string name="section_offline_maps">Offline maps</string>
+    <string name="section_places">Saved places</string>
+    <string name="section_contacts">Emergency contacts</string>
+    <string name="section_history">Trip history</string>
+    <string name="section_mesh">Offline network</string>
+    <string name="section_notifications">Notifications</string>
+    <string name="section_support">Help and support</string>
+</resources>

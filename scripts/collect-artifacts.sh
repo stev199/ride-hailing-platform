@@ -13,7 +13,7 @@ mkdir -p "$OUT/logcat" "$OUT/screens" "$OUT/dumpsys" "$OUT/storyboard"
 # of another app's dir is denied by scoped storage -> run-as tar, see run-ui-tests.sh). This
 # final drain catches anything the poll loop raced on; gallery-safe layout:
 # artifacts/ui-<app>-<shard>/storyboard/<app>/<test-slug>/*.png (walk depth limit).
-for pair in com.ridehailing.rider:rider com.ridehailing.driver:driver; do
+for pair in com.ridehailing.rider:rider com.ridehailing.driver:driver com.ridehailing.app:mobile; do
   pkg="${pair%%:*}"; app="${pair##*:}"
   tmp="$OUT/sb-$app"; mkdir -p "$tmp"
   adb exec-out "run-as $pkg tar -cf - /storage/emulated/0/Android/data/$pkg/files/storyboard 2>/dev/null" \

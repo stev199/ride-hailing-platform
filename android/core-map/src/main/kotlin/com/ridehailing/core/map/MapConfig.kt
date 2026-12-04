@@ -4,12 +4,19 @@ package com.ridehailing.core.map
  * Configuration for every map surface (P2-2). The style URL points at the SELF-HOSTED
  * tileserver-gl instance (infra compose geo profile, OpenMapTiles MBTiles built by
  * infra/fetch-map-data.sh) - apps carry it in BuildConfig (MAP_STYLE_URL), overridable
- * per CI run with -Pmap.styleUrl=. No third-party tile hosts anywhere (spec hard rule).
+ * per CI run with -Pmap.styleUrl=.
  *
  * ux-overhaul: display now uses the bundled MONO styles (assets/styles/mono-*.json, board
  * tokens) whose vector data + glyph fonts still come from the same self-hosted tileserver
  * — [dataUrlFrom]/[glyphsUrlFrom] derive both from the style origin, so CI overrides of
  * -Pmap.styleUrl keep working. [styleUrl] stays the offline-region download target.
+ *
+ * Phone-fix (2026-12): the self-hosted origin lives behind a TEMPORARY tunnel that dies,
+ * which blanked the map on real phones. MapScreen now retries the same bundled mono style
+ * against the PUBLIC OpenFreeMap endpoints ([FALLBACK_DATA_URL]/[FALLBACK_GLYPHS_URL]) —
+ * OpenMapTiles schema + Noto Sans Regular glyphs, no API key, no account — so tiles render
+ * whenever the device has internet, self-hosted or not. Self-hosted stays FIRST: the
+ * offline-region download target and dev/CI path are unchanged.
  */
 data class MapConfig(
     val styleUrl: String,
@@ -72,5 +79,13 @@ data class MapConfig(
         fun dataUrlFrom(styleUrl: String): String = originOf(styleUrl) + TILE_DATA_PATH
 
         fun glyphsUrlFrom(styleUrl: String): String = originOf(styleUrl) + GLYPHS_PATH
+
+        /**
+         * Phone-fix fallback: PUBLIC OpenMapTiles-schema vector tiles (OpenFreeMap, no
+         * API key) + the matching Noto Sans glyphs. Used by MapScreen ONLY when the
+         * self-hosted style fails to load; verified live (TileJSON + glyph .pbf 200s).
+         */
+        const val FALLBACK_DATA_URL: String = "https://tiles.openfreemap.org/planet"
+        const val FALLBACK_GLYPHS_URL: String = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
     }
 }

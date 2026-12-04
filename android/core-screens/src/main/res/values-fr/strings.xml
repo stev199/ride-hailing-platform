@@ -61,6 +61,8 @@
     <string name="wallet_title">Portefeuille</string>
     <string name="wallet_topup_title">Recharger</string>
     <string name="earnings_title">Gains</string>
+    <string name="auth_account_title">Compte</string>
+    <string name="auth_languageSystem">Système</string>
 </resources>
 
 

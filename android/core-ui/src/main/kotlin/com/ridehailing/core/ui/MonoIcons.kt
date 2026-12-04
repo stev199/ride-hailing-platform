@@ -297,6 +297,19 @@ object MonoIcons {
         }
     }
 
+    /** Down-pointing disclosure (board-08 expandable account rows). */
+    val ChevronDown: ImageVector = materialIcon(name = "MonoChevronDown") {
+        path {
+            moveTo(4.8f, 9.0f)
+            lineTo(12.0f, 16.2f)
+            lineTo(19.2f, 9.0f)
+            lineTo(17.4f, 7.2f)
+            lineTo(12.0f, 12.6f)
+            lineTo(6.6f, 7.2f)
+            close()
+        }
+    }
+
     /** Back arrow (board-03/05/11 circle button). */
     val Back: ImageVector = materialIcon(name = "MonoBack") {
         path {

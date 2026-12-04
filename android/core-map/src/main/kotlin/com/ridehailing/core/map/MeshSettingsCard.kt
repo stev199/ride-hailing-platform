@@ -1,19 +1,26 @@
 package com.ridehailing.core.map
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -21,6 +28,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ridehailing.core.ui.MonoBody
+import com.ridehailing.core.ui.MonoBodyStrong
+import com.ridehailing.core.ui.MonoCaption
+import com.ridehailing.core.ui.MonoChip
+import com.ridehailing.core.ui.MonoTitle
+import com.ridehailing.core.ui.MonoCard
+import com.ridehailing.core.ui.ToggleRow
 import com.ridehailing.mesh.android.ConsentStore
 import com.ridehailing.mesh.android.MeshConsent
 import com.ridehailing.mesh.android.MeshDiagnosticsSnapshot
@@ -37,7 +51,9 @@ import kotlinx.coroutines.launch
 
 /**
  * M-4c slice 2 (mesh Stage 4 services + UX): the consent cards + the aggregate
- * diagnostics card, rendered in the apps' settings slots.
+ * diagnostics card, rendered in the apps' settings slots. Board-10 look: a mono
+ * You → Relay → Driver diagram card above the consent toggles, mono typography,
+ * description lines under each toggle.
  *
  * Consent-first honesty (MESH_SPEC_PROMPT Stage 4): EVERY toggle defaults OFF,
  * each switch carries a one-line "what this actually does" description, and the
@@ -84,82 +100,123 @@ class MeshConsentViewModel @Inject constructor(
 @Composable
 fun MeshConsentCard(driverMode: Boolean, viewModel: MeshConsentViewModel = hiltViewModel()) {
     val consent by viewModel.consent.collectAsState()
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = stringResource(R.string.mesh_title),
-                style = MaterialTheme.typography.titleMedium,
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.mesh_title),
+            style = MonoBodyStrong,
+        )
+        // Board-10 diagram card: You -> Relay -> Driver over dashed links. The hops
+        // chip reads the REAL diagnostics hop budget (0 = no live route yet).
+        MeshDiagramCard()
+        if (!driverMode) {
+            ToggleRow(
+                title = stringResource(R.string.mesh_use_offline),
+                subtitle = stringResource(R.string.mesh_use_offline_desc),
+                checked = consent.riderUseOfflineNetwork,
+                onCheckedChange = viewModel::setRiderUseOfflineNetwork,
+                testTag = "mesh_toggle_rider_use",
             )
-            if (!driverMode) {
-                ToggleRow(
-                    label = stringResource(R.string.mesh_use_offline),
-                    description = stringResource(R.string.mesh_use_offline_desc),
-                    checked = consent.riderUseOfflineNetwork,
-                    tag = "mesh_toggle_rider_use",
-                    onChange = viewModel::setRiderUseOfflineNetwork,
-                )
-            } else {
-                ToggleRow(
-                    label = stringResource(R.string.mesh_accept_offline),
-                    description = stringResource(R.string.mesh_accept_offline_desc),
-                    checked = consent.driverAcceptOfflineRiders,
-                    tag = "mesh_toggle_driver_accept",
-                    onChange = viewModel::setDriverAcceptOfflineRiders,
-                )
-                ToggleRow(
-                    label = stringResource(R.string.mesh_relay),
-                    description = stringResource(R.string.mesh_relay_desc),
-                    checked = consent.driverRelayForOthers,
-                    tag = "mesh_toggle_driver_relay",
-                    onChange = viewModel::setDriverRelayForOthers,
-                )
-                ToggleRow(
-                    label = stringResource(R.string.mesh_relay_charging),
-                    description = stringResource(R.string.mesh_relay_charging_desc),
-                    checked = consent.relayOnlyWhileCharging,
-                    tag = "mesh_toggle_relay_charging",
-                    onChange = viewModel::setRelayOnlyWhileCharging,
-                )
-                Text(
-                    text = stringResource(R.string.mesh_relay_cap, consent.relayDailyCap),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        } else {
+            ToggleRow(
+                title = stringResource(R.string.mesh_accept_offline),
+                subtitle = stringResource(R.string.mesh_accept_offline_desc),
+                checked = consent.driverAcceptOfflineRiders,
+                onCheckedChange = viewModel::setDriverAcceptOfflineRiders,
+                testTag = "mesh_toggle_driver_accept",
+            )
+            ToggleRow(
+                title = stringResource(R.string.mesh_relay),
+                subtitle = stringResource(R.string.mesh_relay_desc),
+                checked = consent.driverRelayForOthers,
+                onCheckedChange = viewModel::setDriverRelayForOthers,
+                testTag = "mesh_toggle_driver_relay",
+            )
+            ToggleRow(
+                title = stringResource(R.string.mesh_relay_charging),
+                subtitle = stringResource(R.string.mesh_relay_charging_desc),
+                checked = consent.relayOnlyWhileCharging,
+                onCheckedChange = viewModel::setRelayOnlyWhileCharging,
+                testTag = "mesh_toggle_relay_charging",
+            )
             Text(
-                text = stringResource(R.string.mesh_honesty),
-                style = MaterialTheme.typography.bodySmall,
+                text = stringResource(R.string.mesh_relay_cap, consent.relayDailyCap),
+                style = MonoCaption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Text(
+            text = stringResource(R.string.mesh_honesty),
+            style = MonoCaption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
+/** Board-10 illustration: dashed You → Relay → Driver path with the honest hops chip. */
 @Composable
-private fun ToggleRow(
-    label: String,
-    description: String,
-    checked: Boolean,
-    tag: String,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+private fun MeshDiagramCard() {
+    MonoCard {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp),
+            ) {
+                val ink = MaterialTheme.colorScheme.primary
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Canvas(modifier = Modifier.fillMaxWidth().height(110.dp)) {
+                    val you = Offset(size.width * 0.18f, size.height * 0.62f)
+                    val relay = Offset(size.width * 0.55f, size.height * 0.28f)
+                    val driver = Offset(size.width * 0.88f, size.height * 0.72f)
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                    val stroke = 3f
+                    listOf(you to relay, relay to driver).forEach { (a, b) ->
+                        drawPath(
+                            path = Path().apply {
+                                moveTo(a.x, a.y)
+                                lineTo(b.x, b.y)
+                            },
+                            color = ink,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = stroke,
+                                pathEffect = dash,
+                                cap = StrokeCap.Round,
+                            ),
+                        )
+                    }
+                    drawCircle(color = ink, radius = 14f, center = you)
+                    drawCircle(color = ink, radius = 9f, center = relay, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+                    drawCircle(color = muted, radius = 11f, center = driver)
+                }
+                Text(
+                    text = stringResource(R.string.mesh_diagram_you),
+                    style = MonoCaption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 20.dp, bottom = 4.dp),
+                )
+                Text(
+                    text = stringResource(R.string.mesh_diagram_relay),
+                    style = MonoCaption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 24.dp, start = 40.dp),
+                )
+                Text(
+                    text = stringResource(R.string.mesh_diagram_driver),
+                    style = MonoCaption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 4.dp, bottom = 4.dp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MonoChip(text = stringResource(R.string.mesh_diagram_good_link), selected = false)
+            }
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            modifier = Modifier.semantics { testTag = tag },
-        )
     }
 }
 
@@ -182,30 +239,33 @@ class MeshDiagnosticsViewModel @Inject constructor(
 fun MeshDiagnosticsCard(viewModel: MeshDiagnosticsViewModel = hiltViewModel()) {
     val snap by viewModel.snapshot.collectAsState()
     val health by viewModel.health.collectAsState()
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    MonoCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.mesh_diag_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MonoTitle,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = stringResource(
-                        when (health) {
-                            MeshHealth.OFFLINE_NO_PEERS -> R.string.mesh_diag_health_offline
-                            MeshHealth.DEGRADED -> R.string.mesh_diag_health_degraded
-                            MeshHealth.HEALTHY -> R.string.mesh_diag_health_healthy
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = when (health) {
-                        MeshHealth.OFFLINE_NO_PEERS -> MaterialTheme.colorScheme.onSurfaceVariant
-                        MeshHealth.DEGRADED -> MaterialTheme.colorScheme.error
-                        MeshHealth.HEALTHY -> MaterialTheme.colorScheme.primary
-                    },
-                    modifier = Modifier.semantics { testTag = "mesh_health_badge" },
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Text(
+                        text = stringResource(
+                            when (health) {
+                                MeshHealth.OFFLINE_NO_PEERS -> R.string.mesh_diag_health_offline
+                                MeshHealth.DEGRADED -> R.string.mesh_diag_health_degraded
+                                MeshHealth.HEALTHY -> R.string.mesh_diag_health_healthy
+                            }
+                        ),
+                        style = MonoCaption,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .semantics { testTag = "mesh_health_badge" },
+                    )
+                }
             }
             DiagRow(stringResource(R.string.mesh_diag_nodes), snap.nearbyNodes)
             DiagRow(
@@ -218,7 +278,7 @@ fun MeshDiagnosticsCard(viewModel: MeshDiagnosticsViewModel = hiltViewModel()) {
             DiagRow(stringResource(R.string.mesh_diag_gateways), snap.reachableGateways)
             Text(
                 text = stringResource(R.string.mesh_diag_privacy),
-                style = MaterialTheme.typography.bodySmall,
+                style = MonoCaption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -228,10 +288,10 @@ fun MeshDiagnosticsCard(viewModel: MeshDiagnosticsViewModel = hiltViewModel()) {
 @Composable
 private fun DiagRow(label: String, value: Int) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(label, Modifier.weight(1f), style = MonoBody)
         Text(
             value.toString(),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MonoBody,
             modifier = Modifier.semantics { testTag = "mesh_diag_$label" },
         )
     }
@@ -240,7 +300,7 @@ private fun DiagRow(label: String, value: Int) {
 @Composable
 private fun DiagRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(label, Modifier.weight(1f), style = MonoBody)
+        Text(value, style = MonoBody)
     }
 }

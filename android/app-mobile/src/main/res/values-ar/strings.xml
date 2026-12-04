@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ride — راكب وسائق</string>
+
+    <!-- بوابة الوضع (أول إطلاق) -->
+    <string name="gate_hero_title">سافر في أي مكان.\nحتى دون اتصال.</string>
+    <string name="gate_hero_subtitle">تطبيق واحد. وضعان. احجز في ثوانٍ، مع إنترنت أو بدونه.</string>
+    <string name="gate_title">كيف تسافر؟</string>
+    <string name="gate_ride">راكب</string>
+    <string name="gate_ride_caption">حجز رحلات في المدينة</string>
+    <string name="gate_drive">سائق</string>
+    <string name="gate_drive_caption">اقبل العروض واربح</string>
+    <string name="gate_switch_hint">يمكنك تغيير الوضع في أي وقت من تبويب الحساب.</string>
+
+    <!-- أقسام الحساب (صفوف قابلة للفتح) -->
+    <string name="section_mode_rider">هذا التطبيق في وضع الراكب</string>
+    <string name="section_mode_driver">هذا التطبيق في وضع السائق</string>
+    <string name="section_switch_to_driver">التبديل إلى وضع السائق</string>
+    <string name="section_switch_to_rider">التبديل إلى وضع الراكب</string>
+    <string name="section_offline_maps">خرائط دون اتصال</string>
+    <string name="section_places">الأماكن المحفوظة</string>
+    <string name="section_contacts">جهات اتصال الطوارئ</string>
+    <string name="section_history">سجل الرحلات</string>
+    <string name="section_mesh">شبكة دون اتصال</string>
+    <string name="section_notifications">الإشعارات</string>
+    <string name="section_support">المساعدة والدعم</string>
+</resources>

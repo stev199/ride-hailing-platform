@@ -383,4 +383,23 @@
     <string name="driver_offer_valid">valid %1$d min</string>
     <string name="driver_offer_dropoff">Drop-off · %1$s</string>
     <string name="driver_duty_toggle_title">Go online</string>
+    <string name="home_search_destination">Search destination</string>
+    <string name="home_search_now">Now</string>
+    <string name="home_row_recent">Recent</string>
+    <string name="home_greeting_morning">Good morning.</string>
+    <string name="home_greeting_afternoon">Good afternoon.</string>
+    <string name="home_greeting_evening">Good evening.</string>
+    <string name="home_greeting_morning_name">Good morning, %1$s</string>
+    <string name="home_greeting_afternoon_name">Good afternoon, %1$s</string>
+    <string name="home_greeting_evening_name">Good evening, %1$s</string>
+    <string name="trip_headline_REQUESTED">Finding your driver</string>
+    <string name="trip_headline_OFFERED">Driver offer received</string>
+    <string name="trip_headline_ACCEPTED">Driver is on the way</string>
+    <string name="trip_headline_IN_PROGRESS">On your trip</string>
+    <string name="trip_headline_COMPLETED">Trip complete</string>
+    <string name="offline_caption">Places you visit are saved with their map tiles.</string>
+    <string name="mesh_diagram_you">You</string>
+    <string name="mesh_diagram_relay">Relay</string>
+    <string name="mesh_diagram_driver">Driver</string>
+    <string name="mesh_diagram_good_link">Good link</string>
 </resources>

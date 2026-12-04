@@ -36,3 +36,5 @@ include(":storyboard")
 include(":mesh-android")
 include(":app-rider")
 include(":app-driver")
+// Unified phone deliverable: ONE APK with rider + driver modes (ModeGate in-app).
+include(":app-mobile")

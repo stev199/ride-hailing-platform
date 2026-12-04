@@ -42,6 +42,7 @@ class AuthRepository @Inject constructor(
                 refreshToken = success.tokens.refreshToken,
                 userId = success.user.id,
                 phone = success.user.phone,
+                displayName = success.user.displayName,
             ),
         )
         return success.user

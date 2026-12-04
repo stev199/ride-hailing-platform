@@ -270,6 +270,7 @@ jobs:
         run: |
           cd android
           gradle --no-daemon --build-cache :app-rider:assembleDebug :app-driver:assembleDebug \
+            :app-mobile:assembleDebug :app-mobile:assembleDebugAndroidTest \
             :app-rider:assembleDebugAndroidTest :app-driver:assembleDebugAndroidTest \
             :app-rider:testDebugUnitTest :app-driver:testDebugUnitTest \
             :core-data:testDebugUnitTest :core-map:testDebugUnitTest \

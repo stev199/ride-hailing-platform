@@ -93,6 +93,10 @@ fun WalletScreen(modifier: Modifier = Modifier) {
             )
         }
 
+        // Board-07 order: title -> black balance card -> action chips -> limits/fees
+        // -> the active form (Send / Top up explainer) -> recent activity.
+        BalanceCard(state.balances?.balances?.get("POINTS"), state.balances?.heldMinor ?: 0L)
+
         // Board-07 action chips: "Send" toggles the transfer form; "Top up" reveals the
         // honest top-up explainer. No dead buttons - both drive real, existing surfaces.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,8 +113,6 @@ fun WalletScreen(modifier: Modifier = Modifier) {
                 testTag = "wallet_action_send",
             )
         }
-
-        BalanceCard(state.balances?.balances?.get("POINTS"), state.balances?.heldMinor ?: 0L)
 
         LimitsCard(state.config)
 

@@ -1,5 +1,6 @@
 package com.ridehailing.core.map
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,7 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -18,13 +23,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.ridehailing.core.data.db.PlaceEntity
 import com.ridehailing.core.ui.ListRow
+import com.ridehailing.core.ui.MonoAvatar
 import com.ridehailing.core.ui.MonoBody
+import com.ridehailing.core.ui.MonoBodyStrong
 import com.ridehailing.core.ui.MonoCard
 import com.ridehailing.core.ui.MonoChip
 import com.ridehailing.core.ui.MonoIcons
@@ -32,18 +41,27 @@ import com.ridehailing.core.ui.MonoSheet
 import com.ridehailing.core.ui.MonoTitle
 import com.ridehailing.core.ui.SearchPill
 import com.ridehailing.core.ui.StatusChip
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Rider main screen (P2-2 map + P4-4 booking; ux-overhaul board-02): full-screen
- * self-hosted mono map, floating search pill on top with saved/recents quick chips,
+ * Rider main screen (P2-2 map + P4-4 booking; ux-overhaul board-02): full-screen mono
+ * map, floating search pill with the profile avatar (board-02), saved-place quick chips,
  * live local search results (tap = assign to the ACTIVE pickup/drop-off slot), and the
- * bottom mono sheet switching between the booking flow and the active trip. Dispatch /
- * nearby drivers land with Phase 5.
+ * bottom mono sheet in the board-02 order: time-of-day greeting (real display name when
+ * signed in), "Where are we going?", a search-destination row (Now chip) that focuses
+ * the pill, saved/recent venue rows with honest distance trailing, then the driver-
+ * beacon chip and the booking surface.
  */
 @Composable
 fun RiderMapScreen(
     config: MapConfig,
     modifier: Modifier = Modifier,
+    riderName: String? = null,
 ) {
     val placesVm: PlacesViewModel = hiltViewModel()
     val bucketsVm: PlacesCardViewModel = hiltViewModel()
@@ -55,6 +73,7 @@ fun RiderMapScreen(
     val results by placesVm.results.collectAsState()
     val booking by bookingVm.state.collectAsState()
     val meshBeacons by offlineVm.meshBeacons.collectAsState()
+    val searchFocus = remember { FocusRequester() }
 
     // M-4c slice 3: beacon markers on the cached map. Georeferencing v1 assumes the
     // rider sits at the map camera center (the city extract center) - real GPS offsets
@@ -76,7 +95,7 @@ fun RiderMapScreen(
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Board-02: floating mono search pill.
+            // Board-02: floating mono search pill + profile avatar tile.
             SearchPill(
                 query = query,
                 onQueryChange = placesVm::onQueryChange,
@@ -86,6 +105,10 @@ fun RiderMapScreen(
                 // RequestFocus); a modifier-level tag lands on the Surface wrapper and
                 // performTextReplacement fails (CI rounds 4-6).
                 testTag = "map_search",
+                focusRequester = searchFocus,
+                trailing = {
+                    MonoAvatar(initial = avatarInitial(riderName), size = 34.dp)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),
@@ -96,6 +119,7 @@ fun RiderMapScreen(
                         ListRow(
                             title = place.name,
                             icon = MonoIcons.Pin,
+                            trailing = distanceLabel(config, place),
                             onClick = {
                                 // Same tap feeds BOTH: place history (recents) and
                                 // the active booking slot (P4-4 assign flow).
@@ -109,13 +133,16 @@ fun RiderMapScreen(
                     }
                 }
             } else if (recents.isNotEmpty()) {
+                // Board-02 quick chips: the real SAVED places first (the board's
+                // Home/Work/Airport row), recents when nothing is saved yet.
+                val chipPlaces = if (buckets.saved.isNotEmpty()) buckets.saved else recents
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp),
                 ) {
-                    recents.take(3).forEach { place ->
+                    chipPlaces.take(3).forEach { place ->
                         MonoChip(
                             text = place.name,
                             onClick = {
@@ -138,6 +165,7 @@ fun RiderMapScreen(
                             ListRow(
                                 title = place.name,
                                 icon = MonoIcons.Pin,
+                                trailing = distanceLabel(config, place),
                                 onClick = {
                                     placesVm.onPlaceSelected(place)
                                     bookingVm.onPlaceTapped(
@@ -154,6 +182,7 @@ fun RiderMapScreen(
                             ListRow(
                                 title = place.name,
                                 icon = MonoIcons.Clock,
+                                trailing = distanceLabel(config, place),
                                 onClick = {
                                     placesVm.onPlaceSelected(place)
                                     bookingVm.onPlaceTapped(
@@ -216,15 +245,60 @@ fun RiderMapScreen(
                     }
                 } else {
                     // Board-02: one mono bottom sheet hosting the booking surface. The
-                    // greeting has no rider name behind it (no profile endpoint is
-                    // consumed yet) so it stays honest - no invented persona.
+                    // greeting carries the SIGNED-IN display name when the session has
+                    // one - no invented persona. The sheet content scrolls (bounded
+                    // height): the board adds greeting/search/place rows to the booking
+                    // card, which alone overflowed small panes in CI round 15l.
                     MonoSheet {
+                        Column(
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(max = 520.dp)
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                         Text(
-                            stringResource(R.string.home_greeting),
+                            text = greeting(riderName),
                             style = MonoBody,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(stringResource(R.string.home_where_to), style = MonoTitle)
+                        // Board-02 "Search destination" row (Now chip): readOnly pill that
+                        // hands focus to the floating search field above.
+                        SearchPill(
+                            query = "",
+                            onQueryChange = {},
+                            placeholder = stringResource(R.string.home_search_destination),
+                            readOnly = true,
+                            onClick = { runCatching { searchFocus.requestFocus() } },
+                            testTag = "home_search_destination",
+                            trailing = {
+                                StatusChip(text = stringResource(R.string.home_search_now))
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                        )
+                        val sheetPlaces = if (buckets.saved.isNotEmpty()) buckets.saved else recents
+                        sheetPlaces.take(3).forEach { place ->
+                            ListRow(
+                                title = place.name,
+                                icon = if (buckets.saved.any { it.placeId == place.placeId }) MonoIcons.Pin else MonoIcons.Clock,
+                                subtitle = if (buckets.saved.any { it.placeId == place.placeId }) {
+                                    null
+                                } else {
+                                    stringResource(R.string.home_row_recent)
+                                },
+                                trailing = distanceLabel(config, place),
+                                onClick = {
+                                    placesVm.onPlaceSelected(place)
+                                    bookingVm.onPlaceTapped(
+                                        BookingPlace(place.name, place.lat, place.lng),
+                                    )
+                                },
+                                testTag = "home_sheet_${place.placeId}",
+                            )
+                        }
                         Row(
                             modifier = Modifier.padding(top = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -275,9 +349,51 @@ fun RiderMapScreen(
                             onApplyReschedule = bookingVm::applyReschedule,
                             onDismissEdit = bookingVm::cancelReschedule,
                         )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** Avatar initial from the signed-in display name; "?" keeps it honest when unknown. */
+private fun avatarInitial(riderName: String?): String =
+    riderName?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+
+/** Time-of-day greeting (board-02): real name when the session carries one. */
+@Composable
+private fun greeting(riderName: String?): String {
+    val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    return when {
+        hour < 12 && riderName != null -> stringResource(R.string.home_greeting_morning_name, riderName)
+        hour < 12 -> stringResource(R.string.home_greeting_morning)
+        hour < 18 && riderName != null -> stringResource(R.string.home_greeting_afternoon_name, riderName)
+        hour < 18 -> stringResource(R.string.home_greeting_afternoon)
+        riderName != null -> stringResource(R.string.home_greeting_evening_name, riderName)
+        else -> stringResource(R.string.home_greeting_evening)
+    }
+}
+
+/** Straight-line distance from the map center (honest v1: no routing distance yet). */
+private fun distanceLabel(config: MapConfig, place: PlaceEntity): String {
+    val meters = distanceMeters(
+        lat1 = config.centerLat,
+        lon1 = config.centerLng,
+        lat2 = place.lat,
+        lon2 = place.lng,
+    )
+    return if (meters < 950) {
+        String.format(Locale.US, "%.0f m", meters)
+    } else {
+        String.format(Locale.US, "%.1f km", meters / 1000.0)
+    }
+}
+
+private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val rad = Math.PI / 180.0
+    val dLat = (lat2 - lat1) * rad
+    val dLon = (lon2 - lon1) * rad
+    val a = sin(dLat / 2) * sin(dLat / 2) + cos(lat1 * rad) * cos(lat2 * rad) * sin(dLon / 2) * sin(dLon / 2)
+    return 6_371_000.0 * 2 * atan2(sqrt(a), sqrt(1 - a))
 }

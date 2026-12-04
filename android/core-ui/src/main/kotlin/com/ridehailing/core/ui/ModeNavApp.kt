@@ -1,34 +1,35 @@
 package com.ridehailing.core.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -81,42 +82,65 @@ fun ModeNavApp(
     val currentRoute = backStackEntry?.destination?.route ?: TabRoutes.HOME
 
     // Board-02 rider order: Ride · Activity · Wallet · Account; driver: Drive · Earnings · Account.
-    data class TabSpec(val route: String, val labelRes: Int, val icon: ImageVector, val tag: String)
+    data class TabSpec(val route: String, val labelRes: Int, val tag: String)
     val tabs = buildList {
-        add(TabSpec(TabRoutes.HOME, if (mode == AppMode.RIDER) R.string.core_nav_ride else R.string.core_nav_drive, Icons.Filled.Home, "tab_home"))
-        if (activityBody != null) add(TabSpec(TabRoutes.ACTIVITY, R.string.core_nav_activity, Icons.Filled.List, "tab_activity"))
-        if (walletBody != null) add(TabSpec(TabRoutes.WALLET, R.string.core_nav_wallet, MonoIcons.Wallet, "tab_wallet"))
-        if (earningsBody != null) add(TabSpec(TabRoutes.EARNINGS, R.string.core_nav_earnings, Icons.Filled.Star, "tab_earnings"))
-        add(TabSpec(TabRoutes.SETTINGS, R.string.core_nav_account, Icons.Filled.Settings, "tab_settings"))
+        add(TabSpec(TabRoutes.HOME, if (mode == AppMode.RIDER) R.string.core_nav_ride else R.string.core_nav_drive, "tab_home"))
+        if (activityBody != null) add(TabSpec(TabRoutes.ACTIVITY, R.string.core_nav_activity, "tab_activity"))
+        if (walletBody != null) add(TabSpec(TabRoutes.WALLET, R.string.core_nav_wallet, "tab_wallet"))
+        if (earningsBody != null) add(TabSpec(TabRoutes.EARNINGS, R.string.core_nav_earnings, "tab_earnings"))
+        add(TabSpec(TabRoutes.SETTINGS, R.string.core_nav_account, "tab_settings"))
     }
 
     Scaffold(
         modifier = Modifier.semantics { testTag = "app_shell" },
         bottomBar = {
-            val itemColors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-            )
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                for (tab in tabs) {
-                    val selected = currentRoute == tab.route
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { navController.navigateSingleTop(tab.route) },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        label = {
-                            Text(
-                                stringResource(tab.labelRes),
-                                style = MonoCaption,
-                                fontWeight = if (selected) FontWeight.W800 else FontWeight.W500,
-                            )
-                        },
-                        colors = itemColors,
-                        modifier = Modifier.semantics { testTag = tab.tag },
-                    )
+            // Board-02/06/07/08/12 mono bar: LABELS ONLY - the selected tab sits in a
+            // surface-2 pill with W800 ink text, the rest stay plain muted labels (no
+            // icons anywhere in the board bar). Tags preserved: tab_home, tab_activity,
+            // tab_wallet, tab_earnings, tab_settings.
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        for (tab in tabs) {
+                            val selected = currentRoute == tab.route
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(Mono.Radius.chip.dp))
+                                        .background(
+                                            if (selected) {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
+                                        .clickable { navController.navigateSingleTop(tab.route) }
+                                        .defaultMinSize(minWidth = 56.dp, minHeight = 44.dp)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        .semantics { testTag = tab.tag },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        stringResource(tab.labelRes),
+                                        style = MonoBody,
+                                        fontWeight = if (selected) FontWeight.W800 else FontWeight.W500,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },

@@ -43,6 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -184,6 +187,7 @@ fun SearchPill(
     readOnly: Boolean = false,
     onClick: (() -> Unit)? = null,
     testTag: String? = null,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -212,6 +216,8 @@ fun SearchPill(
                 // test (run 47122583005 round-5 lesson).
                 modifier = Modifier.weight(1f).then(
                     if (testTag != null) Modifier.semantics { this.testTag = testTag } else Modifier,
+                ).then(
+                    if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
                 ),
                 decorationBox = { inner ->
                     Box {
@@ -539,6 +545,68 @@ fun MonoCard(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(Mono.Spacing.lg.dp), content = content)
+    }
+}
+
+/**
+ * Board-08 Account row: title + optional trailing value + chevron; tapping toggles an
+ * inline expansion that hosts the section's real content (the settings cards became
+ * rows). The row keeps the 48dp+ touch floor; the chevron rotates 180° when open.
+ */
+@Composable
+fun ExpandableSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: String? = null,
+    testTag: String? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(Mono.Radius.card.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = Mono.Target.min.dp)
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = Mono.Spacing.lg.dp, vertical = 10.dp)
+                    .then(if (testTag != null) Modifier.semantics { this.testTag = testTag } else Modifier),
+            ) {
+                Text(title, style = MonoBodyStrong, modifier = Modifier.weight(1f))
+                if (trailing != null) {
+                    Text(
+                        trailing,
+                        style = MonoBody,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Icon(
+                    MonoIcons.ChevronDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp).let {
+                        if (expanded) it.rotate(180f) else it
+                    },
+                )
+            }
+            if (expanded) {
+                Column(
+                    modifier = Modifier.padding(
+                        start = Mono.Spacing.lg.dp,
+                        end = Mono.Spacing.lg.dp,
+                        bottom = Mono.Spacing.lg.dp,
+                    ),
+                    content = content,
+                )
+            }
+        }
     }
 }
 

@@ -31,7 +31,7 @@ fi
 # no adb root and no QEMU host-alias assumptions needed.
 # Clean slate so stale storyboards/recordings from a previous run cannot leak into the gallery
 # (run-as = app uid, absolute external path; fails harmlessly before the app is installed).
-adb shell "run-as com.ridehailing.rider rm -rf /storage/emulated/0/Android/data/com.ridehailing.rider/files/storyboard 2>/dev/null ; run-as com.ridehailing.driver rm -rf /storage/emulated/0/Android/data/com.ridehailing.driver/files/storyboard 2>/dev/null" >/dev/null 2>&1 || true
+adb shell "run-as com.ridehailing.rider rm -rf /storage/emulated/0/Android/data/com.ridehailing.rider/files/storyboard 2>/dev/null ; run-as com.ridehailing.driver rm -rf /storage/emulated/0/Android/data/com.ridehailing.driver/files/storyboard 2>/dev/null ; run-as com.ridehailing.app rm -rf /storage/emulated/0/Android/data/com.ridehailing.app/files/storyboard 2>/dev/null" >/dev/null 2>&1 || true
 adb shell rm -rf /data/local/tmp/ui-rec.mp4 /data/local/tmp/ui-probe.mp4 >/dev/null 2>&1 || true
 # adb reverse: device-side 127.0.0.1:7070 routes to the host collector (used via the
 # viewerUrl instrumentation arg below); survives scoped-storage/QEMU-network quirks.
@@ -196,11 +196,13 @@ run_shard() {
   while kill -0 "$gradle_pid" 2>/dev/null; do
     pull_storyboards com.ridehailing.rider rider
     pull_storyboards com.ridehailing.driver driver
+    pull_storyboards com.ridehailing.app mobile
     sleep 1
   done
   wait "$gradle_pid" || gradle_rc=$?
   pull_storyboards com.ridehailing.rider rider
   pull_storyboards com.ridehailing.driver driver
+  pull_storyboards com.ridehailing.app mobile
   echo "[ok] storyboards drained: $(count_storyboards) pngs so far"
   stop_recorder "$module"
   stop_collector
@@ -218,10 +220,15 @@ run_direct() {
     pkg=com.ridehailing.rider; testpkg=com.ridehailing.rider.test; app=rider
     local apk="android/app-rider/build/outputs/apk/debug/app-rider-debug.apk"
     local tapk="android/app-rider/build/outputs/apk/androidTest/debug/app-rider-debug-androidTest.apk"
-  else
+  elif [ "$module" = "app-driver" ]; then
     pkg=com.ridehailing.driver; testpkg=com.ridehailing.driver.test; app=driver
     local apk="android/app-driver/build/outputs/apk/debug/app-driver-debug.apk"
     local tapk="android/app-driver/build/outputs/apk/androidTest/debug/app-driver-debug-androidTest.apk"
+  else
+    # Unified phone app (one APK, two modes): mode-gate + cross-mode shell smoke.
+    pkg=com.ridehailing.app; testpkg=com.ridehailing.app.test; app=mobile
+    local apk="android/app-mobile/build/outputs/apk/debug/app-mobile-debug.apk"
+    local tapk="android/app-mobile/build/outputs/apk/androidTest/debug/app-mobile-debug-androidTest.apk"
   fi
   echo "== UI shard(direct) app=$app lane=$s/$n CLASS_LIST=${CLASS_LIST:-<all>} =="
   [ -f "$apk" ] || { echo "::error::$apk missing - android-build artifact not downloaded"; return 1; }
@@ -315,6 +322,12 @@ if [ "${DIRECT_UI:-0}" = "1" ]; then
   case "$APP" in
     rider)  run_direct "app-rider" "$SHARD" "$NUM" || overall_rc=$? ;;
     driver) run_direct "app-driver" "$SHARD" "$NUM" || overall_rc=$? ;;
+    mobile) run_direct "app-mobile" "$SHARD" "$NUM" || overall_rc=$? ;;
+    # phone-audit: ALL suites (rider + driver + unified) inside ONE emulator session -
+    # a single boot, sequential modules, no re-boot per app.
+    all)    run_direct "app-rider" "$SHARD" "$NUM" || overall_rc=$?
+            run_direct "app-driver" "$SHARD" "$NUM" || overall_rc=$?
+            run_direct "app-mobile" "$SHARD" "$NUM" || overall_rc=$? ;;
     *) echo "unknown app $APP"; exit 1 ;;
   esac
 else
@@ -322,7 +335,8 @@ case "$APP" in
   rider)  run_shard "app-rider" "$SHARD" "$NUM" || overall_rc=$? ;;
   driver) run_shard "app-driver" "$SHARD" "$NUM" || overall_rc=$? ;;
   all)    run_shard "app-rider" "$SHARD" "$NUM" || overall_rc=$?
-          run_shard "app-driver" "$SHARD" "$NUM" || overall_rc=$? ;;
+          run_shard "app-driver" "$SHARD" "$NUM" || overall_rc=$?
+          run_shard "app-mobile" "$SHARD" "$NUM" || overall_rc=$? ;;
   *) echo "unknown app $APP"; exit 1 ;;
 esac
 fi

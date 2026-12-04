@@ -378,4 +378,23 @@
     <string name="driver_offer_valid">صالح %1$d دقيقة</string>
     <string name="driver_offer_dropoff">التوصيل · %1$s</string>
     <string name="driver_duty_toggle_title">الاتصال بالخدمة</string>
+    <string name="home_search_destination">ابحث عن وجهة</string>
+    <string name="home_search_now">الآن</string>
+    <string name="home_row_recent">الأحدث</string>
+    <string name="home_greeting_morning">صباح الخير.</string>
+    <string name="home_greeting_afternoon">طاب يومك.</string>
+    <string name="home_greeting_evening">مساء الخير.</string>
+    <string name="home_greeting_morning_name">صباح الخير، %1$s</string>
+    <string name="home_greeting_afternoon_name">طاب يومك، %1$s</string>
+    <string name="home_greeting_evening_name">مساء الخير، %1$s</string>
+    <string name="trip_headline_REQUESTED">جارٍ البحث عن سائق</string>
+    <string name="trip_headline_OFFERED">تم استلام عرض السائق</string>
+    <string name="trip_headline_ACCEPTED">السائق في الطريق إليك</string>
+    <string name="trip_headline_IN_PROGRESS">الرحلة جارية</string>
+    <string name="trip_headline_COMPLETED">انتهت الرحلة</string>
+    <string name="offline_caption">تُحفظ الأماكن التي تزورها مع مربعات الخريطة.</string>
+    <string name="mesh_diagram_you">أنت</string>
+    <string name="mesh_diagram_relay">مرحّل</string>
+    <string name="mesh_diagram_driver">سائق</string>
+    <string name="mesh_diagram_good_link">اتصال جيد</string>
 </resources>

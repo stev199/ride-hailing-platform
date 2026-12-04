@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.ridehailing.core.data.rides.DriverAction
+import com.ridehailing.core.ui.Mono
 import com.ridehailing.core.ui.MonoBanner
 import com.ridehailing.core.ui.MonoBody
 import com.ridehailing.core.ui.MonoBodyStrong
@@ -54,8 +55,8 @@ private fun driverDistance(meters: Double?): String =
 
 /**
  * P5 duty card (ux-overhaul board-12 top pill): mono status pill (You're online /
- * offline) + the server-backed online/offline toggle (the UI never lies - until the
- * backend acks, the switch stays off and the verbatim error shows).
+ * offline) + the server-backed online/offline toggle in ONE compact card (the UI never
+ * lies - until the backend acks, the switch stays off and the verbatim error shows).
  */
 @Composable
 fun DriverDutyCard(
@@ -63,15 +64,21 @@ fun DriverDutyCard(
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier.fillMaxWidth().padding(12.dp)) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        // Board-12 floating status pill: dot + "You're online", duty switch at the end.
+        Surface(
+            shape = RoundedCornerShape(Mono.Radius.chip.dp),
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.semantics { this.testTag = "duty_state" },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .semantics { this.testTag = "duty_state" },
             ) {
                 Surface(
                     shape = CircleShape,
@@ -83,30 +90,34 @@ fun DriverDutyCard(
                         if (state.online) R.string.map_duty_online else R.string.map_duty_offline,
                     ),
                     style = MonoBodyStrong,
+                    modifier = Modifier.weight(1f),
+                )
+                ToggleRow(
+                    title = "",
+                    checked = state.online,
+                    onCheckedChange = onToggle,
+                    testTag = "duty_toggle",
                 )
             }
-            ToggleRow(
-                title = stringResource(R.string.driver_duty_toggle_title),
-                subtitle = stringResource(R.string.map_duty_placeholder),
-                checked = state.online,
-                onCheckedChange = onToggle,
-                testTag = "duty_toggle",
-            )
-            if (state.dutyError != null) {
-                Text(
-                    text = stringResource(R.string.driver_duty_error, state.dutyError),
-                    style = MonoBody,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { this.testTag = "duty_error" },
-                )
-            }
+        }
+        if (state.dutyError != null) {
             Text(
-                text = stringResource(R.string.driver_signin_hint),
-                style = MonoCaption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { this.testTag = "driver_signin_hint" },
+                text = stringResource(R.string.driver_duty_error, state.dutyError),
+                style = MonoBody,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .semantics { this.testTag = "duty_error" },
             )
         }
+        Text(
+            text = stringResource(R.string.driver_signin_hint),
+            style = MonoCaption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .semantics { this.testTag = "driver_signin_hint" },
+        )
     }
 }
 
@@ -189,14 +200,19 @@ fun DriverOffersCard(
                             icon = MonoIcons.Navigate,
                             text = stringResource(R.string.driver_offer_dropoff, offer.dropoffName ?: "?"),
                         )
+                        // Board-12: black ACCEPT button, ride type caption at the end.
+                        // NO decline button exists - the client has no decline endpoint
+                        // (the countdown simply expires the offer; honest by design).
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            MonoChip(
+                            MonoButton(
                                 text = stringResource(R.string.driver_offer_accept),
-                                selected = true,
-                                modifier = Modifier.weight(1f),
+                                onClick = { onAccept(offer.id) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { this.testTag = "driver_offer_accept_${offer.id}" },
                             )
                             Text(offer.rideType, style = MonoCaption, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
