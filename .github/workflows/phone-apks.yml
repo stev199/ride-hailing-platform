@@ -48,6 +48,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Publish mesh-core to mavenLocal (mesh-android resolves com.ridehailing:mesh-core)
+        run: |
+          # Same provisioning as the CI android-build lane (ci.yml): mesh-core is a
+          # standalone gradle project; without publishToMavenLocal the android build
+          # fails with "Could not find com.ridehailing:mesh-core:0.1.0".
+          cd mesh-core
+          chmod +x gradlew
+          ./gradlew --no-daemon publishToMavenLocal
+
       - name: Build rider + driver debug APKs with the tunnel URLs baked in
         run: |
           cd android
