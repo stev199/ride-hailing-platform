@@ -143,3 +143,16 @@ cross-actor job via the concurrency group). Push it together with the gate5 fix.
   draft-asset fetch + user chat line; (3) re-run failed jobs or push for the clean 22/22 verdict;
   (4) merge turbo-ci -> main (Pages deploy /runs/<id>/ + /latest/); (5) docs/VERIFICATION_REPORT.md
   (FEATURE_COVERAGE 75 wired=yes rows -> test -> evidence; DEFECTS T13-T21; deviations).
+
+## Session-2 end state (2026-12-04 ~14:45 UTC, cutoff)
+- Merge turbo-ci -> main DONE (main = b2b6d95). Main run 47341734491 = infra-only failures
+  (T23: CDN reset killed cross-actor pre-test; rider (1) runner hung past 40-min timeout,
+  2nd occurrence, non-reproducing). Cancelled at session end; rerun-failed-jobs PENDING.
+- docs/VERIFICATION_REPORT.md written (real IDs, honest unverified list) + DEFECTS T23 row.
+- Local main commit: docs report + T23. PUSH it (main) as the first next-session action:
+  it triggers a fresh full main CI run incl. the Pages deploy (/runs/<id>/ + /latest/) -
+  that run is the clean main verdict; re-run failed jobs if it flakes.
+- Live-view verified end-to-end: draft-asset delivery works (T22 fixed), tunnel 200 with
+  token / 401 without (T21 fix proven). Pair delivered to user in chat + saved at
+  download/turbo-verify/live-view-url.txt (tunnel expires ~30 min after dispatch;
+  re-dispatch live-view.yml for a fresh pair - token + asset regenerate automatically).
