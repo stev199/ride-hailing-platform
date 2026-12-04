@@ -54,7 +54,19 @@ jobs:
           # small city extract here (Monaco PBF is ~MB-scale; Planetiler is fast).
           mkdir -p infra/data && cd infra/data
           if [ ! -f city.osm.pbf ]; then
-            curl -fsSL -o city.osm.pbf "https://download.geofabrik.de/europe/monaco-latest.osm.pbf"
+            # geofabrik flakes on runner DNS now and then (run 47433764771: curl exit
+            # 7 after 921ms). Retry the primary, then the gwdg university mirror.
+            OK=""
+            for U in \
+              "https://download.geofabrik.de/europe/monaco-latest.osm.pbf" \
+              "https://download.geofabrik.de/europe/monaco-latest.osm.pbf" \
+              "https://download.geofabrik.de/europe/monaco-latest.osm.pbf" \
+              "https://ftp.gwdg.de/pub/misc/openstreetmap/geofabrik/europe/monaco-latest.osm.pbf"; do
+              if curl -fsSL --retry 2 --retry-delay 5 -o city.osm.pbf "$U"; then OK="$U"; break; fi
+              sleep 20
+            done
+            [ -n "$OK" ] || { echo "::error::monaco pbf download failed on all sources"; exit 1; }
+            echo "pbf from: $OK"
           fi
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" \
             ghcr.io/onthegomap/planetiler:latest --area=monaco --download --mbtiles=/data/city.mbtiles
