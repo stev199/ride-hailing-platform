@@ -224,7 +224,7 @@ jobs:
       - name: Persist the URLs + creds (the job log flushes only at the END of the keep-alive - the release asset is the readable-while-live source)
         run: cp /tmp/preview-urls.env "$GITHUB_WORKSPACE/preview-urls.txt"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: preview-apks
           path: |
