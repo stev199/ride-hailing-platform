@@ -61,9 +61,21 @@ jobs:
             --profile infra --profile app --profile test up -d tileserver backend admin-web
           ./scripts/wait-for-health.sh
           ./scripts/seed-test.sh public-${{ github.run_id }}
-          # the tileserver has no health endpoint in the compose cmd - smoke it
-          curl -fsS "http://localhost:8081/styles/basic-preview/style.json" > /dev/null \
-            || { echo "::error::tileserver style 404"; exit 1; }
+          # The tileserver mounts the EMPTY tiles-data named volume (built files live
+          # in infra/data) - copy the mbtiles into the running container and restart
+          # so tileserver-gl rescans /data.
+          TSV=$(docker compose -f infra/docker-compose.yml ps -q tileserver)
+          docker cp infra/data/city.mbtiles "$TSV:/data/city.mbtiles"
+          docker compose -f infra/docker-compose.yml restart tileserver
+          sleep 5
+          # Discover the style id from the tileserver's own catalog - the style key
+          # is derived from the mbtiles metadata, NOT guaranteed to be basic-preview.
+          STYLE_PATH=$(curl -fsS -H 'Accept: application/json' "http://localhost:8081/" \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print("/styles/%s/style.json" % list(d["styles"].keys())[0])')
+          echo "STYLE_PATH=$STYLE_PATH" >> "$GITHUB_ENV"
+          echo "style path: $STYLE_PATH"
+          curl -fsS "http://localhost:8081$STYLE_PATH" > /dev/null \
+            || { echo "::error::tileserver style 404 at $STYLE_PATH"; exit 1; }
           curl -fsS "http://localhost:8090/" > /dev/null \
             || { echo "::error::admin-web not serving"; exit 1; }
 
@@ -133,7 +145,7 @@ jobs:
       - name: Smoke through the public tunnels
         run: |
           curl -fsS "$BACKEND_TUNNEL_URL/health" > /dev/null || { echo "::error::backend /health via tunnel failed"; exit 1; }
-          curl -fsS "$TILES_TUNNEL_URL/styles/basic-preview/style.json" > /dev/null || { echo "::error::map style via tunnel failed"; exit 1; }
+          curl -fsS "$TILES_TUNNEL_URL$STYLE_PATH" > /dev/null || { echo "::error::map style via tunnel failed"; exit 1; }
           # the admin SPA must serve through its tunnel AND reach the API through the
           # same-origin /v1 proxy (nginx -> backend) - the real admin login proves
           # both (the /v1/admin/* routes are permission-guarded, so a real login is
@@ -181,8 +193,8 @@ jobs:
           # Draft releases are invisible to anonymous users - the durable out-of-band
           # copy of the URL triple + demo credentials. The URLs are ALSO public-safe
           # (job summary) by design: the stack is the disposable seeded test backend.
-          printf 'backend=%s\ntiles=%s\nadmin=%s\nrider_phone=%s\ndriver_phone=%s\npassword=%s\nadmin_phone=%s\nadmin_password=%s\nnote=valid until the keep-alive window ends; rebuild APKs (phone-apks.yml) against THIS backend URL\n' \
-            "$BACKEND_TUNNEL_URL" "$TILES_TUNNEL_URL" "$ADMIN_TUNNEL_URL" \
+          printf 'backend=%s\ntiles=%s\nstyle_path=%s\nadmin=%s\nrider_phone=%s\ndriver_phone=%s\npassword=%s\nadmin_phone=%s\nadmin_password=%s\nnote=valid until the keep-alive window ends; rebuild APKs (phone-apks.yml) against THIS backend+tiles URLs\n' \
+            "$BACKEND_TUNNEL_URL" "$TILES_TUNNEL_URL" "$STYLE_PATH" "$ADMIN_TUNNEL_URL" \
             "+37770000002" "+37770000001" "driver-e2e-pass-42" \
             "15550088888" "contract-admin-pass-42" > public-backend-urls.txt
           gh release delete public-backend-draft --yes --cleanup-tag 2>/dev/null || true
@@ -200,6 +212,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Backend API (apps) | $BACKEND_TUNNEL_URL |"
             echo "| Map tiles (apps) | $TILES_TUNNEL_URL |"
+            echo "| Style path | $STYLE_PATH |"
             echo "| Admin dashboard | $ADMIN_TUNNEL_URL |"
             echo ""
             echo "### Demo logins (fake seeded data, disposable stack)"
