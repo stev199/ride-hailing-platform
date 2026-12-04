@@ -166,16 +166,33 @@ jobs:
 
       - name: Smoke through the public tunnels
         run: |
-          curl -fsS "$BACKEND_TUNNEL_URL/health" > /dev/null || { echo "::error::backend /health via tunnel failed"; exit 1; }
-          curl -fsS "$TILES_TUNNEL_URL$STYLE_PATH" > /dev/null || { echo "::error::map style via tunnel failed"; exit 1; }
+          # A freshly minted trycloudflare hostname takes seconds to ~1 min to
+          # propagate in DNS (run 47361997095: "Could not resolve host" on the very
+          # first smoke request) - every check retries for up to ~90 s.
+          wait_url() {
+            for _ in $(seq 1 9); do
+              curl -fsS -m 15 "$1" > /dev/null 2>&1 && return 0
+              sleep 10
+            done
+            return 1
+          }
+          wait_url "$BACKEND_TUNNEL_URL/health" || { echo "::error::backend /health via tunnel failed"; exit 1; }
+          wait_url "$TILES_TUNNEL_URL$STYLE_PATH" || { echo "::error::map style via tunnel failed"; exit 1; }
           # the admin SPA must serve through its tunnel AND reach the API through the
           # same-origin /v1 proxy (nginx -> backend) - the real admin login proves
           # both (the /v1/admin/* routes are permission-guarded, so a real login is
           # the cheapest reliable proxy check)
-          curl -fsS "$ADMIN_TUNNEL_URL/" > /dev/null || { echo "::error::admin SPA via tunnel failed"; exit 1; }
-          curl -fsS -X POST "$ADMIN_TUNNEL_URL/v1/auth/login/password" -H 'Content-Type: application/json' \
-            -d '{"identifier":"15550088888","password":"contract-admin-pass-42"}' > /dev/null \
-            || { echo "::error::admin login via same-origin proxy failed"; exit 1; }
+          wait_url "$ADMIN_TUNNEL_URL/" || { echo "::error::admin SPA via tunnel failed"; exit 1; }
+          LOGIN_OK=0
+          for _ in $(seq 1 9); do
+            if curl -fsS -m 15 -X POST "$ADMIN_TUNNEL_URL/v1/auth/login/password" \
+              -H 'Content-Type: application/json' \
+              -d '{"identifier":"15550088888","password":"contract-admin-pass-42"}' > /dev/null 2>&1; then
+              LOGIN_OK=1; break
+            fi
+            sleep 10
+          done
+          [ "$LOGIN_OK" = "1" ] || { echo "::error::admin login via same-origin proxy failed"; exit 1; }
           echo "all three tunnels verified"
 
       - name: Seed demo accounts (register rider, admin-promote driver, verify logins)
