@@ -68,15 +68,25 @@ class DriverLaunchInstrumentedTest {
             val expectedAccount = activity.getString(ScreensR.string.auth_account_title)
             var onSettings = false
             for (attempt in 1..3) {
-                // Audit run 47433759760: the bottom-bar label tap fails touch
-                // injection on the 320x616 audit display. Invoke the tab's merged
-                // OnClick semantics instead - same code path the rider fallback
-                // loop uses (and it is deterministic, no injection involved).
-                composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true)
-                    .performSemanticsAction(
-                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
-                    )
+                // Audit run 47433759760: the bottom-bar label tap failed touch
+                // injection on the 320x616 audit display; run 47438039436: the bare
+                // semantics OnClick switched nothing in THIS class while the same
+                // text tap PASSED in MeshConsent of the same lane. Do both, in that
+                // order, with the settings-marker poll between them.
                 try {
+                    composeRule.onNodeWithTag("tab_settings")
+                        .performSemanticsAction(
+                            androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                        )
+                } catch (_: Throwable) {
+                    // tag/action missing on this shell - the text tap below covers it
+                }
+                try {
+                    composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
+                        .performClick()
+                } catch (_: Throwable) {
+                    // already on settings / transient recomposition - poll decides
+                }
                     composeRule.waitUntil(timeoutMillis = 8_000) {
                         composeRule.onAllNodesWithText(expectedSettings)
                             .fetchSemanticsNodes().isNotEmpty() ||

@@ -70,7 +70,21 @@ class ModeGateInstrumentedTest {
     fun switchMode_roundTrip_riderToDriverAndBack() {
         val activity = composeRule.activity
         storyboard.step("Account switch flips the shell to the driver mode") {
-            composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true).performClick()
+            // Audit 47438039436 line 73: the bar tap fails touch injection on the
+            // audit display. Semantics OnClick first, proven text tap as fallback,
+            // marker poll decides (same pattern as DriverLaunch).
+            try {
+                composeRule.onNodeWithTag("tab_settings")
+                    .performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+            } catch (_: Throwable) {
+            }
+            try {
+                composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
+                    .performClick()
+            } catch (_: Throwable) {
+            }
             composeRule.waitForIdle()
             var switched = false
             val dl = System.currentTimeMillis() + 3_000
