@@ -214,7 +214,15 @@ jobs:
           git config user.name "phone-backend-bot"
           git config user.email "actions@users.noreply.github.com"
           git fetch origin phone-backend 2>/dev/null || true
-          git checkout -B phone-backend "$(git rev-parse origin/phone-backend 2>/dev/null || echo HEAD)"
+          # rev-parse WITHOUT --verify echoes unknown refs to stdout -> checkout saw
+          # "origin/phone-backend\nHEAD" (run 47425757982). --verify --quiet exits
+          # clean so the fallback below is the only answer.
+          if git rev-parse --verify --quiet refs/remotes/origin/phone-backend >/dev/null 2>&1; then
+            START=refs/remotes/origin/phone-backend
+          else
+            START=HEAD
+          fi
+          git checkout -B phone-backend "$START"
           printf '%s\n' "$TUNNEL_URL" > backend-url.txt
           printf 'style_path=%s\nrefreshed_at=%s\nrun=%s\n' "$STYLE_PATH" "$(date -u +%FT%TZ)" "${{ github.run_id }}" >> backend-url.txt
           git add backend-url.txt

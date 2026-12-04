@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
@@ -105,13 +104,14 @@ fun BookingCard(
 ) {
     Card(modifier = modifier.fillMaxWidth().padding(12.dp)) {
         // Round-15l PRODUCT FIX: the map pane hosts this card in a non-scrolling
-        // overlay Column, so a tall card (recents + estimate + note) overflowed the
-        // pane's leftover height and the Book button measured 0x0 (bounds
-        // (0,0,0,0) in the CI dump) - untappable for REAL users too. Scrolling the
-        // card's interior gives every child unbounded max height so the button is
-        // always laid out and reachable.
+        // Phone-fix (2026-12): the card's INTERNAL verticalScroll crashed with the
+        // new sheet-level scroll (scroll-in-scroll = infinite max height, run
+        // 47425763146). The rider sheet is now heightIn-bounded + scrollable ITSELF,
+        // which gives this column the same unbounded measure the internal scroll
+        // used to provide - the Book button is laid out and the SHEET scroll
+        // reaches it. Keep the plain column + padding.
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(stringResource(R.string.booking_title), style = MonoBodyStrong)
