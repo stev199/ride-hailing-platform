@@ -63,15 +63,30 @@ jobs:
           ./scripts/seed-test.sh public-${{ github.run_id }}
           # The tileserver mounts the EMPTY tiles-data named volume (built files live
           # in infra/data) - copy the mbtiles into the running container and restart
-          # so tileserver-gl rescans /data.
-          TSV=$(docker compose -f infra/docker-compose.yml ps -q tileserver)
+          # so tileserver-gl rescans /data. Container lookup via docker ps: compose
+          # v2 `ps -q` returned empty on the runner (run 47357825657 died on
+          # "must specify at least one container source").
+          TSV=$(docker ps --filter "name=tileserver" -q | head -1)
+          [ -n "$TSV" ] || { echo "::error::tileserver container not found"; exit 1; }
           docker cp infra/data/city.mbtiles "$TSV:/data/city.mbtiles"
-          docker compose -f infra/docker-compose.yml restart tileserver
+          docker restart "$TSV"
           sleep 5
           # Discover the style id from the tileserver's own catalog - the style key
           # is derived from the mbtiles metadata, NOT guaranteed to be basic-preview.
-          STYLE_PATH=$(curl -fsS -H 'Accept: application/json' "http://localhost:8081/" \
-            | python3 -c 'import json,sys; d=json.load(sys.stdin); print("/styles/%s/style.json" % list(d["styles"].keys())[0])')
+          # grep the catalog JSON for any style path, then fall back to probing
+          # known ids (no multi-line python: it breaks the YAML block scalar).
+          STYLE_PATH=""
+          CATALOG=$(curl -fsS -m 10 -H 'Accept: application/json' "http://localhost:8081/" || true)
+          if [ -n "$CATALOG" ]; then
+            STYLE_PATH=$(echo "$CATALOG" | grep -oE '/styles/[A-Za-z0-9_-]+/style\.json' | head -1 || true)
+          fi
+          if [ -z "$STYLE_PATH" ]; then
+            for CAND in /styles/basic-preview/style.json /styles/openmaptiles/style.json /styles/city/style.json /styles/monaco/style.json; do
+              CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://localhost:8081$CAND" || true)
+              if [ "$CODE" = "200" ]; then STYLE_PATH="$CAND"; break; fi
+            done
+          fi
+          [ -n "$STYLE_PATH" ] || { echo "::error::no style path discovered"; exit 1; }
           echo "STYLE_PATH=$STYLE_PATH" >> "$GITHUB_ENV"
           echo "style path: $STYLE_PATH"
           curl -fsS "http://localhost:8081$STYLE_PATH" > /dev/null \
