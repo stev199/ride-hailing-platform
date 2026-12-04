@@ -87,6 +87,7 @@ class DriverLaunchInstrumentedTest {
                 } catch (_: Throwable) {
                     // already on settings / transient recomposition - poll decides
                 }
+                try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {
                         composeRule.onAllNodesWithText(expectedSettings)
                             .fetchSemanticsNodes().isNotEmpty() ||
