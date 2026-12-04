@@ -57,7 +57,14 @@ jobs:
 
       - name: Start stack (infra + app + test + tileserver, per-run namespace)
         run: |
-          docker compose -f infra/docker-compose.yml \
+          # Deterministic compose project name -> deterministic volume name. The
+          # tileserver-gl container EXITS AT STARTUP when --mbtiles points at a
+          # missing file (runs 47356006749 + 47357825657: the volume was empty at
+          # first start), so the volume is created and seeded BEFORE compose up.
+          docker volume create ride-hailing-platform_tiles-data
+          docker run --rm -v ride-hailing-platform_tiles-data:/dest -v "$PWD/infra/data":/src:ro \
+            alpine sh -c 'cp /src/city.mbtiles /dest/city.mbtiles && ls -la /dest'
+          docker compose -p ride-hailing-platform -f infra/docker-compose.yml \
             --profile infra --profile app --profile test up -d tileserver backend admin-web
           ./scripts/wait-for-health.sh
           ./scripts/seed-test.sh public-${{ github.run_id }}
