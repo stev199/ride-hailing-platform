@@ -91,11 +91,19 @@ class DriverLaunchInstrumentedTest {
                             composeRule.onAllNodesWithText(expectedAccount)
                                 .fetchSemanticsNodes().isNotEmpty()
                     }
+                    // Audit 47460464095 dump: the board IS on screen ("Account"
+                    // bar label + board title = 2 matches) - the singular
+                    // onNodeWithText threw "expected 1, found 2", the retry loop
+                    // swallowed it and reported "markers missing". Index the
+                    // collection instead.
                     if (composeRule.onAllNodesWithText(expectedAccount)
-                            .fetchSemanticsNodes().isNotEmpty()) {
-                        composeRule.onNodeWithText(expectedAccount).assertIsDisplayed()
+                            .fetchSemanticsNodes().isNotEmpty()
+                    ) {
+                        composeRule.onAllNodesWithText(expectedAccount)[0]
+                            .assertIsDisplayed()
                     } else {
-                        composeRule.onNodeWithText(expectedSettings).assertIsDisplayed()
+                        composeRule.onAllNodesWithText(expectedSettings)[0]
+                            .assertIsDisplayed()
                     }
                     onSettings = true
                     break
