@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_search_hint">Where to?</string>
+    <!-- board-03 dedicated search screen -->
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_saved">Saved</string>
+    <string name="search_filter_recent">Recent</string>
+    <string name="search_filter_visited">Visited</string>
+    <string name="search_results_section">Results</string>
+    <string name="search_visited_times">Visited</string>
+    <string name="search_offline_badge">Offline</string>
+    <string name="search_empty_hint">Search venues, saved places, or drop a pin on the map.</string>
+    <string name="map_choose_on_map">Choose on map</string>
+    <!-- board-03 map long-press picker -->
+    <string name="map_dropped_pin">Dropped pin</string>
+    <string name="map_pick_hint">Long-press the map to set a place</string>
+    <string name="map_pin_set_pickup">Pin set as pickup · tap to remove</string>
+    <string name="map_pin_set_dropoff">Pin set as destination · tap to remove</string>
     <string name="home_greeting">Good evening.</string>
     <string name="home_where_to">Where are we going?</string>
     <string name="map_recent_places">Recent places</string>

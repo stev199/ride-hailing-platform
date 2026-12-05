@@ -39,7 +39,13 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,10 +54,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -241,23 +251,82 @@ fun SearchPill(
 fun MonoSheet(
     modifier: Modifier = Modifier,
     handle: Boolean = true,
+    peekLabel: String? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    // Board-01 motion spec ("spring sheets"): the sheet DRAGS DOWN to a peek bar and
+    // springs back up on tap. Starts expanded (nothing changes for existing callers and
+    // the instrumented tests, which assert sheet content directly).
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    var sheetHeight by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val peekPx = with(density) { Mono.Sheet.peek.dp.toPx() }
+    val targetOffset = if (expanded) 0f else (sheetHeight - peekPx).coerceAtLeast(0f)
+    val animOffset by animateFloatAsState(
+        targetValue = targetOffset,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "sheet-offset",
+    )
+    var dragAccum by remember { mutableStateOf(0f) }
     Surface(
         shape = RoundedCornerShape(topStart = Mono.Radius.sheet.dp, topEnd = Mono.Radius.sheet.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 18.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { translationY = animOffset },
     ) {
-        Column(Modifier.padding(bottom = Mono.Spacing.sm.dp)) {
+        Column(
+            Modifier
+                .padding(bottom = Mono.Spacing.sm.dp)
+                .onSizeChanged { sheetHeight = it.height },
+        ) {
             if (handle) {
+                // Full-width drag strip wrapping the visual bar (48dp+ touch target,
+                // board-13): drag down peeks, drag up or tap (while peeked) expands.
                 Box(
                     Modifier
-                        .padding(top = 10.dp, bottom = 6.dp)
-                        .size(width = 44.dp, height = 5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(MaterialTheme.colorScheme.outlineVariant)
-                        .align(Alignment.CenterHorizontally),
+                        .fillMaxWidth()
+                        .heightIn(min = Mono.Target.min.dp)
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragStart = { dragAccum = 0f },
+                                onVerticalDrag = { change, dy ->
+                                    dragAccum += dy
+                                    change.consume()
+                                },
+                                onDragEnd = {
+                                    if (dragAccum > 60f) expanded = false
+                                    else if (dragAccum < -60f) expanded = true
+                                },
+                            )
+                        }
+                        .pointerInput(expanded) {
+                            detectTapGestures {
+                                if (!expanded) expanded = true
+                            }
+                        },
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(
+                        Modifier
+                            .padding(top = 10.dp, bottom = 6.dp)
+                            .size(width = 44.dp, height = 5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    )
+                }
+            }
+            if (!expanded && peekLabel != null) {
+                Text(
+                    text = peekLabel,
+                    style = MonoBodyStrong,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                 )
             }
             content()

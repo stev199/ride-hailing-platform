@@ -58,6 +58,20 @@
     <string name="auth_hero_subtitle">Book in seconds, with or without internet.</string>
     <string name="auth_legal_note">By continuing you accept the Terms and Privacy Policy.</string>
 
+    <!-- board-01 login gate (phone-first entry, OTP code step) -->
+    <string name="gate_phone_label">Phone number</string>
+    <string name="gate_phone_prefix">+377</string>
+    <string name="gate_continue">Continue</string>
+    <string name="gate_or">or continue with</string>
+    <string name="gate_telegram">Telegram code</string>
+    <string name="gate_email">Email</string>
+    <string name="gate_email_label">Email address</string>
+    <string name="gate_code_label">Enter the 6-digit code</string>
+    <string name="gate_code_sent_to">Code sent to %1$s</string>
+    <string name="gate_verify">Verify and sign in</string>
+    <string name="gate_back">Use a different number</string>
+    <string name="gate_demo_fill">Demo backend: fill code %1$s</string>
+
     <!-- ux-overhaul board-07 mono wallet -->
     <string name="wallet_title">Wallet</string>
     <string name="wallet_topup_title">Top up</string>

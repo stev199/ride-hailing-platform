@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasTestTag
@@ -38,13 +39,54 @@ class ModeGateInstrumentedTest {
             .fetchSemanticsNodes().isNotEmpty()
 
     /**
+     * Board-01 login-first entry: if the app opens on the login gate, sign in through
+     * it (seeded demo rider +377 70 00 00 02 + the dev-inbox code the demo backend
+     * exposes on the test profile). A stored session skips straight to the shell.
+     */
+    private fun signInThroughGate() {
+        val deadline = System.currentTimeMillis() + 25_000
+        while (System.currentTimeMillis() < deadline) {
+            if (tagExists("map_search") || tagExists("duty_state")) return
+            if (tagExists("gate_phone")) {
+                try {
+                    composeRule.onNodeWithTag("gate_phone").performTextInput("70000002")
+                } catch (_: Throwable) {
+                }
+                try {
+                    composeRule.onNodeWithTag("gate_continue").performClick()
+                } catch (_: Throwable) {
+                }
+                // CODE stage: the demo-fill button appears once the dev inbox answers;
+                // tapping it fills the 6-digit code, then verify signs in.
+                val dl = System.currentTimeMillis() + 12_000
+                while (System.currentTimeMillis() < dl && !tagExists("gate_demo_code")) {
+                    Thread.sleep(300)
+                }
+                try {
+                    composeRule.onNodeWithTag("gate_demo_code").performClick()
+                } catch (_: Throwable) {
+                }
+                try {
+                    composeRule.onNodeWithTag("gate_verify").performClick()
+                } catch (_: Throwable) {
+                }
+                Thread.sleep(500)
+                return
+            }
+            Thread.sleep(300)
+        }
+    }
+
+    /**
      * Poll until the rider shell is up. Three possible start states (audit
      * 47489343374: `adb install -r` keeps app data across runs, so the class can
      * open on ANY of them): the mode gate (fresh data), the rider shell directly
      * (rider persisted), or the DRIVER shell (driver persisted by an earlier
-     * run's flip - neither the gate nor map_search exists there).
+     * run's flip - neither the gate nor map_search exists there). The login gate
+     * (board-01, the new entry) signs in first when it shows.
      */
     private fun ensureRiderShell() {
+        signInThroughGate()
         val deadline = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < deadline) {
             if (tagExists("map_search")) return

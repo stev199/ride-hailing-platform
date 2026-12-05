@@ -30,12 +30,40 @@ class AuthRepository @Inject constructor(
 
     suspend fun accessToken(): String? = currentSession().accessToken?.takeIf { it.isNotEmpty() }
 
-    /** Login (or register-when-unknown, backend `created` flag is part of AuthSuccess). */
-    suspend fun login(identifier: String, password: String): UserDto {
-        val success = client.postTyped<AuthSuccessDto>(
-            "/v1/auth/login/password",
-            PasswordLoginRequest(identifier = identifier.trim(), password = password),
+    /**
+     * PDF board-01 login flow (phone number + Continue): issue a one-time code over the
+     * given channel. Returns the request id the verify step echoes back.
+     */
+    suspend fun requestOtp(channel: String, target: String, locale: String? = null): OtpIssuedDto =
+        client.postTyped(
+            "/v1/auth/otp/request",
+            OtpIssueRequestDto(channel = channel, target = target.trim(), locale = locale),
         )
+
+    /** Verify the one-time code: signs the user in (or registers-when-unknown, `created`). */
+    suspend fun verifyOtp(requestId: String, code: String, displayName: String? = null): UserDto {
+        val success = client.postTyped<AuthSuccessDto>(
+            "/v1/auth/otp/verify",
+            OtpVerifyRequestDto(requestId = requestId, code = code.trim(), displayName = displayName),
+        )
+        saveSession(success)
+        return success.user
+    }
+
+    /**
+     * Demo convenience (disposable seeded test backend only): fetch the dev-inbox code for
+     * a target. The route exists solely on the test profile - production OTP adapters
+     * never expose received codes, so the button simply disappears on a real deployment.
+     */
+    suspend fun fetchDevOtp(target: String): String? =
+        try {
+            client.getTyped<OtpLatestDto>("/otp/latest?target=${android.net.Uri.encode(target.trim())}").code
+        } catch (_: Exception) {
+            null
+        }
+
+    /** Shared session write for both login paths (password + OTP verify). */
+    private suspend fun saveSession(success: AuthSuccessDto) {
         sessionStore.save(
             Session(
                 accessToken = success.tokens.accessToken,
@@ -45,6 +73,15 @@ class AuthRepository @Inject constructor(
                 displayName = success.user.displayName,
             ),
         )
+    }
+
+    /** Login (or register-when-unknown, backend `created` flag is part of AuthSuccess). */
+    suspend fun login(identifier: String, password: String): UserDto {
+        val success = client.postTyped<AuthSuccessDto>(
+            "/v1/auth/login/password",
+            PasswordLoginRequest(identifier = identifier.trim(), password = password),
+        )
+        saveSession(success)
         return success.user
     }
 

@@ -15,15 +15,20 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Local search state for the map screens (P2-2). v1 search runs against the LOCAL place
- * history only (offline-first); the remote Photon geocoder (infra compose :8083) is wired
- * in with the network client (P2-4/Phase 5) and will merge its results on top of recents.
+ * Local search state for the map screens (P2-2). Runs against the LOCAL place history
+ * FIRST (offline-first) and merges the bundled venue catalog on top - board-03 search
+ * shows real results even on a FRESH INSTALL (the history is empty until the first
+ * booking). The remote Photon geocoder stays a future merge source.
  */
 @HiltViewModel
 class PlacesViewModel @Inject constructor(
     private val placeDao: PlaceDao,
+    @dagger.hilt.android.qualifiers.ApplicationContext appContext: android.content.Context,
     @ClockMs private val clockMs: () -> Long = DEFAULT_CLOCK,
 ) : ViewModel() {
+
+    /** Parsed once per ViewModel (asset-backed); empty list degrades to history-only. */
+    private val catalog = VenueCatalog.load(appContext)
 
     val recentPlaces: StateFlow<List<PlaceEntity>> =
         placeDao.recent(limit = 5).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -42,7 +47,11 @@ class PlacesViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            _results.value = placeDao.searchByName(PlaceDao.escapeLike(trimmed), limit = 10)
+            val room = placeDao.searchByName(PlaceDao.escapeLike(trimmed), limit = 10)
+            val catalogHits = VenueCatalog.matches(catalog, trimmed)
+                .map { it.toPlaceEntity() }
+                .filter { venue -> room.none { row -> row.name.equals(venue.name, ignoreCase = true) } }
+            _results.value = room + catalogHits
         }
     }
 

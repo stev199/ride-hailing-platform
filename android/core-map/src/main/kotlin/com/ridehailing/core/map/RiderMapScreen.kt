@@ -20,10 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -75,6 +78,17 @@ fun RiderMapScreen(
     val meshBeacons by offlineVm.meshBeacons.collectAsState()
     val searchFocus = remember { FocusRequester() }
 
+    // Board-03: the dedicated search screen + the long-press location picker.
+    var searchOpen by remember { mutableStateOf(false) }
+    var pickOnMap by remember { mutableStateOf(false) }
+    var droppedPin by remember { mutableStateOf<MapPin?>(null) }
+    val context = LocalContext.current
+    val catalog = remember { VenueCatalog.load(context) }
+    val droppedPinLabel = stringResource(R.string.map_dropped_pin)
+    val pinPickHint = stringResource(R.string.map_pick_hint)
+    val pinSetPickup = stringResource(R.string.map_pin_set_pickup)
+    val pinSetDropoff = stringResource(R.string.map_pin_set_dropoff)
+
     // M-4c slice 3: beacon markers on the cached map. Georeferencing v1 assumes the
     // rider sits at the map camera center (the city extract center) - real GPS offsets
     // land with the location work; the beacons are RELATIVE meter offsets by privacy
@@ -91,8 +105,81 @@ fun RiderMapScreen(
         MapScreen(
             config = config,
             beaconMarkers = beaconMarkers,
+            pinMarker = droppedPin,
+            onMapLongClick = { lat, lng ->
+                // Board-03: long-press = drop a pin and fill the ACTIVE booking slot.
+                // Snapping to a nearby catalog venue keeps the label human (250m radius).
+                val snapped = catalog
+                    .map { v -> Triple(v.name, v.lat, v.lng) to distanceMeters(lat, lng, v.lat, v.lng) }
+                    .minByOrNull { it.second }
+                    ?.takeIf { it.second <= 250.0 }
+                val label = snapped?.first?.first ?: droppedPinLabel
+                val place = if (snapped != null) {
+                    BookingPlace(snapped.first.first, snapped.first.second, snapped.first.third)
+                } else {
+                    BookingPlace(label, lat, lng)
+                }
+                droppedPin = MapPin(place.lat, place.lng)
+                pickOnMap = false
+                bookingVm.onPlaceTapped(place)
+                placesVm.addPlace(place.name, place.lat, place.lng)
+            },
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (searchOpen) {
+            // Board-03 dedicated search (full screen overlay above the map).
+            SearchScreen(
+                config = config,
+                placesVm = placesVm,
+                bucketsVm = bucketsVm,
+                onBack = { searchOpen = false },
+                onChooseOnMap = {
+                    searchOpen = false
+                    pickOnMap = true
+                },
+                onPick = { place ->
+                    bookingVm.onPlaceTapped(BookingPlace(place.name, place.lat, place.lng))
+                    searchOpen = false
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            return@Box
+        }
+        if (pickOnMap) {
+            // Honest hint while the picker is armed (board-03 escape hatch landing).
+            MonoCard(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 70.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.map_pick_hint),
+                    style = MonoBodyStrong,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+        if (droppedPin != null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (pickOnMap) 130.dp else 70.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatusChip(
+                    text = if (booking.assigning == com.ridehailing.core.map.AssignTarget.DROPOFF) {
+                        pinSetPickup
+                    } else {
+                        pinSetDropoff
+                    },
+                    leading = MonoIcons.Pin,
+                    modifier = Modifier
+                        .semantics { testTag = "map_pin_chip" }
+                        .let { m -> m.then(Modifier.clickable { droppedPin = null }) },
+                )
+            }
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Board-02: floating mono search pill + profile avatar tile.
@@ -248,8 +335,9 @@ fun RiderMapScreen(
                     // greeting carries the SIGNED-IN display name when the session has
                     // one - no invented persona. The sheet content scrolls (bounded
                     // height): the board adds greeting/search/place rows to the booking
-                    // card, which alone overflowed small panes in CI round 15l.
-                    MonoSheet {
+                    // card, which alone overflowed small panes in CI round 15l. The
+                    // sheet DRAGS DOWN to a peek bar (board-01 spring motion).
+                    MonoSheet(peekLabel = stringResource(R.string.home_where_to)) {
                         Column(
                             modifier = Modifier
                                 // heightIn FIRST (outer), then the scroll: the other
@@ -266,14 +354,15 @@ fun RiderMapScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(stringResource(R.string.home_where_to), style = MonoTitle)
-                        // Board-02 "Search destination" row (Now chip): readOnly pill that
-                        // hands focus to the floating search field above.
+                        // Board-02 "Search destination" row (Now chip): opens the DEDICATED
+                        // search screen (board-03) - back button, filter chips, venue
+                        // results and the Choose-on-map escape hatch.
                         SearchPill(
                             query = "",
                             onQueryChange = {},
                             placeholder = stringResource(R.string.home_search_destination),
                             readOnly = true,
-                            onClick = { runCatching { searchFocus.requestFocus() } },
+                            onClick = { searchOpen = true },
                             testTag = "home_search_destination",
                             trailing = {
                                 StatusChip(text = stringResource(R.string.home_search_now))

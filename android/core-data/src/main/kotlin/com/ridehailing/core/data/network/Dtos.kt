@@ -14,6 +14,29 @@ data class PasswordLoginRequest(val identifier: String, val password: String)
 @Serializable
 data class RefreshRequest(val refreshToken: String)
 
+/** PDF board-01 login: phone number + Continue issues a one-time code (sms|telegram|email). */
+@Serializable
+data class OtpIssueRequestDto(val channel: String, val target: String, val locale: String? = null)
+
+@Serializable
+data class OtpIssuedDto(
+    val requestId: String,
+    val expiresInSeconds: Long,
+    val resendAfterSeconds: Long,
+)
+
+@Serializable
+data class OtpVerifyRequestDto(
+    val requestId: String,
+    val code: String,
+    val displayName: String? = null,
+    val locale: String? = null,
+)
+
+/** GET /otp/latest (test profile only): dev-inbox code retrieval for demo/E2E logins. */
+@Serializable
+data class OtpLatestDto(val ok: Boolean, val code: String? = null)
+
 @Serializable
 data class LogoutRequest(val refreshToken: String)
 

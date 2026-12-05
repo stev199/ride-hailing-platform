@@ -65,4 +65,9 @@ object Mono {
     object Target {
         const val min = 48
     }
+
+    /** Sheet peek bar height (dp) - what stays visible when the sheet is dragged down. */
+    object Sheet {
+        const val peek = 72
+    }
 }

@@ -47,6 +47,18 @@ data class BeaconMapMarker(val lat: Double, val lng: Double) {
     }
 }
 
+/** One dropped pin on the map (board-03 "Choose on map" / long-press picker). */
+data class MapPin(val lat: Double, val lng: Double) {
+    companion object {
+        fun toGeoJson(pin: MapPin?): String =
+            if (pin == null) {
+                """{"type":"FeatureCollection","features":[]}"""
+            } else {
+                """{"type":"Feature","geometry":{"type":"Point","coordinates":[${pin.lng},${pin.lat}]}}"""
+            }
+    }
+}
+
 /**
  * MapLibre map composable (P2-2). Wraps [MapView] with full lifecycle forwarding and
  * loads the self-hosted style from [MapConfig]. The map DEGRADES GRACEFULLY offline:
@@ -57,16 +69,22 @@ data class BeaconMapMarker(val lat: Double, val lng: Double) {
  * CircleLayer via runtime styling - NO annotations plugin dependency). The layer lives
  * on the CACHED style; when the style is offline-degraded the overlay simply never
  * attaches (the card aggregate still shows the count - honest v1).
+ *
+ * Board-03: [onMapLongClick] fires with the tapped LatLng (rider picks a location by
+ * long-pressing the map); [pinMarker] renders the dropped pin via the drop-off symbol.
  */
 @Composable
 fun MapScreen(
     config: MapConfig,
     modifier: Modifier = Modifier,
     beaconMarkers: List<BeaconMapMarker> = emptyList(),
+    pinMarker: MapPin? = null,
+    onMapLongClick: (Double, Double) -> Unit = { _, _ -> },
     onMapReady: (MapLibreMap) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current
+    val longClickCallback = remember(onMapLongClick) { onMapLongClick }
 
     val mapView = remember(config) {
         MapLibre.getInstance(context)
@@ -76,7 +94,9 @@ fun MapScreen(
     // The GeoJsonSource becomes non-null once the style is loaded; marker updates
     // re-fire on BOTH source availability and marker-list changes.
     var beaconSource by remember(config) { mutableStateOf<GeoJsonSource?>(null) }
+    var pinSource by remember(config) { mutableStateOf<GeoJsonSource?>(null) }
     val markerGeoJson = remember(beaconMarkers) { BeaconMapMarker.toGeoJson(beaconMarkers) }
+    val pinGeoJson = remember(pinMarker) { MapPin.toGeoJson(pinMarker) }
 
     // Phone-fix: probe the self-hosted origin ONCE before the first style load. Dead
     // origin (tunnel expired / no geo profile) -> the same bundled mono style renders
@@ -120,6 +140,11 @@ fun MapScreen(
                         .target(LatLng(config.centerLat, config.centerLng))
                         .zoom(config.zoom)
                         .build()
+                    // Board-03: long-press = drop a pin (the rider's location picker).
+                    map.addOnMapLongClickListener { point ->
+                        longClickCallback(point.latitude, point.longitude)
+                        true
+                    }
                     onMapReady(map)
                 }
             }
@@ -141,6 +166,7 @@ fun MapScreen(
                 if (style != null) {
                     attachMonoMarkerImages(style, context)
                     beaconSource = attachBeaconLayer(style, config.darkMap)
+                    pinSource = attachPinLayer(style)
                 }
             }
         } else {
@@ -150,6 +176,7 @@ fun MapScreen(
                 if (style != null) {
                     attachMonoMarkerImages(style, context)
                     beaconSource = attachBeaconLayer(style, config.darkMap)
+                    pinSource = attachPinLayer(style)
                 }
             }
         }
@@ -158,6 +185,26 @@ fun MapScreen(
     LaunchedEffect(beaconSource, markerGeoJson) {
         beaconSource?.setGeoJson(markerGeoJson)
     }
+
+    LaunchedEffect(pinSource, pinGeoJson) {
+        pinSource?.setGeoJson(pinGeoJson)
+    }
+}
+
+/**
+ * Runtime-styled dropped-pin overlay: one GeoJSON source + one SymbolLayer using the
+ * registered drop-off bitmap (no annotations plugin). Empty FeatureCollection hides it.
+ */
+private fun attachPinLayer(style: Style): GeoJsonSource {
+    val source = GeoJsonSource(PIN_SOURCE_ID)
+    style.addSource(source)
+    style.addLayer(
+        org.maplibre.android.style.layers.SymbolLayer(PIN_LAYER_ID, PIN_SOURCE_ID).withProperties(
+            org.maplibre.android.style.layers.PropertyFactory.iconImage(IMAGE_DROPOFF),
+            org.maplibre.android.style.layers.PropertyFactory.iconSize(0.9f),
+        ),
+    )
+    return source
 }
 
 /**
@@ -215,6 +262,8 @@ private fun attachBeaconLayer(style: Style, darkMap: Boolean): GeoJsonSource {
 private const val TAG = "MonoMapScreen"
 private const val BEACON_SOURCE_ID = "mesh-beacon-markers"
 private const val BEACON_LAYER_ID = "mesh-beacon-layer"
+private const val PIN_SOURCE_ID = "rider-pin"
+private const val PIN_LAYER_ID = "rider-pin-layer"
 const val IMAGE_CAR = "mono-car-marker"
 const val IMAGE_PICKUP = "mono-pickup-pin"
 const val IMAGE_DROPOFF = "mono-dropoff-pin"
