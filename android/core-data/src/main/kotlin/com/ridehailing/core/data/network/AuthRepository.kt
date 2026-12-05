@@ -51,13 +51,15 @@ class AuthRepository @Inject constructor(
     }
 
     /**
-     * Demo convenience (disposable seeded test backend only): fetch the dev-inbox code for
-     * a target. The route exists solely on the test profile - production OTP adapters
-     * never expose received codes, so the button simply disappears on a real deployment.
+     * Demo convenience (disposable seeded test backend only): fetch the dev-inbox code
+     * for a target. The route lives under /test/ (test profile only) - production OTP
+     * adapters never expose received codes, so the button simply disappears on a real
+     * deployment. NOTE: the bare /otp/latest path serves the admin SPA catch-all, so
+     * the /test/ prefix is REQUIRED.
      */
     suspend fun fetchDevOtp(target: String): String? =
         try {
-            client.getTyped<OtpLatestDto>("/otp/latest?target=${android.net.Uri.encode(target.trim())}").code
+            client.getTyped<OtpLatestDto>("/test/otp/latest?target=${android.net.Uri.encode(target.trim())}").code
         } catch (_: Exception) {
             null
         }
