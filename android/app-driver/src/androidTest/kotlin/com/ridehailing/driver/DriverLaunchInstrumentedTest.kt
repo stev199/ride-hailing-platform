@@ -159,7 +159,19 @@ class DriverLaunchInstrumentedTest {
                     // tap eaten or not yet composed - bounded retry
                 }
             }
-            assert(onHome) { "Home tab never showed the offline duty card after 3 taps" }
+            if (!onHome) {
+                // Decisive diagnostics (47464501300): the duty card is defined only
+                // for activeRide==null && !online - dump whatever IS on the home tab.
+                val onScreen = composeRule.onAllNodes(
+                    androidx.compose.ui.test.SemanticsMatcher("any-node") { true },
+                ).fetchSemanticsNodes()
+                    .take(40)
+                    .joinToString(" || ") { it.config.toString() }
+                assert(false) {
+                    "Home tab never showed the offline duty card after 3 taps; " +
+                        "on-screen configs: [$onScreen]"
+                }
+            }
         }
     }
 }

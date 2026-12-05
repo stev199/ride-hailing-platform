@@ -147,6 +147,18 @@ class ModeGateInstrumentedTest {
             while (System.currentTimeMillis() < shown && !tagExists("duty_state")) {
                 Thread.sleep(300)
             }
+            if (!tagExists("duty_state")) {
+                // 47464501300: dump the shell after the flip + tab_home tap.
+                val onScreen = composeRule.onAllNodes(
+                    androidx.compose.ui.test.SemanticsMatcher("any-node") { true },
+                ).fetchSemanticsNodes()
+                    .take(40)
+                    .joinToString(" || ") { it.config.toString() }
+                assert(false) {
+                    "driver shell (duty card) must be visible after switching modes; " +
+                        "on-screen configs: [$onScreen]"
+                }
+            }
             composeRule.onNodeWithTag("duty_state", useUnmergedTree = true).assertExists(
                 "driver shell (duty card) must be visible after switching modes",
             )
