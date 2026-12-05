@@ -96,8 +96,15 @@ class ModeGateInstrumentedTest {
                 Thread.sleep(300)
             }
             if (!switched) {
-                composeRule.onNodeWithTag("tab_settings", useUnmergedTree = true)
-                    .performSemanticsAction(SemanticsActions.OnClick)
+                // Run 47455894244: this UNWRAPPED semantics retry was the uncaught
+                // "Failed to perform OnClick action". The bar label text tap is the
+                // path MeshConsent proves works - use it, guarded.
+                try {
+                    composeRule.waitForIdle()
+                    composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
+                        .performClick()
+                } catch (_: Throwable) {
+                }
             }
             // Audit 47433759760: scrolling TO the row pins it at the scrollport's
             // bottom edge (center below the 616dp display -> touch inject fails).

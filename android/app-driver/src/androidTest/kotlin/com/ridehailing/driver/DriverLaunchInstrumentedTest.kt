@@ -68,25 +68,13 @@ class DriverLaunchInstrumentedTest {
             val expectedAccount = activity.getString(ScreensR.string.auth_account_title)
             var onSettings = false
             for (attempt in 1..3) {
-                // Audit run 47433759760: the bottom-bar label tap failed touch
-                // injection on the 320x616 audit display; run 47438039436: the bare
-                // semantics OnClick switched nothing in THIS class while the same
-                // text tap PASSED in MeshConsent of the same lane. Do both, in that
-                // order, with the settings-marker poll between them.
-                try {
-                    composeRule.onNodeWithTag("tab_settings")
-                        .performSemanticsAction(
-                            androidx.compose.ui.semantics.SemanticsActions.OnClick,
-                        )
-                } catch (_: Throwable) {
-                    // tag/action missing on this shell - the text tap below covers it
-                }
-                try {
-                    composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
-                        .performClick()
-                } catch (_: Throwable) {
-                    // already on settings / transient recomposition - poll decides
-                }
+                // Audit 47455894244 (dump round): the semantics OnClick tap is the
+                // odd one out - MeshConsent's plain text tap passes in the SAME lane
+                // while this class fails with any semantics tap in the mix. Mirror
+                // MeshConsent exactly: idle, then tap the bar label text.
+                composeRule.waitForIdle()
+                composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
+                    .performClick()
                 try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {
                         composeRule.onAllNodesWithText(expectedSettings)
@@ -113,7 +101,8 @@ class DriverLaunchInstrumentedTest {
                 val onScreen = composeRule.onAllNodes(
                     androidx.compose.ui.test.SemanticsMatcher("any-node") { true },
                 ).fetchSemanticsNodes()
-                    .joinToString(" | ") { it.toString() }
+                    .take(40)
+                    .joinToString(" || ") { it.config.toString() }
                 assert(false) {
                     "Settings markers missing after 3 dual taps; on-screen texts: [$onScreen]"
                 }
