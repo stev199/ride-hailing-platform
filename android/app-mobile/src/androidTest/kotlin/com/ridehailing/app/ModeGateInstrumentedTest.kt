@@ -37,9 +37,15 @@ class ModeGateInstrumentedTest {
         composeRule.onAllNodesWithTag(tag, useUnmergedTree = true)
             .fetchSemanticsNodes().isNotEmpty()
 
-    /** Poll until the rider shell is up, tapping through the mode gate if it shows. */
+    /**
+     * Poll until the rider shell is up. Three possible start states (audit
+     * 47489343374: `adb install -r` keeps app data across runs, so the class can
+     * open on ANY of them): the mode gate (fresh data), the rider shell directly
+     * (rider persisted), or the DRIVER shell (driver persisted by an earlier
+     * run's flip - neither the gate nor map_search exists there).
+     */
     private fun ensureRiderShell() {
-        val deadline = System.currentTimeMillis() + 10_000
+        val deadline = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < deadline) {
             if (tagExists("map_search")) return
             if (tagExists("gate_mode_rider")) {
@@ -47,6 +53,54 @@ class ModeGateInstrumentedTest {
                     composeRule.onNodeWithTag("gate_mode_rider", useUnmergedTree = true)
                         .performClick()
                 } catch (_: Throwable) {
+                }
+                Thread.sleep(500)
+                continue
+            }
+            if (tagExists("duty_state")) {
+                flipToRiderFromDriverShell()
+            }
+            Thread.sleep(300)
+        }
+    }
+
+    /** Driver shell -> settings -> switch row -> rider shell home. */
+    private fun flipToRiderFromDriverShell() {
+        try {
+            composeRule.onNodeWithTag("tab_settings").performClick()
+        } catch (_: Throwable) {
+            try {
+                composeRule.onNodeWithTag("tab_settings")
+                    .performSemanticsAction(SemanticsActions.OnClick)
+            } catch (_: Throwable) {
+            }
+        }
+        val dl = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < dl && !tagExists("account_switch_mode")) {
+            Thread.sleep(300)
+        }
+        try {
+            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.OnClick)
+        } catch (_: Throwable) {
+            try {
+                composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                    .performClick()
+            } catch (_: Throwable) {
+            }
+        }
+        // The flip preserves the settings route - go home so map_search composes.
+        val dl2 = System.currentTimeMillis() + 8_000
+        while (System.currentTimeMillis() < dl2 && !tagExists("map_search")) {
+            if (!tagExists("duty_state")) {
+                try {
+                    composeRule.onNodeWithTag("tab_home").performClick()
+                } catch (_: Throwable) {
+                    try {
+                        composeRule.onNodeWithTag("tab_home")
+                            .performSemanticsAction(SemanticsActions.OnClick)
+                    } catch (_: Throwable) {
+                    }
                 }
             }
             Thread.sleep(300)
@@ -57,25 +111,8 @@ class ModeGateInstrumentedTest {
     fun shellBoots_afterModeChosen() {
         storyboard.step("Mode gate routes into the rider shell") {
             composeRule.waitForIdle()
-            val deadline = System.currentTimeMillis() + 5_000
-            var gate = false
-            while (System.currentTimeMillis() < deadline) {
-                if (tagExists("gate_mode_rider")) {
-                    gate = true
-                    break
-                }
-                if (tagExists("map_search")) break
-                Thread.sleep(300)
-            }
-            if (gate) {
-                composeRule.onNodeWithTag("gate_mode_rider", useUnmergedTree = true).performClick()
-            }
-            composeRule.waitForIdle()
-            // The rider shell is up when the floating search field exists.
-            val shown = System.currentTimeMillis() + 8_000
-            while (System.currentTimeMillis() < shown && !tagExists("map_search")) {
-                Thread.sleep(300)
-            }
+            // Gate / rider shell / persisted driver shell - all three handled.
+            ensureRiderShell()
             composeRule.onNodeWithTag("map_search", useUnmergedTree = true).assertExists(
                 "rider shell (map search) must be visible after the mode is chosen",
             )
