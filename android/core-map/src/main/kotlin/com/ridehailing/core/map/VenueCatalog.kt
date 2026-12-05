@@ -17,6 +17,16 @@ object VenueCatalog {
     @Serializable
     data class Venue(val name: String, val address: String, val lat: Double, val lng: Double)
 
+    /** Injectable indirection so JVM unit tests can supply a catalog without assets. */
+    interface Source {
+        fun load(): List<Venue>
+    }
+
+    /** Production source: reads the bundled asset once per process. */
+    class AssetSource(private val context: Context) : Source {
+        override fun load(): List<Venue> = VenueCatalog.load(context)
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile

@@ -72,7 +72,7 @@ class PlacesViewModelTest {
         val dao = FakePlaceDao()
         dao.upsert(PlaceEntity("1", "Casino Square", 43.7, 7.4, "recent", 100))
         dao.upsert(PlaceEntity("2", "Port Hercule", 43.7, 7.4, "recent", 200))
-        val vm = PlacesViewModel(dao, fakeClock())
+        val vm = PlacesViewModel(dao, VenueCatalog.Source { emptyList() }, fakeClock())
 
         vm.onQueryChange("port")
         testDispatcher.scheduler.advanceUntilIdle()
@@ -88,7 +88,7 @@ class PlacesViewModelTest {
     fun onPlaceSelected_touchesRecency() = runTest(testDispatcher) {
         val dao = FakePlaceDao()
         dao.upsert(PlaceEntity("1", "Old place", 43.7, 7.4, "recent", 100))
-        val vm = PlacesViewModel(dao, fakeClock())
+        val vm = PlacesViewModel(dao, VenueCatalog.Source { emptyList() }, fakeClock())
 
         vm.onPlaceSelected(PlaceEntity("1", "Old place", 43.7, 7.4, "recent", 100))
         testDispatcher.scheduler.advanceUntilIdle()
@@ -99,7 +99,7 @@ class PlacesViewModelTest {
     @Test
     fun addPlaces_mintsStableKeys_andDrivesRecents() = runTest(testDispatcher) {
         val dao = FakePlaceDao()
-        val vm = PlacesViewModel(dao, fakeClock())
+        val vm = PlacesViewModel(dao, VenueCatalog.Source { emptyList() }, fakeClock())
 
         var seen: List<PlaceEntity> = emptyList()
         val job = launch { vm.recentPlaces.collect { seen = it } }

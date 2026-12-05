@@ -23,12 +23,12 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class PlacesViewModel @Inject constructor(
     private val placeDao: PlaceDao,
-    @dagger.hilt.android.qualifiers.ApplicationContext appContext: android.content.Context,
+    catalogSource: VenueCatalog.Source,
     @ClockMs private val clockMs: () -> Long = DEFAULT_CLOCK,
 ) : ViewModel() {
 
-    /** Parsed once per ViewModel (asset-backed); empty list degrades to history-only. */
-    private val catalog = VenueCatalog.load(appContext)
+    /** Parsed once per ViewModel; empty list degrades to history-only search. */
+    private val catalog = catalogSource.load()
 
     val recentPlaces: StateFlow<List<PlaceEntity>> =
         placeDao.recent(limit = 5).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
