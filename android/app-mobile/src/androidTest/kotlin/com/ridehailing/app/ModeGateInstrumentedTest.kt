@@ -126,6 +126,22 @@ class ModeGateInstrumentedTest {
                 }
             }
             composeRule.waitForIdle()
+            // Audit 47462903656: the mode flip keeps the CURRENT nav route - the
+            // shell lands back on the SETTINGS tab, where the duty card (home) is
+            // not composed. Go home first, then wait for the duty card.
+            try {
+                composeRule.onNodeWithTag("tab_home", useUnmergedTree = true)
+                    .performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+            } catch (_: Throwable) {
+                try {
+                    composeRule.onNodeWithTag("tab_home", useUnmergedTree = true)
+                        .performClick()
+                } catch (_: Throwable) {
+                }
+            }
+            composeRule.waitForIdle()
             // Driver shell: the duty card replaces the rider booking sheet.
             val shown = System.currentTimeMillis() + 8_000
             while (System.currentTimeMillis() < shown && !tagExists("duty_state")) {
@@ -138,13 +154,34 @@ class ModeGateInstrumentedTest {
                 .assertExists("the bottom bar label must read Drive in the driver shell")
         }
         storyboard.step("...and back to the rider mode") {
-            composeRule.onNodeWithTag("settings_pane_scroll", useUnmergedTree = true)
-                .performScrollToNode(hasTestTag("offline_download"))
+            // No settings_pane_scroll scrollTo here either - the mobile pane has
+            // no such tag (audit 47458214822).
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
-                .performSemanticsAction(
-                    androidx.compose.ui.semantics.SemanticsActions.OnClick,
-                )
+            try {
+                composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                    .performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+            } catch (_: Throwable) {
+                try {
+                    composeRule.onNodeWithTag("account_switch_mode", useUnmergedTree = true)
+                        .performClick()
+                } catch (_: Throwable) {
+                }
+            }
+            // Back on the rider shell - same route-preservation fix: go home.
+            try {
+                composeRule.onNodeWithTag("tab_home", useUnmergedTree = true)
+                    .performSemanticsAction(
+                        androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                    )
+            } catch (_: Throwable) {
+                try {
+                    composeRule.onNodeWithTag("tab_home", useUnmergedTree = true)
+                        .performClick()
+                } catch (_: Throwable) {
+                }
+            }
             composeRule.waitForIdle()
             val shown = System.currentTimeMillis() + 8_000
             while (System.currentTimeMillis() < shown && !tagExists("map_search")) {

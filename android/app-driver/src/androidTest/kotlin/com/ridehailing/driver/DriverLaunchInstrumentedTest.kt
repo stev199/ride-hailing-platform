@@ -131,14 +131,28 @@ class DriverLaunchInstrumentedTest {
             val expectedDuty = activity.getString(MapR.string.map_duty_offline)
             var onHome = false
             for (attempt in 1..3) {
-                composeRule.onNodeWithText(activity.getString(R.string.core_nav_drive))
-                    .performClick()
+                // Tag tap (single node) instead of the "Drive" text - the same
+                // single-node discipline that fixed the settings step.
+                composeRule.waitForIdle()
+                try {
+                    composeRule.onNodeWithTag("tab_home").performClick()
+                } catch (_: Throwable) {
+                    try {
+                        composeRule.onNodeWithTag("tab_home")
+                            .performSemanticsAction(
+                                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                            )
+                    } catch (_: Throwable) {
+                    }
+                }
                 try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {
                         composeRule.onAllNodesWithText(expectedDuty)
                             .fetchSemanticsNodes().isNotEmpty()
                     }
-                    composeRule.onNodeWithText(expectedDuty).assertIsDisplayed()
+                    // Same singular-vs-collection trap as the settings step
+                    // (47462903656): index the collection.
+                    composeRule.onAllNodesWithText(expectedDuty)[0].assertIsDisplayed()
                     onHome = true
                     break
                 } catch (_: AssertionError) {
