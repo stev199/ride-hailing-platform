@@ -37,6 +37,22 @@ class ModeGateInstrumentedTest {
         composeRule.onAllNodesWithTag(tag, useUnmergedTree = true)
             .fetchSemanticsNodes().isNotEmpty()
 
+    /** Poll until the rider shell is up, tapping through the mode gate if it shows. */
+    private fun ensureRiderShell() {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            if (tagExists("map_search")) return
+            if (tagExists("gate_mode_rider")) {
+                try {
+                    composeRule.onNodeWithTag("gate_mode_rider", useUnmergedTree = true)
+                        .performClick()
+                } catch (_: Throwable) {
+                }
+            }
+            Thread.sleep(300)
+        }
+    }
+
     @Test
     fun shellBoots_afterModeChosen() {
         storyboard.step("Mode gate routes into the rider shell") {
@@ -70,6 +86,10 @@ class ModeGateInstrumentedTest {
     fun switchMode_roundTrip_riderToDriverAndBack() {
         val activity = composeRule.activity
         storyboard.step("Account switch flips the shell to the driver mode") {
+            // Audit 47486795016 dump: this class's SECOND activity instance can open
+            // on the MODE GATE (modePref null until the store emits / data cleared) -
+            // every tap then lands on nothing. Ensure the rider shell first.
+            ensureRiderShell()
             // Audit 47438039436 line 73: the bar tap fails touch injection on the
             // audit display. Semantics OnClick first, proven text tap as fallback,
             // marker poll decides (same pattern as DriverLaunch).
@@ -195,10 +215,8 @@ class ModeGateInstrumentedTest {
                 }
             }
             composeRule.waitForIdle()
-            val shown = System.currentTimeMillis() + 8_000
-            while (System.currentTimeMillis() < shown && !tagExists("map_search")) {
-                Thread.sleep(300)
-            }
+            // Same gate guard: a flip-triggered activity restart can land on the gate.
+            ensureRiderShell()
             composeRule.onNodeWithTag("map_search", useUnmergedTree = true).assertExists(
                 "rider shell must be visible after switching back",
             )

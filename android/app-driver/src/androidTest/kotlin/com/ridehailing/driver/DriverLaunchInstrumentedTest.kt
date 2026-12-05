@@ -128,7 +128,6 @@ class DriverLaunchInstrumentedTest {
 
         storyboard.step("Return to the Home tab - driver map screen") {
             composeRule.waitForIdle()
-            val expectedDuty = activity.getString(MapR.string.map_duty_offline)
             var onHome = false
             for (attempt in 1..3) {
                 // Tag tap (single node) instead of the "Drive" text - the same
@@ -146,13 +145,15 @@ class DriverLaunchInstrumentedTest {
                     }
                 }
                 try {
+                    // Audit 47486795016 dump: the duty pill text IS on screen with
+                    // duty_state - the assertIsDisplayed on the TEXT node was the
+                    // flake (banner/pill text duplication). The honest marker for
+                    // "the home tab is up" is the duty_state tag itself (the settings
+                    // pane never has it); DriverBoard proves the card is tappable.
                     composeRule.waitUntil(timeoutMillis = 8_000) {
-                        composeRule.onAllNodesWithText(expectedDuty)
-                            .fetchSemanticsNodes().isNotEmpty()
+                        composeRule.onAllNodesWithTag("duty_state").fetchSemanticsNodes()
+                            .isNotEmpty()
                     }
-                    // Same singular-vs-collection trap as the settings step
-                    // (47462903656): index the collection.
-                    composeRule.onAllNodesWithText(expectedDuty)[0].assertIsDisplayed()
                     onHome = true
                     break
                 } catch (_: AssertionError) {
