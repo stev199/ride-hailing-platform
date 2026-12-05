@@ -106,13 +106,10 @@ class ModeGateInstrumentedTest {
                 } catch (_: Throwable) {
                 }
             }
-            // Audit 47433759760: scrolling TO the row pins it at the scrollport's
-            // bottom edge (center below the 616dp display -> touch inject fails).
-            // Scroll to the offline map card BELOW it: the switch row ends up well
-            // inside the display, and the click goes through the merged OnClick
-            // action (the row's clickable is deterministic that way).
-            composeRule.onNodeWithTag("settings_pane_scroll", useUnmergedTree = true)
-                .performScrollToNode(hasTestTag("offline_download"))
+            // Audit 47458214822: the mobile shell's settings pane has NO
+            // settings_pane_scroll tag (that is the rider pane) - the scroll threw
+            // "could not find any node". The mode-switch section is the FIRST card
+            // in the mobile settings pane, so no scroll is needed at all.
             composeRule.waitForIdle()
             // Audit 47441957253: the OnClick action itself can fail when the mode
             // flip recreates the shell mid-action - fall back to a touch click.
