@@ -27,7 +27,7 @@ object VenueCatalog {
         cached?.let { return it }
         return try {
             val parsed = context.assets.open("venues_monaco.json").bufferedReader().use { raw ->
-                json.decodeFromString(ListSerializer(Venue.serializer()), raw)
+                json.decodeFromString(ListSerializer(Venue.serializer()), raw.readText())
             }
             cached = parsed
             parsed
@@ -48,14 +48,15 @@ object VenueCatalog {
         return nameHits + addressHits
     }
 
-    /** Catalog entry -> the PlaceEntity shape the booking flow already consumes. */
-    fun Venue.toPlaceEntity(): com.ridehailing.core.data.db.PlaceEntity =
-        com.ridehailing.core.data.db.PlaceEntity(
-            placeId = "cat-$lat-$lng",
-            name = name,
-            lat = lat,
-            lng = lng,
-            source = com.ridehailing.core.data.db.PLACE_SOURCE_RECENT,
-            lastUsedMs = 0L,
-        )
 }
+
+/** Catalog entry -> the PlaceEntity shape the booking flow already consumes. */
+fun VenueCatalog.Venue.toPlaceEntity(): com.ridehailing.core.data.db.PlaceEntity =
+    com.ridehailing.core.data.db.PlaceEntity(
+        placeId = "cat-$lat-$lng",
+        name = name,
+        lat = lat,
+        lng = lng,
+        source = com.ridehailing.core.data.db.PLACE_SOURCE_RECENT,
+        lastUsedMs = 0L,
+    )

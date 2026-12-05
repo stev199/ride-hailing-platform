@@ -246,7 +246,8 @@ private fun PhoneStep(state: AuthGateViewModel.UiState, vm: AuthGateViewModel) {
         text = stringResource(R.string.gate_or),
         style = MonoCaption,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MonoButton(
