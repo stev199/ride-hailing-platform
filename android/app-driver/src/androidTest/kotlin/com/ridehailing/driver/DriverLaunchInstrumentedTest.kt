@@ -68,13 +68,22 @@ class DriverLaunchInstrumentedTest {
             val expectedAccount = activity.getString(ScreensR.string.auth_account_title)
             var onSettings = false
             for (attempt in 1..3) {
-                // Audit 47455894244 (dump round): the semantics OnClick tap is the
-                // odd one out - MeshConsent's plain text tap passes in the SAME lane
-                // while this class fails with any semantics tap in the mix. Mirror
-                // MeshConsent exactly: idle, then tap the bar label text.
+                // Audit 47458214822: the text tap failed with "found 2 nodes with
+                // text Account" - the bar label AND the already-shown board title.
+                // The switch WORKS; the test just needs a single-node target: the
+                // tagged tab (touch click first, semantics OnClick as fallback).
                 composeRule.waitForIdle()
-                composeRule.onNodeWithText(activity.getString(R.string.core_nav_account))
-                    .performClick()
+                try {
+                    composeRule.onNodeWithTag("tab_settings").performClick()
+                } catch (_: Throwable) {
+                    try {
+                        composeRule.onNodeWithTag("tab_settings")
+                            .performSemanticsAction(
+                                androidx.compose.ui.semantics.SemanticsActions.OnClick,
+                            )
+                    } catch (_: Throwable) {
+                    }
+                }
                 try {
                     composeRule.waitUntil(timeoutMillis = 8_000) {
                         composeRule.onAllNodesWithText(expectedSettings)
