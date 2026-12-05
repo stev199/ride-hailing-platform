@@ -18,7 +18,7 @@ object VenueCatalog {
     data class Venue(val name: String, val address: String, val lat: Double, val lng: Double)
 
     /** Injectable indirection so JVM unit tests can supply a catalog without assets. */
-    interface Source {
+    fun interface Source {
         fun load(): List<Venue>
     }
 
